@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { pcbToolLabel } from "../src/ai/pcbTools"
 import { runTool } from "../src/ai/tools"
+import { describePcb, measurePcb, pcbProblems } from "../src/ai/vision/measure"
 import { computeConnectivity } from "../src/model/connectivity"
 import { pairClearance } from "../src/model/netClasses"
 import { createProject } from "../src/model/ops"
@@ -197,6 +198,44 @@ describe("pcb_text", () => {
     expect(over.isError).toBe(true)
     expect(over.result).toContain("Not placed")
     expect(runTool(board(), "pcb_text", { text: "X", x: 0, y: 0, layer: "Edge.Cuts" }).isError).toBe(true)
+  })
+
+  it("is reported where it lies over a pad or an untented via, which the mask opening clips", () => {
+    // Text put on a pad and on a via passed every check, and look said "Problems: none".
+    const silk = (p: Project) => analyze(p).violations.filter((v) => v.kind === "silk-over-copper")
+    let p = runTool(board(), "pcb_text", { text: "A", x: -12, y: 3.75 }).project
+    p = runTool(p, "draw_trace", { net: "L1", points: [-12, 3.75, 0, 3.75], width: 1, via_at_end: true }).project
+    p = runTool(p, "pcb_text", { text: "B", x: 0, y: 3.75 }).project
+    // Vias are tented by default: only the pad's text is clipped.
+    expect(silk(p)).toEqual([expect.objectContaining({ severity: "warning", message: `Silkscreen text "A" is over J1.1's pad: the fab clips silkscreen where the mask opens`, at: { x: -12, y: 3.75 } })])
+    const bare = { ...p, rules: { ...p.rules, tentVias: false } }
+    expect(silk(bare).map((v) => v.message)).toEqual([
+      `Silkscreen text "A" is over J1.1's pad: the fab clips silkscreen where the mask opens`,
+      `Silkscreen text "B" is over an untented via at (0, 3.75): the fab clips silkscreen where the mask opens`,
+    ])
+    // run_checks lists it, and look counts it among the problems.
+    const checks = runTool(p, "run_checks", {}).result
+    expect(checks).toContain("1 silk-over-copper")
+    expect(checks).toContain(`- warning: Silkscreen text "A" is over J1.1's pad`)
+    const m = measurePcb(p)
+    expect(pcbProblems(m)).toBe(pcbProblems(measurePcb(board())) + 1)
+    expect(describePcb(m).join("\n")).toContain(`; 1 silkscreen item(s) over pads or bare vias, which the fab clips: Silkscreen text "A" is over J1.1's pad`)
+    // Clear of the pad by more than the mask's margin, or on the other side's silkscreen of an SMD pad, it is fine.
+    expect(silk(runTool(board(), "pcb_text", { text: "A", x: -12, y: 6.5 }).project)).toEqual([])
+  })
+
+  it("is reported for a designator placed by hand over another part's pad, never for a part's own pads", () => {
+    const silk = (p: Project) => analyze(p).violations.filter((v) => v.kind === "silk-over-copper").map((v) => v.message)
+    expect(silk(board())).toEqual([])
+    expect(silk(runTool(board(), "pcb_text", { refs: ["J1"], x: -12, y: 3.75 }).project)).toEqual([])
+    expect(silk(runTool(board(), "pcb_text", { refs: ["J1"], x: 12, y: 3.75 }).project)).toEqual([`J1's designator is over J2.1's pad: the fab clips silkscreen where the mask opens`])
+  })
+
+  it("can be switched off on a project from KiCad by its silk_over_copper rule", () => {
+    const p = runTool(board(), "pcb_text", { text: "A", x: -12, y: 3.75 }).project
+    const kicad = (severity: "warning" | "ignore") => ({ ...p, kicad: { checks: { drc: { silk_over_copper: severity } } } }) as Project
+    expect(analyze(kicad("warning")).violations.filter((v) => v.kind === "silk-over-copper")).toHaveLength(1)
+    expect(analyze(kicad("ignore")).violations.filter((v) => v.kind === "silk-over-copper")).toEqual([])
   })
 })
 

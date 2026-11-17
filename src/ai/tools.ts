@@ -1506,7 +1506,7 @@ function nextStep(project: Project, refs: PinRef[], netName: string, blocked: Pi
 const runChecksTool: ToolSpec = {
   name: "run_checks",
   description:
-    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads and floating copper; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
+    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads, floating copper and silkscreen over pads; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
   input_schema: { type: "object", properties: {} },
   run: (project) => {
     const conn = getConnectivity(project)

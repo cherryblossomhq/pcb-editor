@@ -35,6 +35,7 @@ import { isClosedShape, pointInRings, segEnd, shapeCopper, shapeInkBox, shapePol
 import { layerText, worldTexts } from "./texts"
 import type { BoardDef, BoardShape, ComponentInstance, CopperLayer, Project, Vec2, Via } from "./types"
 import { lengthFindings } from "./netLengths"
+import { silkOverCopper } from "./silkCheck"
 import { courtyardAllowance } from "./courtyardRules"
 import { holeCuts, padInBoardFrame } from "./machining"
 import { boardCheckDismissed, boardCheckSeverity, fromKicad, kicadHoleClearance, noKicadMinimum } from "./checkRules"
@@ -152,6 +153,7 @@ export interface DrcViolation {
     | "decoupling"
     | "keepout"
     | "placement-area"
+    | "silk-over-copper"
   message: string
   at: Vec2
   /** The items the check is about, where it says (`c:<part>`, `pad:<part>:<index>`, `z:<zone>`): what a check the user dismissed in KiCad is matched by (`boardCheckDismissed`). */
@@ -1438,6 +1440,11 @@ export function analyzePcb(
     for (const f of lengthFindings(project, sch, traceNet, viaNet)) {
       push({ severity: "warning", kind: "tuning", message: `Net ${f.net} is ${f.total.toFixed(3)} mm (${f.detail}); its tuning pattern wants ${f.min.toFixed(3)} to ${f.max.toFixed(3)} mm`, at: f.at })
     }
+  }
+
+  // Silkscreen over copper the mask leaves bare (`silkCheck.ts`, KiCad's silk_over_copper): not looked for on a project from KiCad that ignores the rule.
+  if (boardCheckSeverity(project, "silk-over-copper", "warning")) {
+    for (const f of silkOverCopper(project, items)) push({ severity: "warning", kind: "silk-over-copper", message: f.message, at: f.at })
   }
 
   manufacturability(project, items, find, push, kicad)

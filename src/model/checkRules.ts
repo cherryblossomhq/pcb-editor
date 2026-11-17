@@ -37,6 +37,7 @@ const DRC_DEFAULT: Record<string, KicadSeverity> = {
   length_out_of_range: "error",
   track_dangling: "warning",
   via_dangling: "warning",
+  silk_over_copper: "warning",
 }
 
 const ERC_DEFAULT: Record<string, KicadSeverity> = {
@@ -72,6 +73,7 @@ const DRC_RULE: Readonly<Record<string, string>> = {
   "floating-copper": "track_dangling",
   length: "length_out_of_range",
   keepout: "items_not_allowed",
+  "silk-over-copper": "silk_over_copper",
 }
 
 /** KiCad's rule for each electrical check it has one for; `unconnected-pin` is the connectivity's own list of pins left open. */

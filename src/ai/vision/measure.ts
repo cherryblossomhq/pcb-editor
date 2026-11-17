@@ -13,6 +13,7 @@ import { getConnectivity, getPcbAnalysis } from "../../store/analysis"
 import { pcbContent, schematicContent } from "./framing"
 import { onBoard } from "../../model/partFlags"
 import { openList } from "../routeReport"
+import { SILK_CLIPPED } from "../../model/silkCheck"
 
 // What the model gets beside a picture: counts and positions it can act on. The old editor's
 // research found models fix what a number names far more reliably than what a picture hints at,
@@ -334,6 +335,8 @@ export interface PcbMeasure {
   pours: number
   errors: number
   warnings: number
+  /** Silkscreen over a pad or a bare via, which the fab clips: what each one is and what it covers ("Silkscreen text "A" is over J1.1's pad"). */
+  silkOverCopper: string[]
   /** Everything drawn, the board and the parts off it. */
   bounds: Box
 }
@@ -381,6 +384,8 @@ export function measurePcb(project: Project): PcbMeasure {
     // What run_checks calls an error, less what has a line of its own above.
     errors: pcb.violations.filter((v) => v.severity === "error" && v.kind !== "unrouted" && v.kind !== "outside-board" && v.kind !== "overlap").length,
     warnings: pcb.violations.filter((v) => v.severity === "warning" && v.kind !== "overlap").length,
+    // A warning, but one look names: text put on a pad passed it by as "Problems: none".
+    silkOverCopper: pcb.violations.filter((v) => v.kind === "silk-over-copper").map((v) => v.message.replace(SILK_CLIPPED, "")),
     bounds: pcbContent(project),
   }
 }
@@ -394,7 +399,7 @@ export const schematicProblems = (m: SchematicMeasure) =>
   m.symbolOverlaps.length + m.labelsOnSymbols.length + m.labelOverlaps.length + m.wiresThroughSymbols.length + m.textsOnSymbols.length + m.frameOverlaps.length + m.textsOnFrames.length + m.unconnectedPins + m.isolatedParts.length
 
 /** How many separate problems the PCB numbers name; open connections count by net. */
-export const pcbProblems = (m: PcbMeasure) => m.unplaced.length + m.offBoard.length + m.overlaps.length + m.unroutedNets.length + m.errors
+export const pcbProblems = (m: PcbMeasure) => m.unplaced.length + m.offBoard.length + m.overlaps.length + m.unroutedNets.length + m.errors + m.silkOverCopper.length
 
 /** The schematic numbers as lines for the tool result. */
 export function describeSchematic(m: SchematicMeasure): string[] {
@@ -443,6 +448,7 @@ export function describePcb(m: PcbMeasure): string[] {
   if (m.overlaps.length) problems.push(`${m.overlaps.length} courtyard overlap(s): ${pairs(m.overlaps)}`)
   if (m.unrouted) problems.push(`${m.unrouted} unrouted connection(s) on ${m.unroutedNets.length} net(s): ${more(m.unroutedNets)}${m.unroutedPins ? ` (${m.unroutedPins})` : ""}`)
   if (m.errors) problems.push(`${m.errors} check error(s)`)
-  lines.push(problems.length ? `Problems: ${problems.join("; ")}` : "Problems: none found (all placed, on the board, no overlaps, nothing unrouted)")
+  if (m.silkOverCopper.length) problems.push(`${m.silkOverCopper.length} silkscreen item(s) over pads or bare vias, which the fab clips: ${more(m.silkOverCopper, 3)}`)
+  lines.push(problems.length ? `Problems: ${problems.join("; ")}` : "Problems: none found (all placed, on the board, no overlaps, nothing unrouted, no silkscreen over pads)")
   return lines
 }
