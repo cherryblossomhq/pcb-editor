@@ -697,7 +697,9 @@ const setNetClassTool: PcbToolSpec = {
     const { has, hint } = netNames(project)
     const nets = ((input.nets ?? []) as string[]).map((n) => n.trim()).filter(Boolean)
     const out = ((input.remove_nets ?? []) as string[]).map((n) => n.trim()).filter(Boolean)
-    const problems = [...nets, ...out].filter((n) => !has(n)).map((n) => `no net named ${n}.${hint(n)}`)
+    // A net the class lists whose net is gone (deleted, or renamed by hand) is still taken off by the name the class gives.
+    const listed = new Set(existing?.nets ?? [])
+    const problems = [...nets, ...out.filter((n) => !listed.has(n))].filter((n) => !has(n)).map((n) => `no net named ${n}.${hint(n)}`)
     for (const [key, , min, max] of CLASS_SIZES) {
       if (input[key] === undefined) continue
       const v = Number(input[key])

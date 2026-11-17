@@ -65,6 +65,16 @@ describe("set_net_class", () => {
     expect(runTool(p, "set_net_class", { name: "Default", clearance: 1 }).result).toContain("set_design_rules")
     expect(runTool(p, "set_net_class", { name: "Mains", via_diameter: 0.5, via_drill: 0.6 }).result).toContain("must be smaller than its via diameter")
   })
+
+  it("takes a net that no longer exists off the class by the name it lists, and still refuses one it does not list", () => {
+    const mains = runTool(board(), "set_net_class", { name: "Mains", nets: ["L1"], clearance: 2.5 }).project
+    // L1's name lingers in the class after the net is gone, as when its pins were deleted or it was renamed by hand.
+    const gone = { ...mains, rules: { ...mains.rules, netClasses: mains.rules.netClasses!.map((c) => ({ ...c, nets: [...c.nets, "GONE"] })) } }
+    const out = runTool(gone, "set_net_class", { name: "Mains", remove_nets: ["GONE"] })
+    expect(out.isError, out.result).toBe(false)
+    expect(out.project.rules.netClasses).toEqual([{ name: "Mains", clearance: 2.5, nets: ["L1"] }])
+    expect(runTool(gone, "set_net_class", { name: "Mains", remove_nets: ["ELSEWHERE"] }).result).toContain("no net named ELSEWHERE")
+  })
 })
 
 describe("draw_trace", () => {
