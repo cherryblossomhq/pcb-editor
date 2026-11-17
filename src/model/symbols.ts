@@ -57,6 +57,8 @@ export interface BoxLayout {
   right?: BoxPin[]
   top?: BoxPin[]
   bottom?: BoxPin[]
+  /** At least this wide, though the names need less (`CustomPartSpec.boxWidth`). */
+  width?: number
 }
 
 const CHAR_W = 0.062
@@ -64,19 +66,23 @@ const CHAR_W = 0.062
 const CAP_CHAR_W = 0.055
 const PIN_LEN = 0.2
 
+const maxLen = (pins: BoxPin[]) => pins.reduce((m, p) => Math.max(m, p.name.length), 0)
+
+/** A box symbol's width, on the grid: room for the names across it and for the pins on its top and bottom. */
+export function boxSymbolWidth(layout: BoxLayout): number {
+  const labelWidth = (maxLen(layout.left ?? []) + maxLen(layout.right ?? [])) * CHAR_W + 0.35
+  const minWidthForTop = (Math.max(layout.top?.length ?? 0, layout.bottom?.length ?? 0) + 1) * PIN_PITCH
+  const width = Math.max(0.8, labelWidth, minWidthForTop, layout.width ?? 0)
+  return round(Math.ceil(width / (2 * G) - 1e-6) * 2 * G)
+}
+
 /** Generate a rectangular IC symbol with pins on up to four sides. */
 export function makeBoxSymbol(layout: BoxLayout): SymbolDef {
   const left = layout.left ?? []
   const right = layout.right ?? []
   const top = layout.top ?? []
   const bottom = layout.bottom ?? []
-  const maxLen = (pins: BoxPin[]) => pins.reduce((m, p) => Math.max(m, p.name.length), 0)
-
-  const labelWidth = (maxLen(left) + maxLen(right)) * CHAR_W + 0.35
-  const sideCount = Math.max(top.length, bottom.length)
-  const minWidthForTop = (sideCount + 1) * PIN_PITCH
-  let width = Math.max(0.8, labelWidth, minWidthForTop)
-  width = round(Math.ceil(width / (2 * G) - 1e-6) * 2 * G)
+  const width = boxSymbolWidth(layout)
 
   const rows = Math.max(left.length, right.length, 1)
   let height = (rows + 1) * PIN_PITCH

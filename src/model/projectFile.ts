@@ -6,7 +6,7 @@ import { normalizeNetChains } from "./netChains"
 import { normalizePoints, normalizeUnits } from "./pcbPoints"
 import { normalizeVia, unpackVias } from "./viaCodec"
 import { packDimensions, packGroups, packImages, defaultPartGroupId, unpackDimensions, unpackGroups, unpackImages, type DimensionStyleDef } from "./dimCodec"
-import { buildCustomPart, customPartProblems, registerProjectParts } from "./customParts"
+import { buildCustomPart, customPartProblems, registerProjectParts, withDecodedPinNames } from "./customParts"
 import { registerProjectFootprints } from "./footprints"
 import { findPart } from "./library"
 import { kicadSymbols } from "./migrations/kicadSymbols"
@@ -646,14 +646,17 @@ function normalizeParts(raw: unknown, aside: unknown, symbols: Project["symbols"
 function builtSpec(item: Record<string, unknown>, symbols: Project["symbols"]): CustomPartSpec | null {
   if (typeof item.id !== "string" || typeof item.name !== "string") return null
   if (!Array.isArray(item.pins) || typeof item.footprint !== "string") return null
-  const spec = { ...item, props: isObject(item.props) ? item.props : {} } as CustomPartSpec
+  let spec = { ...item, props: isObject(item.props) ? item.props : {} } as CustomPartSpec
   // Provenance that isn't an object reads as none (made from memory), rather than costing the part.
   if (spec.source !== undefined) {
     const source = normalizeSource(spec.source)
     if (source) spec.source = source
     else delete spec.source
   }
+  if (spec.boxWidth !== undefined && !(finite(spec.boxWidth) && spec.boxWidth > 0)) delete spec.boxWidth
   try {
+    // Pin names a supplier escaped (`&#126;` for `~`), kept by parts made before 31 October 2026.
+    spec = withDecodedPinNames(spec)
     if (customPartProblems(spec, symbols).length) return null
     buildCustomPart(spec, symbols)
     return spec

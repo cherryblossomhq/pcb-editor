@@ -751,6 +751,12 @@ export interface CustomPartSpec {
   pins: (PinDef & { side?: PinSide })[]
   /** A discrete symbol from CUSTOM_SYMBOLS; a box with the pins on its sides when absent. */
   symbol?: string
+  /**
+   * The box's width when it is wider than its pin names need: a part saved with a supplier's
+   * escaped names (`&#126;` for `~`, before 31 October 2026) keeps the width they gave it once
+   * they are read as the characters, so no pin moves off its wire. Absent is as wide as the names.
+   */
+  boxWidth?: number
   /** S10: the key of its drawing in `Project.symbols`. A part with a drawing takes its pins, units and symbols from it. */
   drawing?: string
   /** Default properties: mpn, manufacturer, datasheet, value... */

@@ -86,6 +86,7 @@ function draftFrom(form: Form, spec: CustomPartSpec): PartDraft {
     footprint: form.footprint,
     pins: form.pins,
     ...(form.symbol && { symbol: form.symbol }),
+    ...(spec.boxWidth && { boxWidth: spec.boxWidth }),
     ...(spec.drawing !== undefined && { drawing: spec.drawing }),
     props: Object.fromEntries(form.params.map((p) => [p.key.trim(), p.value])),
     ...(form.valueProp && { valueProp: form.valueProp }),

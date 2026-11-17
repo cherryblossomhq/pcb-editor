@@ -88,6 +88,8 @@ export function normalizeDraft(d: PartDraft): PartDraft {
     footprint: d.footprint.trim(),
     pins: d.pins.map((p) => ({ ...p, number: p.number.trim(), name: p.name.trim() })),
     ...(d.symbol && { symbol: d.symbol }),
+    // A box kept as wide as its escaped names made it stays so through an edit, so the pins an edit didn't touch stay put.
+    ...(!d.symbol && d.drawing === undefined && d.boxWidth && { boxWidth: d.boxWidth }),
     ...(d.drawing !== undefined && { drawing: d.drawing }),
     props,
     // Kept whether or not the part gives it a default: a part brought in from KiCad shows each component's own `value`.

@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs"
 import { drawingBounds } from "../src/model/drawings"
 import { describe, expect, it } from "vitest"
 import { computeConnectivity } from "../src/model/connectivity"
-import { customPartId, customPartProblems, registerProjectParts } from "../src/model/customParts"
+import { runTool } from "../src/ai/tools"
+import { customPartId, customPartProblems, decodeEntities, registerProjectParts } from "../src/model/customParts"
 import { EXAMPLES } from "../src/model/examples"
 import { importKicadBoard } from "../src/model/kicad/board"
 import { schematicPins } from "../src/model/instances"
@@ -938,6 +939,62 @@ describe("version 4: the library holds basic parts only, and a project keeps the
       expect(customPartProblems(spec), spec.name).toEqual([])
       expect(customPartId(body)).toBe(id)
     }
+  })
+})
+
+describe("a supplier's escaped pin names, kept by parts made before 31 October 2026", () => {
+  // EasyEDA writes `~` as `&#126;`, and the website only decoded names for new lookups: an MB6S's AC pins read `&#126;`.
+  const bridge = (names: string[]) => {
+    let p = createProject("bridge")
+    const made = runTool(p, "create_part", {
+      name: "MB6S",
+      description: "Bridge rectifier",
+      category: "Diodes",
+      footprint: "dip4",
+      pins: names.map((name, i) => ({ number: String(i + 1), name })),
+    })
+    expect(made.isError, made.result).toBe(false)
+    p = runTool(made.project, "add_component", { part_id: made.project.parts![0].id, x: 0, y: 0 }).project
+    for (const [pin, net] of [["1", "AC1"], ["2", "VOUT"], ["3", "AC2"], ["4", "GND"]]) p = runTool(p, "connect", { pins: [`D1.${pin}`], net_name: net }).project
+    return p
+  }
+  const nets = (p: Project) => computeConnectivity(p).nets.map((n) => [n.name, n.pins.map((q) => `${q.pin}`).sort()])
+
+  it("reads them as the characters they stand for, with every pin where it was drawn", () => {
+    const before = bridge(["&#126;", "+", "&#126;", "-"])
+    // Worked out before reading: the project's parts are registered by id, so reading it draws the old one anew.
+    const pins = schematicPins(before.components[0]).map((w) => [w.pin, w.pos])
+    const netsBefore = nets(before)
+    const width = before.parts![0].boxWidth
+    expect(width).toBeUndefined()
+
+    const read = parseProjectFile(serializeProject(before), origin)
+    expect(read.parts![0].pins.map((p) => p.name)).toEqual(["~", "+", "~", "-"])
+    // The names were what made the box 1.2 wide: it keeps that width, so no pin moves off its label.
+    expect(read.parts![0].boxWidth).toBe(1.2)
+    expect(read.parts![0].id).toBe(before.parts![0].id)
+    expect(schematicPins(read.components[0]).map((w) => [w.pin, w.pos])).toEqual(pins)
+    expect(nets(read)).toEqual(netsBefore)
+    expect(computeConnectivity(read).unconnectedPins).toEqual([])
+    // Read again, it is as it was read the first time.
+    expect(parseProjectFile(serializeProject(read), origin).parts).toEqual(read.parts)
+  })
+
+  it("adds no width where the names didn't set it, and decodes the few entities a supplier writes, once", () => {
+    const read = parseProjectFile(serializeProject(bridge(["+", "-", "&#126;", "&#126;"])), origin)
+    expect(read.parts![0].pins.map((p) => p.name)).toEqual(["+", "-", "~", "~"])
+    expect(read.parts![0]).not.toHaveProperty("boxWidth")
+    expect(["A&#x2F;B", "R&amp;D", "&lt;EN&gt;", "&quot;Q&quot;", "&#39;", "&#38;lt;", "&amp;#126;", "&#99999999;", "&nbsp;"].map(decodeEntities)).toEqual([
+      "A/B",
+      "R&D",
+      "<EN>",
+      '"Q"',
+      "'",
+      "&lt;",
+      "&#126;",
+      "&#99999999;",
+      "&nbsp;",
+    ])
   })
 })
 

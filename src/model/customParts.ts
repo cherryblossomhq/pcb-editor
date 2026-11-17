@@ -1,7 +1,7 @@
 import { getFootprint, isValidFootprint, registerProjectFootprints } from "./footprints"
 import { CATEGORIES, findPart, isRegistered, registerPart } from "./library"
 import { discreteSymbol, type DiscreteSymbolName } from "./discreteSymbols"
-import { makeBoxSymbol, type BoxPin } from "./symbols"
+import { boxSymbolWidth, makeBoxSymbol, type BoxPin } from "./symbols"
 import { drawnPart } from "./symbolDrawing"
 import type { CustomPartSpec, FootprintDef, PartCategory, PartDef, PinDef, PinSide, Project, SymbolDef, SymbolDrawing } from "./types"
 
@@ -145,7 +145,42 @@ function buildSymbol(spec: CustomPartSpec): SymbolDef {
     if (typeof map === "string") throw new Error(`The ${spec.symbol} symbol ${map}`)
     return discreteSymbol(kind.symbol, map)
   }
-  return makeBoxSymbol(boxLayout(spec.pins))
+  return makeBoxSymbol({ ...boxLayout(spec.pins), width: spec.boxWidth })
+}
+
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }
+
+/** A name's HTML entities as the characters they stand for, in one pass (`&amp;lt;` is `&lt;`); a code point past Unicode stays as written. */
+export const decodeEntities = (s: string) =>
+  s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (entity, hex?: string, dec?: string, named?: string) => {
+    if (named) return NAMED_ENTITIES[named]
+    const n = hex ? parseInt(hex, 16) : Number(dec)
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : entity
+  })
+
+/**
+ * A spec with its pin names' HTML entities decoded. EasyEDA writes `~` as `&#126;` (its field
+ * separator), and parts built from a supplier before 31 October 2026 kept the escapes: a bridge
+ * rectifier's AC pins read `&#126;`. A box is drawn as wide as its names, so one whose names get
+ * shorter keeps the width it had (`boxWidth`). A part whose pins would still move (a discrete
+ * symbol that matches a pin by its decoded name) is left as it is: a pin moved off its wire would
+ * cut a net in a drawing nobody touched.
+ */
+export function withDecodedPinNames(spec: CustomPartSpec): CustomPartSpec {
+  const decode = (name: unknown) => (typeof name === "string" ? decodeEntities(name) : name) as string
+  if (!spec.pins.some((p) => decode(p.name) !== p.name)) return spec
+  const decoded: CustomPartSpec = { ...spec, pins: spec.pins.map((p) => ({ ...p, name: decode(p.name) })) }
+  // A drawn part's pins are the drawing's, where they are drawn whatever their names.
+  if (spec.drawing !== undefined) return decoded
+  if (!spec.symbol) {
+    const width = boxSymbolWidth({ ...boxLayout(spec.pins), width: spec.boxWidth })
+    if (boxSymbolWidth(boxLayout(decoded.pins)) < width) decoded.boxWidth = width
+  }
+  try {
+    return JSON.stringify(buildSymbol(decoded).ports) === JSON.stringify(buildSymbol(spec).ports) ? decoded : spec
+  } catch {
+    return spec
+  }
 }
 
 /** The drawings a spec may name: the project's own. */
