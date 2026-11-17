@@ -133,6 +133,9 @@ export function buildDesign(s: Session, { j1Rot = 0, at = {}, spread = true, pat
     if (!paths || !PATHS.includes(net)) return s.must("connect", { pins, net_name: net })
     for (const pin of pins.slice(1)) s.must("connect", { pins: [pins[0], pin] })
   }
+  // The log is from when connect drew every name with labels, rails too: they are drawn so while it is replayed, and Tidy decides after.
+  const { netStyles: styles, ...unstyled } = s.project
+  s.project = { ...unstyled, netStyles: { ...styles, GND: "label", VBUS: "label", "3V3": "label" } }
   connect("GND", [...ESP_GND.map((n) => `U1.${n}`), "U2.1", "U2.7", "U2.SDO", "U3.GND", "J1.A1", "J1.B1", "J1.SHIELD", "R1.2", "R2.2", "C1.2", "C2.2", "C3.2", "C4.2", "C5.2", "SW1.2", "SW2.2"])
   connect("VBUS", ["J1.A4", "J1.B4", "U3.VIN", "U3.EN", "C1.1"])
   connect("3V3", ["U3.VOUT", "C2.1", "C3.1", "U1.3V3", "R3.1", "R4.1", "R5.1", "R6.1", "U2.VDD", "U2.VDDIO", "U2.CSB", "C4.1"])
@@ -147,6 +150,8 @@ export function buildDesign(s: Session, { j1Rot = 0, at = {}, spread = true, pat
   connect("LED_IO", ["U1.IO6", "R7.1"])
   connect("LED_A", ["R7.2", "D1.A"])
   connect("GND", ["D1.K"])
+  const { netStyles: _replayed, ...drawn } = s.project
+  s.project = styles ? { ...drawn, netStyles: styles } : drawn
 }
 
 /** The nets that join neighbouring parts of one block only: a path, wired. */

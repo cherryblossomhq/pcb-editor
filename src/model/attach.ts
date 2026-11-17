@@ -1,11 +1,12 @@
-import { boxesOverlap, normBox, pointOnSegment, polylineSegments, round, type Box } from "../lib/geometry"
+import { boxesOverlap, normBox, pointOnSegment, polylineSegments, round, segmentCrossesBox, type Box } from "../lib/geometry"
 import { SpatialHash, pointBox } from "../lib/spatialHash"
-import { dirVector, powerNetName, schematicPins, unitOwners, type WorldPin } from "./instances"
+import { dirVector, powerNetName, schematicBounds, schematicPins, unitOwners, type WorldPin } from "./instances"
 import { findPart } from "./library"
 import { AUTO_NET_NAME, describeGroups, groupOf, harmlessGroups, pinGroup, pinText } from "./merges"
-import { addLabel, addWire, findPin, wireRoute } from "./ops"
+import { addComponent, addLabel, addWire, findPin, wireRoute } from "./ops"
+import { portInstance, portShape, type RailKind } from "./tidy/shapes"
 import type { SchematicConnectivity } from "./connectivity"
-import type { PinRef, Project, Rotation, Vec2 } from "./types"
+import type { ComponentInstance, PinRef, Project, Rotation, Vec2 } from "./types"
 
 /**
  * How far in front of a pin nothing else may be drawn: the shortest label stub. A wire, stub or
@@ -20,6 +21,8 @@ const EPS = 1e-4
 export interface Drawn {
   wires: Vec2[][]
   labels: { name: string; at: Vec2; rot: Rotation }[]
+  /** Power and ground ports, standing with their pin at `at`: they join by that pin and the name they give, as a label does. */
+  ports?: { name: string; at: Vec2; component: ComponentInstance }[]
 }
 
 /** Why a way of drawing was dropped. */
@@ -49,12 +52,16 @@ export class Drawing {
   private probes = new SpatialHash<{ p: Vec2; group: string }>()
   private segments = new SpatialHash<{ a: Vec2; b: Vec2; group: string }>()
   private pins = new SpatialHash<WorldPin & { key: string }>()
+  /** Symbols by their bounds, which a port drawn here keeps clear of. */
+  private bodies = new SpatialHash<{ id: string; box: Box }>()
   private names = new Map<string, Set<string>>()
   private harmless: Set<string>
 
   constructor(project: Project, before: SchematicConnectivity) {
     this.harmless = harmlessGroups(before)
     for (const c of project.components) {
+      const box = schematicBounds(c)
+      this.bodies.insert({ id: c.id, box }, box)
       const power = powerNetName(c)
       const part = findPart(c.partId)
       // The second pin of a number in a symbol that keeps them apart has a net the connectivity does not
@@ -118,7 +125,9 @@ export class Drawing {
    */
   check(d: Drawn, self: ReadonlySet<string>, allowed: ReadonlySet<string>, keepCorridors = true): Block | null {
     const segments = d.wires.flatMap((w) => polylineSegments(w))
-    const boxes = [...segments.map(([a, b]) => normBox(a, b)), ...d.labels.map((l) => pointBox(l.at))]
+    // A port joins by its pin and the name it gives, as a label does.
+    const named = [...d.labels, ...(d.ports ?? [])]
+    const boxes = [...segments.map(([a, b]) => normBox(a, b)), ...named.map((l) => pointBox(l.at))]
     for (const box of keepCorridors ? boxes : []) {
       for (const pin of this.pins.query(pad(box, PIN_CORRIDOR + EPS))) {
         if (!self.has(pin.key) && boxesOverlap(pad(corridorOf(pin), EPS), pad(box, EPS))) return { kind: "pin", pin: pin.key }
@@ -126,16 +135,16 @@ export class Drawing {
     }
 
     const touched = new Set<string>()
-    const points = [...d.wires.flat(), ...d.labels.map((l) => l.at)]
+    const points = [...d.wires.flat(), ...named.map((l) => l.at)]
     for (const p of points) for (const g of this.owners.get(pk(p)) ?? []) touched.add(g)
-    const probes = [...d.wires.filter((w) => w.length >= 2).flatMap((w) => [w[0], w[w.length - 1]]), ...d.labels.map((l) => l.at)]
+    const probes = [...d.wires.filter((w) => w.length >= 2).flatMap((w) => [w[0], w[w.length - 1]]), ...named.map((l) => l.at)]
     for (const p of probes) {
       for (const s of this.segments.query(pointBox(p))) if (pointOnSegment(p, s.a, s.b)) touched.add(s.group)
     }
     for (const [a, b] of segments) {
       for (const e of this.probes.query(normBox(a, b))) if (pointOnSegment(e.p, a, b)) touched.add(e.group)
     }
-    for (const l of d.labels) for (const g of this.names.get(l.name.trim()) ?? []) touched.add(g)
+    for (const l of named) for (const g of this.names.get(l.name.trim()) ?? []) touched.add(g)
     const bad = [...touched].filter((g) => !allowed.has(g) && !this.harmless.has(g))
     return bad.length ? { kind: "join", groups: bad } : null
   }
@@ -144,6 +153,28 @@ export class Drawing {
   accept(d: Drawn, group: string) {
     for (const w of d.wires) this.addWire(w, group)
     for (const l of d.labels) this.addLabel(l.at, l.name, group)
+    for (const p of d.ports ?? []) {
+      this.addLabel(p.at, p.name, group)
+      const box = schematicBounds(p.component)
+      this.bodies.insert({ id: `port:${pk(p.at)}`, box }, box)
+    }
+  }
+
+  /**
+   * Whether a way of drawing a port stands clear of every symbol but `self`'s, its stub included, and of every pin but `self`: a
+   * ground symbol drawn over a neighbour, or over the end of its pin, would look joined to it though nothing is. A label is not
+   * held to this, and a port that can't keep to it is drawn as a label instead.
+   */
+  portFits(d: Drawn, self: { componentId: string; key: string }): boolean {
+    const others = (box: Box) => this.bodies.query(box).filter((b) => b.id !== self.componentId).map((b) => pad(b.box, -0.02))
+    for (const [a, b] of d.wires.flatMap((w) => polylineSegments(w))) if (others(normBox(a, b)).some((o) => segmentCrossesBox(a, b, o))) return false
+    for (const port of d.ports ?? []) {
+      const box = schematicBounds(port.component)
+      const inner = pad(box, -0.02)
+      if (others(inner).some((o) => boxesOverlap(inner, o))) return false
+      if (this.pins.query(pad(box, EPS)).some((p) => p.key !== self.key && boxesOverlap(pointBox(p.pos), pad(box, EPS)))) return false
+    }
+    return true
   }
 }
 
@@ -171,7 +202,21 @@ export function applyDrawn(project: Project, d: Drawn, global = false): Project 
     // A global label (KiCad) carries its text exactly, with no sheet path.
     if (global && next.netNames) next = { ...next, labels: next.labels.map((x) => (x.id === added.label.id ? { ...x, kind: "global" as const, shape: "bidirectional" as const } : x)) }
   }
+  for (const p of d.ports ?? []) next = addComponent(next, p.component.partId, { sch: p.component.sch, props: p.component.props }).project
   return next
+}
+
+/** Stub lengths tried for a port, shortest first, as Tidy tries them; then the port on the pin itself. */
+const PORT_STUBS = [0.2, 0.3, 0.5, 0.9, 0]
+
+/** Ways to put a power or ground port on a pin, facing away from it as Tidy draws them: on a straight stub, then on the pin itself. */
+export function portOptions(pin: WorldPin, name: string, rail: RailKind): Drawn[] {
+  const d = dirVector(pin.dir)
+  const shape = portShape(rail, name, pin.dir)
+  return PORT_STUBS.map((len) => {
+    const end = pt(pin.pos.x + d.x * len, pin.pos.y + d.y * len)
+    return { wires: len ? [[pin.pos, end]] : [], labels: [], ports: [{ name, at: end, component: portInstance(shape, name, end) }] }
+  })
 }
 
 /** Ways to tie a net label to a pin, in the order to try them: straight stubs, bent stubs, the pin itself. */
@@ -243,6 +288,11 @@ export interface ConnectPlan {
   wireNote: string
   /** The nets the connection may join: those of the pins asked for, and the one named. */
   allowed: ReadonlySet<string>
+  /** The kind of port the net is drawn with, when it is drawn with ports. */
+  port: RailKind | null
+  /** How many pins got a port, and how many a label for want of room for one. */
+  ports: number
+  portless: number
 }
 
 export interface ConnectOptions {
@@ -256,13 +306,16 @@ export interface ConnectOptions {
   through?: PinRef
   /** Labels drawn here are global ones (in a project named as KiCad names its nets), so a name is kept exactly. */
   labelGlobal?: boolean
+  /** The net is one Tidy draws with ports (`connectRail`): each pin gets a port of this kind where one fits, else a label. */
+  port?: RailKind | null
 }
 
 /**
  * Put `refs` on one net without joining any other. Two pins with no name get a drawn wire when one
  * can be drawn clear of everything; otherwise every pin gets a label, tried straight out, bent
- * around what is in the way, and last on the pin itself. A pin none of that works for is left out
- * and reported; the rest are connected.
+ * around what is in the way, and last on the pin itself, or a power or ground port before the label
+ * where the net is drawn with ports (`opts.port`). A pin none of that works for is left out and
+ * reported; the rest are connected.
  */
 export function planConnect(project: Project, before: SchematicConnectivity, refs: PinRef[], opts: ConnectOptions): ConnectPlan {
   const drawing = new Drawing(project, before)
@@ -282,7 +335,7 @@ export function planConnect(project: Project, before: SchematicConnectivity, ref
       const self = new Set([`${pa.componentId}:${pa.pin}`, `${pb.componentId}:${pb.pin}`])
       for (const route of wireOptions(pa, pb)) {
         const block = drawing.check(route, self, allowed)
-        if (!block) return { project: settleNames(applyDrawn(project, route), before, [a, b], ""), name: "", wired: true, onNet: [a, b], failed: [], wireNote: "", allowed }
+        if (!block) return { project: settleNames(applyDrawn(project, route), before, [a, b], ""), name: "", wired: true, onNet: [a, b], failed: [], wireNote: "", allowed, port: null, ports: 0, portless: 0 }
         wireNote ||= blockText(project, before, block)
       }
     }
@@ -293,6 +346,8 @@ export function planConnect(project: Project, before: SchematicConnectivity, ref
   const onNet: PinRef[] = []
   const failed: ConnectPlan["failed"] = []
   const carrying = new Set<string>()
+  let portCount = 0
+  let portless = 0
   for (const ref of refs) {
     const group = pinGroup(before, ref)
     // A pin on a net that already carries the name, or one with a pin of its own net labelled, is there.
@@ -304,16 +359,22 @@ export function planConnect(project: Project, before: SchematicConnectivity, ref
     const pin = drawnPin(project, ref)
     let last: Block | null = null
     let placed = false
+    // A net Tidy draws with ports gets a port where one fits, checked as a label is and kept clear of other symbols and pins; a
+    // label where none does, as before.
+    const self = { componentId: pin?.componentId ?? ref.componentId, key: pin ? `${pin.componentId}:${pin.pin}` : keyOf(ref) }
+    const ports = pin && !pin.hidden && opts.port ? portOptions(pin, name, opts.port).filter((o) => drawing.portFits(o, self)) : []
     // A pin that is not drawn (a hidden power pin) is on its net by its name: nothing is wired or labelled to it.
-    for (const option of pin && !pin.hidden ? labelOptions(pin, name) : []) {
-      // A label on the pin itself is the last way out, so it may stand in the way of a neighbour's stub.
-      const block = drawing.check(option, new Set([pin ? `${pin.componentId}:${pin.pin}` : keyOf(ref)]), allowed, option.wires.length > 0)
+    for (const option of pin && !pin.hidden ? [...ports, ...labelOptions(pin, name)] : []) {
+      // A label or port on the pin itself is the last way out, so it may stand in the way of a neighbour's stub.
+      const block = drawing.check(option, new Set([self.key]), allowed, option.wires.length > 0)
       if (block) {
-        last = block
+        if (!option.ports) last = block
         continue
       }
       drawing.accept(option, group)
       next = applyDrawn(next, option, opts.labelGlobal)
+      if (option.ports) portCount++
+      else if (opts.port) portless++
       placed = true
       break
     }
@@ -326,5 +387,5 @@ export function planConnect(project: Project, before: SchematicConnectivity, ref
   }
 
   next = settleNames(next, before, onNet, name)
-  return { project: next, name, wired: false, onNet, failed, wireNote, allowed }
+  return { project: next, name, wired: false, onNet, failed, wireNote, allowed, port: opts.port ?? null, ports: portCount, portless }
 }

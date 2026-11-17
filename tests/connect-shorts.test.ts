@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { runTool, type ToolOutcome } from "../src/ai/tools"
 import { computeConnectivity } from "../src/model/connectivity"
-import { schematicBounds, schematicPins } from "../src/model/instances"
-import { addComponent, addLabel, addWire, createProject, labelPin, resolvePinSpec } from "../src/model/ops"
+import { dirVector, schematicBounds, schematicPins } from "../src/model/instances"
+import { findPart } from "../src/model/library"
+import { addComponent, addLabel, addWire, createProject, findPin, labelPin, resolvePinSpec } from "../src/model/ops"
 import { boxesOverlap } from "../src/lib/geometry"
 import type { Project } from "../src/model/types"
 
@@ -256,5 +257,101 @@ describe("how the schematic reads wires", () => {
     expect(conn.conflicts.map((c) => c.names)).toEqual([["3V3", "VIN"]])
     const out = runTool(p, "run_checks", {})
     expect(out.result).toContain("Net names merged: 3V3, VIN")
+  })
+})
+
+// A net Tidy draws with ports gets ports from connect too: an agent asked for D2.A on GND, with GND
+// drawn as ports, and got a GND label standing on end.
+describe("connect draws with ports what Tidy draws with ports", () => {
+  const ports = (p: Project) => p.components.filter((c) => findPart(c.partId)?.powerNet)
+  /** The port nearest a pin on its net, checked to stand as Tidy stands one: its pin on the pin's stub, its body further out. */
+  const facesAway = (p: Project, spec: string) => {
+    const ref = resolvePinSpec(p, spec)!
+    const pin = findPin(p, ref)!
+    const conn = computeConnectivity(p)
+    const near = (c: Project["components"][number]) => Math.hypot(schematicPins(c)[0].pos.x - pin.pos.x, schematicPins(c)[0].pos.y - pin.pos.y)
+    const port = ports(p)
+      .filter((c) => conn.pinNet.get(`${c.id}:1`) === conn.pinNet.get(`${ref.componentId}:${ref.pin}`))
+      .sort((a, b) => near(a) - near(b))[0]
+    const at = schematicPins(port)[0].pos
+    const body = schematicBounds(port)
+    const d = dirVector(pin.dir)
+    const out = (q: { x: number; y: number }) => (q.x - pin.pos.x) * d.x + (q.y - pin.pos.y) * d.y
+    expect(out(at)).toBeGreaterThanOrEqual(0)
+    expect(out({ x: (body.minX + body.maxX) / 2, y: (body.minY + body.maxY) / 2 })).toBeGreaterThan(out(at))
+    return port
+  }
+
+  it("puts a ground port on a pin connected to GND, facing away from the pin whichever way it points", () => {
+    let p = createProject("t")
+    for (const rotation of [0, 90, 180, 270]) p = add(p, "diode", { x: rotation / 30, y: 0, rotation })
+    for (const d of ["D1", "D2", "D3", "D4"]) {
+      const out = connect(p, [`${d}.A`], "GND")
+      expect(out.isError, out.result).toBe(false)
+      expect(out.result).toContain("GND is drawn with ground ports, as Tidy draws it.")
+      p = out.project
+      expect(facesAway(p, `${d}.A`).partId).toBe("ground")
+    }
+    expect(p.labels).toEqual([])
+    expect(ports(p)).toHaveLength(4)
+    expect(nets(p).find((n) => n.name === "GND")!.pins.sort()).toEqual(["D1.1", "D2.1", "D3.1", "D4.1"])
+  })
+
+  it("puts a power port of the net on a supply's pins, and a label on a signal's", () => {
+    let p = createProject("t")
+    p = add(p, "resistor", { x: 0, y: 0 })
+    p = add(p, "resistor", { x: 3, y: 0 })
+    p = connect(p, ["R1.1", "R2.1"], "3V3").project
+    expect(ports(p).map((c) => [c.partId, c.props.net])).toEqual([
+      ["power", "3V3"],
+      ["power", "3V3"],
+    ])
+    facesAway(p, "R1.1")
+    p = connect(p, ["R1.2", "R2.2"], "SDA").project
+    expect(p.labels.map((l) => l.name)).toEqual(["SDA", "SDA"])
+    expect(ports(p)).toHaveLength(2)
+  })
+
+  it("follows edit_net's draw_as, both ways", () => {
+    let p = createProject("t")
+    p = add(p, "resistor", { x: 0, y: 0 })
+    p = add(p, "resistor", { x: 3, y: 0 })
+    p = connect(p, ["R1.1"], "MOTOR").project
+    expect(p.labels.map((l) => l.name)).toEqual(["MOTOR"])
+    p = runTool(p, "edit_net", { net: "MOTOR", draw_as: "port" }).project
+    p = connect(p, ["R2.1"], "MOTOR").project
+    expect(facesAway(p, "R2.1")).toMatchObject({ partId: "power", props: { net: "MOTOR" } })
+    expect(sameNet(p, "R1.1", "R2.1")).toBe(true)
+
+    const labelled = connect({ ...p, netStyles: { ...p.netStyles, GND: "label" } }, ["R1.2"], "GND").project
+    expect(labelled.labels.map((l) => l.name)).toContain("GND")
+    expect(ports(labelled)).toHaveLength(1)
+  })
+
+  it("draws a label where no port fits, and never a port over another symbol or on another net", () => {
+    let p = createProject("t")
+    p = add(p, "resistor", { x: 0, y: 0 })
+    // R2 stands right across the way out of R1.2: a port on the pin would be drawn over it, and one further out on a stub through it.
+    p = add(p, "resistor", { x: 0.5, y: 0, rotation: 90 })
+    p = connect(p, ["R2.1"], "SIG").project
+    const out = connect(p, ["R1.2"], "GND")
+    expect(out.isError, out.result).toBe(false)
+    p = out.project
+    for (const port of ports(p)) {
+      for (const c of p.components.filter((x) => x.id !== port.id)) expect(boxesOverlap(schematicBounds(port), schematicBounds(c)), `${port.ref} on ${c.ref}`).toBe(false)
+    }
+    expect(ports(p)).toEqual([])
+    expect(p.labels.map((l) => l.name)).toContain("GND")
+    expect(out.result).toContain("1 pin had no room for a ground port and got a label.")
+    expect(nets(p).find((n) => n.name === "GND")!.pins).toEqual(["R1.2"])
+    expect(sameNet(p, "R1.2", "R2.1")).toBe(false)
+  })
+
+  it("keeps labels in a project named as KiCad names its nets, where a port would name the net on every sheet", () => {
+    let p: Project = { ...createProject("t"), netNames: "kicad" }
+    p = add(p, "resistor", { x: 0, y: 0 })
+    p = connect(p, ["R1.1"], "GND").project
+    expect(ports(p)).toEqual([])
+    expect(p.labels).toHaveLength(1)
   })
 })

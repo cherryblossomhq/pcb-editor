@@ -58,13 +58,13 @@ describe("remove_wiring with pins", () => {
   })
 
   it("takes a labelled pin off its net and leaves the other pins of the name on it", () => {
-    let p = must(circuit(), "connect", { pins: ["R1.1", "C1.1"], net_name: "VIN" }).project
+    let p = must(circuit(), "connect", { pins: ["R1.1", "C1.1"], net_name: "SENSE" }).project
     expect(nets(p)).toEqual(["C1.1 R1.1"])
     const labels = p.labels.length
     p = must(p, "remove_wiring", { pins: ["R1.1"] }).project
     expect(nets(p)).toEqual([])
     expect(p.labels).toHaveLength(labels - 1)
-    expect(netOf(p, "C1", "1")).toBe("VIN")
+    expect(netOf(p, "C1", "1")).toBe("SENSE")
   })
 
   it("deletes a port the pin's wire leaves standing on nothing", () => {

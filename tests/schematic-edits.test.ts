@@ -56,8 +56,8 @@ describe("update_component never joins nets", () => {
   it("refuses a move that lands a pin on the other rail's wire end, even one step away from it", () => {
     const p = twoRails()
     const r1 = pinAt(p, "R1.2")
-    // R2.1 goes to exactly where R1's label stub ends.
-    const stub = p.labels.find((l) => l.name === "VIN")!
+    // R2.1 goes to exactly where R1's stub ends, under its VIN port.
+    const stub = p.wires.find((w) => w.points.some((q) => q.x === r1.x && q.y === r1.y))!.points.find((q) => q.x !== r1.x || q.y !== r1.y)!
     const out = update(p, { ref: "R2", x: stub.x + 0.3, y: stub.y })
     expect(out.isError, out.result).toBe(true)
     expect(out.project).toBe(p)

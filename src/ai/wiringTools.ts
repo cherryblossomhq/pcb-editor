@@ -285,7 +285,7 @@ export function editNetTool(connect: ConnectRunner): ToolSpec {
   return {
     name: "edit_net",
     description:
-      'Rename a net keeping its wires: every label and power port giving its name takes the new one, and pours, widths and net classes follow (an unnamed net gets a label on one pin). Or set how tidy_schematic draws it: draw_as "label" (net labels even for a supply, e.g. VBUS through a fuse), "port" (power or ground ports), "auto" (Tidy decides). Tidy its blocks to redraw it.',
+      'Rename a net keeping its wires: every label and power port giving its name takes the new one, and pours, widths and net classes follow (an unnamed net gets a label on one pin). Or set how it is drawn: draw_as "label" (net labels even for a supply, e.g. VBUS through a fuse), "port" (power or ground ports), "auto" (Tidy decides). connect draws its next pins so; tidy its blocks to redraw the rest.',
     input_schema: {
       type: "object",
       properties: {
@@ -342,7 +342,7 @@ export function editNetTool(connect: ConnectRunner): ToolSpec {
         const pinsOn = net.pins.map((p) => blockOf(next, p.componentId)?.name).filter((b): b is string => !!b)
         const blocks = [...new Set(pinsOn)]
         const redraw = blocks.length ? ` Tidy the blocks it is in to redraw it: ${blocks.join(", ")}.` : ""
-        said.push(drawAs === "auto" ? `Tidy decides how to draw ${name} again.${redraw}` : `Tidy draws ${name} with ${STYLE_WORDS[drawAs]} from now on.${redraw}`)
+        said.push(drawAs === "auto" ? `Tidy and connect decide how to draw ${name} again.${redraw}` : `Tidy and connect draw ${name} with ${STYLE_WORDS[drawAs]} from now on.${redraw}`)
       }
       const summary = [renameTo !== undefined && `Renamed ${net.name} to ${renameTo}`, drawAs !== undefined && (drawAs === "auto" ? `Left ${name} to Tidy` : `${name} drawn with ${STYLE_WORDS[drawAs]}`)].filter(Boolean).join("; ")
       return ok(next, said.join(" "), summary)

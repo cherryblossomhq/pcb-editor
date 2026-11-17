@@ -83,6 +83,37 @@ function styledRail(style: NetStyle | undefined, name: string, found: RailKind |
   return found
 }
 
+/**
+ * How Tidy would draw the net `connect` puts these pins on under `name`: with ground or power ports, or with labels (null), so the
+ * two draw a net alike (an agent asked for GND got a GND label, where Tidy draws a ground symbol). The pins on the nets it joins, and
+ * the ports there, count as they do in `netInfo`, and so does the style chosen for the name; a net a local or hierarchical label
+ * names stays labels. A project named as KiCad names its nets is left to labels: a port there names a net on every sheet, where the
+ * label `connect` draws names it on its own.
+ */
+export function connectRail(project: Project, conn: SchematicConnectivity, pins: string[], name: string): RailKind | null {
+  if (project.netNames) return null
+  const ids = new Set(pins.map((k) => conn.pinNet.get(k)).filter((id): id is string => !!id))
+  for (const net of conn.nets) if (net.named && bareName(net) === name) ids.add(net.id)
+  const nets = conn.nets.filter((n) => ids.has(n.id))
+  if (nets.some((n) => n.label?.kind === "local" || n.label?.kind === "hierarchical")) return null
+  const byId = new Map(project.components.map((c) => [c.id, c]))
+  const kinds = new Set<string>()
+  const ports = new Set<string>()
+  const keys = new Set([...pins, ...nets.flatMap((n) => n.pins.map((p) => pinKey(p.componentId, p.pin)))])
+  for (const key of keys) {
+    const i = key.lastIndexOf(":")
+    const part = findPart(byId.get(key.slice(0, i))?.partId ?? "")
+    if (!part) continue
+    if (part.powerNet) ports.add(part.id === "ground" ? "ground" : "power")
+    else {
+      const kind = part.pins.find((p) => p.number === key.slice(i + 1))?.kind
+      if (kind) kinds.add(kind)
+    }
+  }
+  // A name `connect` made up says nothing of what the net is, as in `netInfo`.
+  return styledRail(project.netStyles?.[name], name, railOf(AUTO_NET_NAME.test(name) && !ports.size ? "" : name, kinds, ports))
+}
+
 /** The nets of a project, with their rails. */
 export function netInfo(project: Project): NetInfo {
   const conn = computeConnectivity(project)

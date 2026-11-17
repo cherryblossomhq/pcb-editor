@@ -72,7 +72,11 @@ it("keeps every pin's net through the session's tool calls, from random layouts"
         broken.push(`seed ${seed}, ${what}: ${k} ${was} -> ${a} (${out.summary})`)
       }
     }
+    // The session's connects drew every name with labels, rails too, and U2's supplies are restyled from those below.
+    s.project = { ...s.project, netStyles: { GND: "label", VBUS: "label", "3V3": "label" } }
     for (const [net, pins] of NETS) step(`connect ${net}`, () => s.run("connect", { pins, net_name: net }), keys(pins))
+    const { netStyles: _replayed, ...drawn } = s.project
+    s.project = drawn
     // U2's supplies as Tidy draws them, each in a shape chosen at random.
     const before = netlist(s.project)
     const before0 = s.project

@@ -95,6 +95,8 @@ describe("copilot tools", () => {
     const removed = runTool(p, "remove_component", { ref: "R1" })
     expect(removed.project.components.map((c) => c.ref)).toEqual(["C1"])
     expect(removed.project.labels).toHaveLength(0)
+    // VIN is a supply, so connect gave R1.1 a power port, which goes with it as a label would.
+    expect(removed.result).toContain("the #PWR1 port on them")
     expect(removed.project.wires).toHaveLength(0)
   })
 

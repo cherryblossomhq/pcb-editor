@@ -4,7 +4,7 @@ import { runTool, type ToolOutcome } from "../src/ai/tools"
 import { WIRING_BUDGET } from "../src/ai/wiringTools"
 import { computeConnectivity } from "../src/model/connectivity"
 import { EXAMPLES } from "../src/model/examples"
-import { powerNetName } from "../src/model/instances"
+import { powerNetName, schematicPins } from "../src/model/instances"
 import { findPart } from "../src/model/library"
 import { createProject, resolvePinSpec } from "../src/model/ops"
 import { parseProjectFile } from "../src/model/projectFile"
@@ -152,8 +152,10 @@ describe("draw_wiring", () => {
   it("never joins two nets that each have a name", () => {
     let p = ok(runTool(three(), "connect", { pins: ["R1.1"], net_name: "VBUS" }))
     p = ok(runTool(p, "connect", { pins: ["R2.2"], net_name: "GND" }))
-    const r1 = p.labels.find((l) => l.name === "VBUS")!
-    const r2 = p.labels.find((l) => l.name === "GND")!
+    // Both are rails, so connect drew them with ports: the wire runs from one port's pin to the other's.
+    const portAt = (net: string) => schematicPins(p.components.find((c) => powerNetName(c) === net)!)[0].pos
+    const r1 = portAt("VBUS")
+    const r2 = portAt("GND")
     const out = runTool(p, "draw_wiring", { wires: [[{ x: r1.x, y: r1.y }, { x: r1.x, y: -1 }, { x: r2.x, y: -1 }, { x: r2.x, y: r2.y }]] })
     expect(out.isError, out.result).toBe(true)
     expect(out.result).toMatch(/VBUS and GND|GND and VBUS/)

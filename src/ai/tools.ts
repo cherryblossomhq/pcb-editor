@@ -1,6 +1,6 @@
 import { copperLayers } from "../model/stack"
 import { setCopperLayerCount } from "../model/layerOps"
-import { boxesOverlap, round, samePoint, snap } from "../lib/geometry"
+import { boxesOverlap, pointOnSegment, round, samePoint, snap } from "../lib/geometry"
 import { resolvedComponents } from "../model/ruleAreas"
 import { pinKey } from "../model/connectivity"
 import { footprintPinProblem, isValidFootprint } from "../model/footprints"
@@ -14,7 +14,7 @@ import { autoroute, type AutorouteResult } from "../model/autoroute"
 import { drawHint, narrowList, openList, smallViaNote, splitPourNote } from "./routeReport"
 import { edgeDistance, type PcbAnalysis } from "../model/pcb"
 import { blockPorts, readingOrder } from "../model/blockPorts"
-import { netInfo } from "../model/tidy/nets"
+import { connectRail, netInfo } from "../model/tidy/nets"
 import { tidySchematic } from "../model/tidy"
 import { decouplingSummary } from "../model/decoupling"
 import { clearanceRuleRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
@@ -31,7 +31,7 @@ import { partFindings } from "../model/partChecks"
 import { modelPlacement } from "../model/models3d"
 import { addToBlock, blockFrames, blockOf, cleanBlockName, contentsOf, createBlock, deleteBlocks, findBlock, removeFromBlocks, renameBlock } from "../model/blocks"
 import { planConnect, type ConnectPlan } from "../model/attach"
-import { AUTO_NET_NAME, connectionsLost, moveProblems, pinGroup, schematicEditProblems, unrequestedMerges } from "../model/merges"
+import { AUTO_NET_NAME, connectionsLost, groupOf, moveProblems, pinGroup, pinText, pinsUnderOtherNets, schematicEditProblems, unrequestedMerges } from "../model/merges"
 import { findSafeSpot } from "../model/spots"
 import { moveDrawing, updateDrawings } from "../model/drawings"
 import { dragSelection } from "../model/schematicEdit"
@@ -1147,20 +1147,39 @@ const removeComponentTool: ToolSpec = {
       const onRemaining = remaining.some((w) => w.points.some((p) => samePoint(p, l)))
       return onRemoved && !onRemaining
     })
+    // A power or ground port goes as a label does: one on a wire that goes, or right on a pin that goes, and on nothing that stays.
+    const targetIds = new Set(targets.map((t) => t.id))
+    const staying = project.components.filter((o) => !targetIds.has(o.id))
+    const orphanPorts = staying.filter((o) => {
+      if (!findPart(o.partId)?.powerNet) return false
+      const at = schematicPins(o).map((q) => q.pos)
+      const onRemoved = at.some((q) => pins.some((p) => samePoint(p, q)) || attached.some((w) => w.points.some((p) => samePoint(p, q))))
+      const onRemaining = at.some((q) => remaining.some((w) => w.points.some((p, i) => samePoint(p, q) || (i > 0 && pointOnSegment(q, w.points[i - 1], p)))) || staying.some((x) => x.id !== o.id && schematicPins(x).some((p) => samePoint(p.pos, q))))
+      return onRemoved && !onRemaining
+    })
     const next = removeItems(project, {
-      components: targets.map((t) => t.id),
+      components: [...targetIds, ...orphanPorts.map((o) => o.id)],
       wires: [...attachedIds],
       labels: orphanLabels.map((l) => l.id),
     })
+    // A pin a wire of its own net ran over, held on that net by what goes (a port's stub, say), would be left lying on a wire of
+    // another net, which reads as joined though it isn't: refused, as the canvas refuses it.
+    const lying = new Set(pinsUnderOtherNets(project, getConnectivity(project)).map((h) => h.pin))
+    const under = pinsUnderOtherNets(next, getConnectivity(next)).filter((h) => !lying.has(h.pin))
+    if (under.length) {
+      const which = under.slice(0, 3).map((h) => `${pinText(project, h.pin)} on ${h.net}'s wire`).join(", ")
+      return fail(project, `Didn't remove ${c.ref}: it would leave ${which}, which reads as connected though it isn't. Nothing was changed. Move that wire or the part first (remove_wiring, update_component).`)
+    }
     // Taking a part out of a wire others hang from cuts them loose; say so rather than leave it to Checks.
     const lost = connectionsLost(project, next, getConnectivity(project), getConnectivity(next))
     const note = lost.length ? ` Note: ${lost.slice(0, 3).join("; ")}. Reconnect them with connect.` : ""
+    const ports = orphanPorts.length ? ` and the ${orphanPorts.map((o) => o.ref).join(", ")} port${orphanPorts.length > 1 ? "s" : ""} on them` : ""
     if (group.length > 1) {
       const what = targets.length > 1 ? `${c.ref} (all ${targets.length} units)` : `unit ${targets[0].unit ?? 1} of ${c.ref}`
       const stays = targets.length < group.length ? ` Units still on the sheet: ${listUnits(group.filter((x) => !targets.includes(x)))}.` : ""
-      return ok(next, `Removed ${what} and ${attached.length} attached wire(s).${stays}${note}`, `Removed ${what} (${describePart(c)})`)
+      return ok(next, `Removed ${what} and ${attached.length} attached wire(s)${ports}.${stays}${note}`, `Removed ${what} (${describePart(c)})`)
     }
-    return ok(next, `Removed ${c.ref} and ${attached.length} attached wire(s).${note}`, `Removed ${c.ref} (${describePart(c)})`)
+    return ok(next, `Removed ${c.ref} and ${attached.length} attached wire(s)${ports}.${note}`, `Removed ${c.ref} (${describePart(c)})`)
   },
 }
 
@@ -1183,6 +1202,8 @@ function connectPlanFor(project: Project, refs: PinRef[], netName: string, throu
     while (taken.has(`NET${i}`)) i++
     return `NET${i}`
   }
+  // A net Tidy draws with ports (ground, a supply, one edit_net draws so) gets ports here too, so connect and Tidy draw it alike.
+  const port = netName && !through ? connectRail(project, before, refs.map((r) => pinKey(r.componentId, r.pin)), netName) : null
   // `through` is a pin of a net a made-up name belongs to: it is labelled too (its net already carries that name, by no label), with a
   // global label in a project named as KiCad names its nets, so the net keeps the exact name and a later call by that name finds it.
   const plan = planConnect(project, before, refs, {
@@ -1190,6 +1211,7 @@ function connectPlanFor(project: Project, refs: PinRef[], netName: string, throu
     nameFor,
     netOf: (r) => netOf(r.componentId, r.pin),
     ...(through ? { through, labelGlobal: !!project.netNames } : {}),
+    port,
   })
   return { before, plan }
 }
@@ -1197,7 +1219,7 @@ function connectPlanFor(project: Project, refs: PinRef[], netName: string, throu
 const connectTool: ToolSpec = {
   name: "connect",
   description:
-    "Connect pins into one net. Pins are \"REF.PIN\" using a pin number or name (\"R1.2\", \"U1.VCC\"); one-pin parts can be given by ref alone (\"#PWR1\"). With net_name every pin gets a net label of that name (labels and power/ground ports with the same name are the same net, e.g. \"GND\", \"3V3\"). Without net_name, two pins get a drawn wire (or labels when a wire would run over other pins) and three or more get a shared auto-named label. Use net_name for supplies, buses and nets that leave the block; join neighbouring pins on a path (a resistor into a pin, a driver's output to its connector) without it, two at a time, so they are wired. A connect never joins other nets: a label is bent or moved around whatever is in its way, and pins that still cannot be reached are left out and named in the reply, with the rest connected. If no pin can be connected nothing is changed.",
+    "Connect pins into one net. Pins are \"REF.PIN\" using a pin number or name (\"R1.2\", \"U1.VCC\"); one-pin parts can be given by ref alone (\"#PWR1\"). With net_name every pin gets that name: a ground or power port facing away from the pin for ground and supplies (\"GND\", \"3V3\") or a net edit_net draws as ports, as Tidy draws them, else a net label (labels and ports of one name are one net). Without net_name, two pins get a drawn wire (or labels when a wire would run over other pins) and three or more get a shared auto-named label. Use net_name for supplies, buses and nets that leave the block; join neighbouring pins on a path (a resistor into a pin, a driver's output to its connector) without it, two at a time, so they are wired. A connect never joins other nets: a label is bent or moved around whatever is in its way, and pins that still cannot be reached are left out and named in the reply, with the rest connected. If no pin can be connected nothing is changed.",
   input_schema: {
     type: "object",
     properties: {
@@ -1267,7 +1289,10 @@ const connectTool: ToolSpec = {
     const planned = plan.project
     const next = rekeyAutoNets(project, planned)
     const after = getConnectivity(planned)
-    const joined = unrequestedMerges(planned, before, after, new Set([...plan.allowed, ...aliasGroups(project, before, unique)]))
+    // The ports it drew are pins that were on no net before, there to join this one.
+    const had = new Set(project.components.map((c) => c.id))
+    const drawnPorts = planned.components.filter((c) => !had.has(c.id)).flatMap((c) => schematicPins(c).map((p) => groupOf(before, pinKey(c.id, p.pin))))
+    const joined = unrequestedMerges(planned, before, after, new Set([...plan.allowed, ...aliasGroups(project, before, unique), ...drawnPorts]))
     if (joined.length) {
       return fail(project, `Did not connect ${labels.join(", ")}: it would join ${joined.join("; ")}. Nothing was changed.`)
     }
@@ -1280,18 +1305,25 @@ const connectTool: ToolSpec = {
         : ""
     const there = plan.onNet.map((r) => pinLabel(project, r)).join(", ")
     if (plan.failed.length) {
-      const text = `Partly connected: ${there} are${finalNet ? ` on ${finalNet}` : " together"}. NOT connected: ${reasons(plan)}.${advice(plan)}${wireNote}`
+      const text = `Partly connected: ${there} are${finalNet ? ` on ${finalNet}` : " together"}. NOT connected: ${reasons(plan)}.${advice(plan)}${wireNote}${portNote(plan)}`
       return ok(next, text, `Connected ${there}${finalNet ? ` on ${finalNet}` : ""}; ${plan.failed.length} pin(s) left out`)
     }
     return ok(
       next,
-      `Connected ${labels.join(", ")}${finalNet ? ` on ${finalNet}` : ""}.${wireNote}${joinedNote}`,
+      `Connected ${labels.join(", ")}${finalNet ? ` on ${finalNet}` : ""}.${wireNote}${joinedNote}${portNote(plan)}`,
       `Connected ${labels.join(", ")}${finalNet ? ` on ${finalNet}` : ""}`,
     )
   },
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+/** What `connect` drew a net's name with, when it was ports: the reply says so, and where a pin had no room for one and got a label. */
+function portNote(plan: ConnectPlan): string {
+  if (!plan.port || (!plan.ports && !plan.portless)) return ""
+  const drawn = plan.ports ? ` ${plan.name} is drawn with ${plan.port} ports, as Tidy draws it.` : ""
+  return `${drawn}${plan.portless ? ` ${plural(plan.portless, "pin")} had no room for a ${plan.port} port and got a label.` : ""}`
+}
 
 /** "2 wires, 1 label and 1 port", or "" for none. */
 function wiringList(c: { wires: number; labels: number; ports: number }): string {

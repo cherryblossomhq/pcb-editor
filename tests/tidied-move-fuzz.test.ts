@@ -50,11 +50,15 @@ function tidiedSheet(seed: number): { s: Session; styled: number } {
       if (net) groups.set(net, [...(groups.get(net) ?? []), `${c.ref}.${pin.number}`])
     }
   }
+  // Labelled first, rails too, and restyled from those below.
+  s.project = { ...s.project, netStyles: { GND: "label", "3V3": "label" } }
   for (const [net, pins] of groups) {
     const rail = net === "GND" || net === "3V3"
     if (pins.length < (rail ? 1 : 2)) continue
     s.run("connect", { pins, net_name: net })
   }
+  const { netStyles: _labelled, ...unstyled } = s.project
+  s.project = unstyled
 
   // Restyle supplies and add shared junctions; a shape that changes the netlist or lands a pin under
   // another net's wire is not one Tidy would draw, and is dropped.
