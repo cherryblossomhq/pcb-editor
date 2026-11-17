@@ -12,7 +12,7 @@ import { removeStitching, routeAroundStitching, stitchVias } from "../model/stit
 import { pourMissNote } from "../model/pourReach"
 import { autoroute, type AutorouteResult } from "../model/autoroute"
 import { drawHint, narrowList, openList } from "./routeReport"
-import type { PcbAnalysis } from "../model/pcb"
+import { edgeDistance, type PcbAnalysis } from "../model/pcb"
 import { blockPorts, readingOrder } from "../model/blockPorts"
 import { netInfo } from "../model/tidy/nets"
 import { tidySchematic } from "../model/tidy"
@@ -58,7 +58,7 @@ import { outlineCrossingProblem } from "../model/outlineCrossing"
 import { addOutlinePaths, explicitPaths, joinPaths, resetOutline, setOutlinePaths } from "../model/outlineOps"
 import { cutoutTexts, edgeText, parseOutlineText } from "../model/outlineText"
 import { flattenPath } from "../model/shapes"
-import { MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
+import { holesClearOfEdge, MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
 import { applyCapability, BOARD_THICKNESSES, FAB_CAPABILITIES, matchCapability, THERMAL_RELIEF_OPTIONS } from "../model/rules"
 import { addZone, makeZone, outlinePoints, removeZones, updateZone } from "../model/zoneOps"
 import { withPartZones } from "../model/partZones"
@@ -1792,6 +1792,12 @@ const setBoardTool: ToolSpec = {
       b.mountingHoles = preset?.holes ?? null
       changed.push(preset ? `${preset.label} mounting holes` : "no mounting holes")
     }
+    // Holes set, or corners rounded under them: in far enough that their rings keep the edge clearance from the edge and the corner's arc.
+    const held = b.mountingHoles
+    if (held && (input.mounting_holes !== undefined || input.corner_radius !== undefined)) {
+      b.mountingHoles = holesClearOfEdge(held, b, project.rules.edgeClearance)
+      if (b.mountingHoles.inset !== held.inset) changed.push(`mounting holes ${round(b.mountingHoles.inset, 3)} mm in from the edges to keep the ${round(project.rules.edgeClearance, 3)} mm edge clearance${b.cornerRadius ? ` round the ${b.cornerRadius} mm corners` : ""}`)
+    }
     let next: Project = { ...project, updatedAt: Date.now(), board: b }
     if (layered) next = { ...layered, board: { ...layered.board, ...b, stack: layered.board.stack }, updatedAt: Date.now() }
     if (shaped) {
@@ -1803,7 +1809,12 @@ const setBoardTool: ToolSpec = {
     if (!changed.length) return fail(project, "Give at least one board property to change")
     const lost = mountingHoles(project.board).length > 0 && mountingHoles(next.board).length === 0 && !!next.board.mountingHoles
     const lostNote = lost ? " The corner mounting holes were removed with the rectangle; add holes back as parts, or give mounting_holes again once outline is \"rect\"." : ""
-    return ok(next, `Board: ${changed.join(", ")}.${lostNote}`, `Board set: ${changed.join(", ")}`)
+    // What run_checks would still warn about the holes (a cutout beside one, an inset given by hand), said here rather than found later.
+    const edge = next.rules.edgeClearance
+    const tight = input.mounting_holes !== undefined || input.corner_radius !== undefined || input.width !== undefined || input.height !== undefined || shaped
+    const nearest = tight ? Math.min(...mountingHoles(next.board).map((h) => edgeDistance(next.board, h) - h.diameter / 2)) : Infinity
+    const edgeNote = nearest < edge - 1e-6 ? ` The mounting holes ${nearest < 0 ? "cross the board edge" : `are ${round(nearest, 3)} mm from the board edge, closer than the ${round(edge, 3)} mm edge clearance`}: run_checks warns about them.` : ""
+    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}`, `Board set: ${changed.join(", ")}`)
   },
 }
 

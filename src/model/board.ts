@@ -72,6 +72,26 @@ export function mountingHoles(b: BoardDef): MountingHole[] {
   ].map((p) => ({ ...p, drill: m.drill, diameter: m.diameter }))
 }
 
+/**
+ * How far in from both edges the corner holes must sit for their ring to keep `edgeClearance` from the board edge, rounded up to 0.01 mm:
+ * the ring's radius plus the clearance from a straight edge, and on a rounded corner of radius R further in along the diagonal, so the ring
+ * clears the arc (whose centre is R in from both edges) by the clearance too. A preset's own inset knew neither, so on a board with corners
+ * of 4 or 5 mm, or an edge clearance of 1 mm, set_board put the holes where run_checks then warned about them.
+ */
+export function cornerHoleInset(holes: Pick<MountingHoles, "diameter">, cornerRadius: number, edgeClearance: number): number {
+  const straight = holes.diameter / 2 + edgeClearance
+  // On the diagonal at (i, i) from the corner, the arc is R - sqrt(2) (R - i) away; it must be at least `straight`.
+  const room = cornerRadius - straight
+  const need = room > 0 ? cornerRadius - room / Math.SQRT2 : straight
+  return Math.ceil(round(need, 6) * 100) / 100
+}
+
+/** Corner holes moved in where their own inset would leave them closer to this board's edge than the edge clearance; never moved out. */
+export const holesClearOfEdge = (holes: MountingHoles, board: Pick<BoardDef, "cornerRadius">, edgeClearance: number): MountingHoles => {
+  const inset = Math.max(holes.inset, cornerHoleInset(holes, board.cornerRadius, edgeClearance))
+  return inset === holes.inset ? holes : { ...holes, inset }
+}
+
 /** A corner mounting hole's selection id in the PCB view (`mh:<hole id>`). The four are one setting of the board, so a click picks them all. */
 export const mountingHoleSelectionId = (id: string) => `mh:${id}`
 

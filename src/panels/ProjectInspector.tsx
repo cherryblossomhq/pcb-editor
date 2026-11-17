@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { uid } from "../lib/id"
 import { KicadReportDialog } from "../kicadImport/ReportDialog"
 import { loadReport } from "../kicadImport/reportStore"
-import { boardColors, boardFinish, DEFAULT_MASK_COLOR, defaultSilkColor, MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
+import { boardColors, boardFinish, DEFAULT_MASK_COLOR, defaultSilkColor, holesClearOfEdge, MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
 import { boardAreaMm2, describeOutline } from "../model/outline"
 import { resetOutline } from "../model/outlineOps"
 import { clearImportedNoConnect, importedNoConnectCount } from "../model/importMarks"
@@ -307,7 +307,11 @@ function BoardSection({ project }: { project: Project }) {
           <Segmented
             size="sm"
             value={holes?.id ?? "none"}
-            onChange={(v) => setBoard({ mountingHoles: MOUNTING_HOLE_PRESETS.find((o) => o.id === v)?.holes ?? null })}
+            onChange={(v) => {
+              // A preset's inset is for square corners: in further where the corners are rounded or the edge clearance is wider, as set_board does.
+              const picked = MOUNTING_HOLE_PRESETS.find((o) => o.id === v)?.holes
+              setBoard({ mountingHoles: picked ? holesClearOfEdge(picked, b, project.rules.edgeClearance) : null })
+            }}
             options={[{ value: "none", label: "None" }, ...MOUNTING_HOLE_PRESETS.map((o) => ({ value: o.id, label: o.label, title: `${o.holes.drill} mm drill, ${o.holes.inset} mm from the edges` }))]}
           />
         </Group>
@@ -343,7 +347,7 @@ export function MountingHolesInspector({ project }: { project: Project }) {
           value={preset?.id ?? "custom"}
           onChange={(v) => {
             const picked = MOUNTING_HOLE_PRESETS.find((o) => o.id === v)?.holes
-            if (picked) setBoard({ mountingHoles: { ...picked, inset: Math.max(m.inset, picked.inset) } })
+            if (picked) setBoard({ mountingHoles: holesClearOfEdge({ ...picked, inset: Math.max(m.inset, picked.inset) }, project.board, project.rules.edgeClearance) })
           }}
           options={[
             ...MOUNTING_HOLE_PRESETS.map((o) => ({ value: o.id, label: o.label, title: `${o.holes.drill} mm drill, ${o.holes.diameter} mm pad` })),

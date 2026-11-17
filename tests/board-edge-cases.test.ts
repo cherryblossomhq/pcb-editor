@@ -80,6 +80,46 @@ describe("the corner mounting holes of a board with a cutout or a slot", () => {
   })
 })
 
+describe("set_board's corner mounting holes keep the edge clearance", () => {
+  const edgeWarnings = (p: Project) => drc(p).filter((v) => v.kind === "edge-clearance")
+
+  it.each([
+    ["5 mm corners", { corner_radius: 5 }, 0.4],
+    ["4 mm corners", { corner_radius: 4 }, 0.4],
+    ["a 1 mm edge clearance", {}, 1],
+    ["5 mm corners and a 1 mm edge clearance", { corner_radius: 5 }, 1],
+  ])("with %s, run_checks has nothing to say of them", (_, board, edge) => {
+    const p0 = createProject("holes")
+    const p = { ...p0, rules: { ...p0.rules, edgeClearance: edge } }
+    for (const id of ["m2", "m2.5", "m3", "m4"]) {
+      const out = runTool(p, "set_board", { ...board, mounting_holes: id })
+      expect(out.isError, out.result).toBe(false)
+      expect(mountingHoles(out.project.board)).toHaveLength(4)
+      expect(edgeWarnings(out.project), `${id}: ${out.result}`).toEqual([])
+      expect(out.result).not.toContain("closer than")
+    }
+  })
+
+  it("moves them in when the corners are rounded under holes already there, and says so", () => {
+    const holed = runTool(createProject("holes"), "set_board", { mounting_holes: "m3" }).project
+    expect(holed.board.mountingHoles!.inset).toBe(3.5)
+    const out = runTool(holed, "set_board", { corner_radius: 5 })
+    expect(out.project.board.mountingHoles!.inset).toBeGreaterThan(3.5)
+    expect(out.result).toMatch(/mounting holes 3\.87 mm in from the edges to keep the 0\.4 mm edge clearance round the 5 mm corners/)
+    expect(edgeWarnings(out.project)).toEqual([])
+    // Square corners and the preset's own inset already clear: left as they are.
+    expect(runTool(createProject("holes"), "set_board", { mounting_holes: "m3" }).result).not.toContain("in from the edges")
+  })
+
+  it("says when the holes still warn, as with an inset given by hand", () => {
+    const p0 = createProject("holes")
+    const p = { ...p0, board: { ...p0.board, mountingHoles: { drill: 3.2, diameter: 6, inset: 3.1 } } }
+    const out = runTool(p, "set_board", { width: 60 })
+    expect(edgeWarnings(out.project)).toHaveLength(1)
+    expect(out.result).toContain("The mounting holes are 0.1 mm from the board edge, closer than the 0.4 mm edge clearance: run_checks warns about them.")
+  })
+})
+
 describe("back to a rectangle", () => {
   it("restores the rounding the board had", () => {
     const p0 = built("regulator")
