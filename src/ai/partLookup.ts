@@ -442,6 +442,24 @@ export async function resolvePartName(
   }
 
   let groups = group(pinned)
+  // A footprint whose name is no package the part comes in (a land drawn pad by pad, `land_mb6s-...`) narrows by its pads
+  // instead: the packages it fits are the choice, so one it fits is never dropped below for having no stock. An MB6S drawn
+  // on its MBS land was compared with the better stocked MBF, and called wrong.
+  const drawnFamily = hints.footprint ? footprintFamily(hints.footprint) : null
+  if (groups.length > 1 && hints.footprint && isValidFootprint(hints.footprint) && !groups.some((g) => supplierFamily(g[0].candidate.package) === drawnFamily)) {
+    let fit: boolean[]
+    try {
+      fit = await Promise.all(
+        groups.map(async (g) => {
+          const part = await source.part(g[0].candidate.lcsc, signal)
+          return !!part && checkAgainstSupplier({ pins: null, footprint: hints.footprint! }, part).land?.ok === true
+        }),
+      )
+    } catch (e) {
+      return { kind: "failed", text: failure(e) }
+    }
+    if (fit.some(Boolean)) groups = groups.filter((_, i) => fit[i])
+  }
   // A package nobody has in stock isn't a choice while another is: NE555's DIP-8 listed with no
   // stock would otherwise make every NE555 a question. They are said, not offered.
   let unsold: Pinned[][] = []

@@ -3,13 +3,14 @@ import { verifyProjectParts, withPartChecks } from "../src/ai/partTools"
 import type { SupplierPartsSource } from "../src/ai/supplierParts"
 import { executeTool } from "../src/ai/tools"
 import { customPartId, registerProjectParts } from "../src/model/customParts"
+import { getFootprint } from "../src/model/footprints"
 import { addComponent, createProject } from "../src/model/ops"
 import { needsCheck, partFindings } from "../src/model/partChecks"
 import { parseProjectFile, serializeProject } from "../src/model/projectFile"
 import type { CustomPartSpec, Project } from "../src/model/types"
 import { PRODUCTION_PARTS } from "./fixtures/supplier/production"
 import { candidate, candidateSource } from "./fixtures/supplier/candidates"
-import { recordedSource } from "./fixtures/supplier/source"
+import { recordedPart, recordedSource } from "./fixtures/supplier/source"
 
 // The check this work exists for must not have a way round it. `from_memory: true` once made a
 // TPS61023 with its input on its output pin, silently, and verify_parts then called it "no
@@ -148,6 +149,51 @@ describe("verify_parts on a part made from memory", () => {
     const finding = partFindings(withPartChecks(project, new Map([[spec.id, result]])))[0]
     expect(finding.message).toContain("supplier parts are numbered like TPS61023 but none has its pin count")
     expect(finding.message).not.toContain("no supplier record")
+  })
+})
+
+describe("a land drawn pad by pad, checked with no LCSC number", () => {
+  // An MB6S on its own MBS land was checked against the better stocked MBF and called wrong. Here a boost
+  // converter sold in SOT-23-6 (stocked) and SOT-563 (none), drawn on a land of its own with SOT-563's pads.
+  const pins = "1:FB 2:EN 3:VIN 4:GND 5:SW 6:VOUT"
+  const sot236 = candidate({ lcsc: "C9001", mpn: "BOOSTX", match: "exact", package: "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR", pinMap: pins, stock: 500 })
+  const sot563 = candidate({ lcsc: "C9002", mpn: "BOOSTX", match: "exact", package: "SOT-563_L1.6-W1.2-P0.50-LS1.6-BR", pinMap: pins, stock: 0 })
+  const lands: Record<string, string> = { C9001: "C351410", C9002: "C919459" }
+  const withLands = (base: SupplierPartsSource): SupplierPartsSource => ({
+    ...base,
+    part: async (lcsc, signal) => {
+      const part = await base.part(lcsc, signal)
+      return part && { ...part, land: recordedPart(lands[lcsc]).land }
+    },
+  })
+  const drawn = (land: string): Project => {
+    const footprint = { ...getFootprint(land), name: `land_boostx-${land}` }
+    const draft: Omit<CustomPartSpec, "id"> = {
+      name: "BOOSTX",
+      description: "",
+      category: "Power",
+      refPrefix: "U",
+      footprint: footprint.name,
+      pins: pins.split(" ").map((p) => ({ number: p.split(":")[0], name: p.split(":")[1] })),
+      props: { mpn: "BOOSTX" },
+    }
+    const spec: CustomPartSpec = { id: customPartId(draft), ...draft }
+    const project: Project = { ...createProject("land"), footprints: [footprint], parts: [spec] }
+    registerProjectParts(project)
+    return addComponent(project, spec.id).project
+  }
+
+  it("is checked against the package its pads fit, even one with no stock", async () => {
+    const project = drawn("sot563")
+    const { results } = await verifyProjectParts(project, withLands(candidateSource(sot236, sot563)))
+    expect(results.get(project.parts![0].id)).toMatchObject({ verdict: "agrees", lcsc: "C9002" })
+    expect(partFindings(withPartChecks(project, results))).toEqual([])
+  })
+
+  it("is still wrong when it fits no package of the part", async () => {
+    const project = drawn("sot23_5")
+    const { results } = await verifyProjectParts(project, withLands(candidateSource(sot236, sot563)))
+    expect(results.get(project.parts![0].id)).toMatchObject({ verdict: "contradicted", lcsc: "C9001" })
   })
 })
 
