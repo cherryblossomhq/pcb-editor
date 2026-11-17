@@ -103,11 +103,31 @@ describe("draw_trace", () => {
   })
 
   it("runs from pin to pin, on their net, with no coordinates to know", () => {
-    const out = runTool(board(), "draw_trace", { from: "J1.1", to: "J2.1", width: 3 })
+    const out = runTool(board(), "draw_trace", { from: "J1.1", to: "J2.1", width: 2 })
     expect(out.isError, out.result).toBe(false)
-    expect(out.result).toMatch(/^Drew a 3 mm trace of L1 on top from J1\.1 \(-12, 3\.75\) to J2\.1 \(12, 3\.75\), 24\.00 mm long/)
+    expect(out.result).toMatch(/^Drew a 2 mm trace of L1 on top from J1\.1 \(-12, 3\.75\) to J2\.1 \(12, 3\.75\), 24\.00 mm long \(id \w+\)/)
     expect(out.result).toContain("L1 has no open connections left")
-    expect(out.project.traces.at(-1)).toMatchObject({ layer: "top", width: 3, locked: true, points: [{ x: -12, y: 3.75 }, { x: 12, y: 3.75 }] })
+    expect(out.result).not.toContain("necks")
+    expect(out.project.traces.at(-1)).toMatchObject({ layer: "top", width: 2, locked: true, points: [{ x: -12, y: 3.75 }, { x: 12, y: 3.75 }] })
+  })
+
+  it("necks down into a pad narrower than the width, as the router does, until the full width is clear of it", () => {
+    // R1, an 0603 (0.8 mm pads, 1.65 mm apart), with R1.1 on L1 and R1.2 on L2. A 4 mm trace drawn whole into R1.1 crossed R1.2's pad.
+    let p = runTool(board(), "add_component", { part_id: "resistor", ref: "R1", x: 10, y: 0 }).project
+    p = runTool(p, "connect", { pins: ["R1.1", "J1.1"], net_name: "L1" }).project
+    p = runTool(p, "connect", { pins: ["R1.2", "J1.2"], net_name: "L2" }).project
+    p = { ...p, components: p.components.map((c) => (c.ref === "R1" ? { ...c, pcb: { ...c.pcb, x: 0, y: 3.75, rot: 0, placed: true } } : c)) }
+    p = runTool(p, "set_net_width", { widths: { L1: 4 } }).project
+    const out = runTool(p, "draw_trace", { from: "J1.1", to: "R1.1" })
+    expect(out.isError, out.result).toBe(false)
+    expect(out.result).toMatch(/^Drew a 4 mm trace of L1 on top from J1\.1 \(-12, 3\.75\) to R1\.1 \(-0\.825, 3\.75\), 11\.18 mm long \(ids \w+, \w+, \w+\), locked\./)
+    expect(out.result).toContain("Where a pin's pad is narrower than 4 mm it necks down to the pad's width until the full width is clear of the pad: 2.6 mm for 3.32 mm at J1.1, 0.8 mm for 2.42 mm at R1.1.")
+    const drawn = out.project.traces.slice(p.traces.length)
+    expect(drawn.map((t) => t.width)).toEqual([2.6, 4, 0.8])
+    expect(drawn.every((t) => t.locked && t.layer === "top")).toBe(true)
+    // The wide copper reaches R1.1's pad and no further: R1.2's pad is well clear of it.
+    expect(drawn[1].points.at(-1)!.x).toBeCloseTo(-0.825 - 0.4 - 2, 1)
+    expect(analyze(out.project).violations.filter((v) => v.severity === "error" && v.kind !== "unrouted")).toEqual([])
   })
 
   it("bends at 45 degrees into to, or goes through the corners given", () => {

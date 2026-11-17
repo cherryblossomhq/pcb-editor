@@ -1293,9 +1293,19 @@ class Router {
 }
 
 /** A pad a trace leaves by a neck, and the neck's width. */
-interface Neck {
+export interface Neck {
   pad: WorldPad
   width: number
+}
+
+/**
+ * The neck a trace of `width` ending at `at`, inside `pad`, leaves the pad by when the pad holds less than the width round that point
+ * (a 4 mm supply drawn by hand into an 0603's 0.8 mm pad): as wide as the pad holds there, to 0.01 mm, and never below `floor`, the
+ * board's minimum trace width. null when the trace fits. draw_trace lays its ends with it, as the router does its own.
+ */
+export function padNeck(pad: WorldPad, at: Vec2, width: number, floor: number): Neck | null {
+  const neck = Math.max(Math.floor(2 * padInset(at, pad) * 100 + 1e-6) / 100, floor)
+  return neck < width - 1e-9 ? { pad, width: neck } : null
 }
 
 /** The first point along `points` where a trace of `width` is clear of `pad` (its copper no longer reaches the pad), with the segment it is on; null when it never is. */
@@ -1319,7 +1329,7 @@ const distinct = (points: Vec2[]) => points.filter((p, i) => i === 0 || !samePoi
  * the wide copper is clear of the pad, then the wide trace. The search kept the whole run clear at `width`, so the narrower necks are
  * too. A run that never clears its pad is narrow throughout.
  */
-function neckDown(points: Vec2[], width: number, start: Neck | null, end: Neck | null): { width: number; points: Vec2[] }[] {
+export function neckDown(points: Vec2[], width: number, start: Neck | null, end: Neck | null): { width: number; points: Vec2[] }[] {
   if (!start && !end) return [{ width, points }]
   const out: { width: number; points: Vec2[] }[] = []
   let wide = points

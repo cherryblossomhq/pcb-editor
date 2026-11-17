@@ -2045,7 +2045,7 @@ export function narrowedAdvice(res: AutorouteResult, project?: Project, analysis
   const whole = res.narrowed.some((n) => n.spans?.some((sp) => sp.length >= sp.total - 0.05))
   return (
     ` Narrower than their net's width, for want of room at that width: ${where}.` +
-    `${whole ? " A connection narrower all the way had room for no more anywhere along it." : " Everywhere else these nets are at their width."} Where it carries current: draw_trace that connection from pin to pin at the width${hint}, or make room at that stretch with place_parts (or set_board), then route_pcb with clear true. A stretch of a few tenths of a millimetre beside a small pad carries what the pad does; say how long it is when you tell the user rather than calling the net too thin.`
+    `${whole ? " A connection narrower all the way had room for no more anywhere along it." : " Everywhere else these nets are at their width."} Where it carries current: draw_trace that connection from pin to pin at the width${hint}, with points round what is in the way (it necks down into a pad narrower than the width, as the router does), or make room at that stretch with place_parts (or set_board), then route_pcb with clear true. A stretch of a few tenths of a millimetre beside a small pad carries what the pad does; say how long it is when you tell the user rather than calling the net too thin.`
   )
 }
 

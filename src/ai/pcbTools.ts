@@ -1,4 +1,5 @@
-import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, segmentSegmentDistance, type Box } from "../lib/geometry"
+import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, samePoint, segmentSegmentDistance, type Box } from "../lib/geometry"
+import { neckDown, padNeck } from "../model/autoroute"
 import { resolvedComponents } from "../model/ruleAreas"
 import { boardObstacles, exitCorridors } from "../model/autoplace"
 import { boxOnBoard, outlineGeometry } from "../model/outline"
@@ -860,29 +861,34 @@ function dogleg(a: Vec2, b: Vec2): Vec2[] {
 
 const at = (p: Vec2) => `(${round(p.x, 3)}, ${round(p.y, 3)})`
 
+/** A stretch of trace at one width on one layer. */
+type Piece = { points: Vec2[]; width: number; layer: string }
+
 /**
  * What a trace would run into on its layer, in order along it: other nets' pads, traces and vias it
  * touches or comes closer to than their clearance, each with where. Read on the board before the
  * trace is added. Refusals used to say only "Short between GND, 5V", with no item and no place, and
- * an assistant then moved its detour half a millimetre at a time, 24 tries in a row (November 2026).
+ * an assistant then moved its detour half a millimetre at a time, 24 tries in a row (November 2026). A trace that necks down at a small
+ * pad comes as its pieces, in order, each at its own width.
  */
-export function obstaclesAlong(project: Project, trace: { points: Vec2[]; width: number; layer: string }, net: string, max = 4): string[] {
+export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: string, max = 4): string[] {
   const sch = getConnectivity(project)
   const analysis = getPcbAnalysis(project)
   const classes = classIndex(project.rules)
   const names = new Map(sch.nets.map((n) => [n.id, n.name]))
-  const segs = polylineSegments(trace.points)
+  const pieces = Array.isArray(trace) ? trace : [trace]
+  const layer = pieces[0]?.layer
+  const segs = pieces.flatMap((piece) => polylineSegments(piece.points).map(([a, b]) => ({ a, b, half: piece.width / 2 })))
   if (!segs.length) return []
   const starts: number[] = []
-  segs.reduce((sum, [a, b]) => (starts.push(sum), sum + Math.hypot(b.x - a.x, b.y - a.y)), 0)
-  const half = trace.width / 2
+  segs.reduce((sum, { a, b }) => (starts.push(sum), sum + Math.hypot(b.x - a.x, b.y - a.y)), 0)
   const hits: { along: number; key: string; text: string }[] = []
-  /** The nearest point of the trace to a point, and how far along the trace it is. */
+  /** The nearest edge of the trace's copper to a point, and how far along the trace it is. */
   const nearest = (p: Vec2) => {
     let best = { d: Infinity, along: 0, point: p }
-    segs.forEach(([a, b], i) => {
+    segs.forEach(({ a, b, half }, i) => {
       const q = closestPointOnSegment(p, a, b)
-      const d = Math.hypot(q.x - p.x, q.y - p.y)
+      const d = Math.hypot(q.x - p.x, q.y - p.y) - half
       if (d < best.d) best = { d, along: starts[i] + Math.hypot(q.x - a.x, q.y - a.y), point: q }
     })
     return best
@@ -891,11 +897,11 @@ export function obstaclesAlong(project: Project, trace: { points: Vec2[]; width:
   for (const c of project.components) {
     if (!c.pcb.placed || !onBoard(c)) continue
     for (const pad of pcbPads(c)) {
-      if (!pad.layers.includes(trace.layer as CopperLayer)) continue
+      if (!pad.layers.includes(layer as CopperLayer)) continue
       const padNet = pad.pin ? (names.get(sch.pinNet.get(pinKey(c.id, pad.pin)) ?? "") ?? null) : null
       if (padNet === net) continue
       const clearance = classes.pair(net, padNet, null, c.id)
-      const gap = Math.min(...segs.map(([a, b]) => segmentPadDistance(a, b, pad))) - half
+      const gap = Math.min(...segs.map(({ a, b, half }) => segmentPadDistance(a, b, pad) - half))
       if (gap >= clearance - 1e-6) continue
       const n = nearest({ x: pad.x, y: pad.y })
       const name = pad.pin ?? pad.padNumber ?? "?"
@@ -903,13 +909,13 @@ export function obstaclesAlong(project: Project, trace: { points: Vec2[]; width:
     }
   }
   for (const t of project.traces) {
-    if (t.layer !== trace.layer) continue
+    if (t.layer !== layer) continue
     const tNet = names.get(analysis.traceNet.get(t.id) ?? "") ?? null
     if (tNet === net) continue
     const clearance = classes.pair(net, tNet)
     let best = { gap: Infinity, p: t.points[0] }
     for (const [c, d] of polylineSegments(t.points)) {
-      for (const [a, b] of segs) {
+      for (const { a, b, half } of segs) {
         const gap = segmentSegmentDistance(a, b, c, d) - half - t.width / 2
         if (gap < best.gap) best = { gap, p: closestPointOnSegment(nearest(c).point, c, d) }
       }
@@ -922,7 +928,7 @@ export function obstaclesAlong(project: Project, trace: { points: Vec2[]; width:
     if (vNet === net) continue
     const clearance = classes.pair(net, vNet)
     const n = nearest(v)
-    const gap = n.d - half - v.diameter / 2
+    const gap = n.d - v.diameter / 2
     if (gap >= clearance - 1e-6) continue
     hits.push({ along: n.along, key: `v${v.id}`, text: `${how(gap, clearance)} a ${vNet ?? "loose"} via at ${at(v)}` })
   }
@@ -940,7 +946,7 @@ function aroundIt(obstacles: string[], net: string) {
 const drawTraceTool: PcbToolSpec = {
   name: "draw_trace",
   description:
-    "Draw a trace by hand on one copper layer, at the net's width unless width is given, locked so routing keeps it: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. via_at_end ends it on a via, to go on on another layer.",
+    "Draw a trace by hand on one copper layer, at the net's width unless width is given, locked so routing keeps it: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, necked to a pad's width where the pad is narrower, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. via_at_end ends it on a via, to go on on another layer.",
   input_schema: {
     type: "object",
     properties: {
@@ -986,15 +992,16 @@ const drawTraceTool: PcbToolSpec = {
       }
     }
     // Of a pin with several pads, the one on the layer nearest where the trace goes next.
-    const padFor = (e: (typeof ends)[number], toward: Vec2 | undefined): Vec2 => {
+    const padFor = (e: (typeof ends)[number], toward: Vec2 | undefined): WorldPad => {
       const on = e.pads.filter((p) => p.layers.includes(layer))
-      const best = toward ? on.reduce((a, b) => (Math.hypot(b.x - toward.x, b.y - toward.y) < Math.hypot(a.x - toward.x, a.y - toward.y) ? b : a)) : on[0]
-      return { x: best.x, y: best.y }
+      return toward ? on.reduce((a, b) => (Math.hypot(b.x - toward.x, b.y - toward.y) < Math.hypot(a.x - toward.x, a.y - toward.y) ? b : a)) : on[0]
     }
     const fromEnd = from && typeof from !== "string" ? from : null
     const toEnd = to && typeof to !== "string" ? to : null
-    const start = fromEnd ? padFor(fromEnd, corners[0] ?? (toEnd ? toEnd.pads[0] : undefined)) : null
-    const finish = toEnd ? padFor(toEnd, corners.at(-1) ?? start ?? undefined) : null
+    const startPad = fromEnd ? padFor(fromEnd, corners[0] ?? (toEnd ? toEnd.pads[0] : undefined)) : null
+    const start = startPad ? { x: startPad.x, y: startPad.y } : null
+    const finishPad = toEnd ? padFor(toEnd, corners.at(-1) ?? start ?? undefined) : null
+    const finish = finishPad ? { x: finishPad.x, y: finishPad.y } : null
     const points = start && finish && !corners.length ? dogleg(start, finish) : [...(start ? [start] : []), ...corners, ...(finish ? [finish] : [])]
     if (points.length < 2) return fail(project, "Give from and to, or points with at least two corners in all")
 
@@ -1002,29 +1009,53 @@ const drawTraceTool: PcbToolSpec = {
     const width = typeof input.width === "number" ? round(input.width, 4) : netTraceWidth(rules, net)
     if (!(width >= rules.minTraceWidth - 1e-9)) return fail(project, `${width} mm is below the ${len(rules.minTraceWidth)} mm minimum trace width of the design rules`)
     if (width > 10) return fail(project, `${width} mm is wider than 10 mm`)
-    const drawn = addTrace(project, { layer, width, points, locked: true })
-    if (!drawn.trace) return fail(project, "Those points make no trace: give two different points or more")
-    let next = drawn.project
-    const end = drawn.trace.points[drawn.trace.points.length - 1]
+    // A pin's pad narrower than the trace is left by a neck of the pad's own width until the full width is clear of it, as the router
+    // leaves one: a 4 mm supply drawn whole into an 0603 reached its other pad and was refused, though route_pcb's advice was to draw it.
+    const startNeck = startPad && start ? padNeck(startPad, start, width, rules.minTraceWidth) : null
+    const endNeck = finishPad && finish ? padNeck(finishPad, finish, width, rules.minTraceWidth) : null
+    let next = project
+    const drawnPieces: { id: string; width: number; points: Vec2[]; neck: string | null }[] = []
+    for (const piece of neckDown(points, width, startNeck, endNeck)) {
+      const added = addTrace(next, { layer, width: piece.width, points: piece.points, locked: true })
+      if (!added.trace) continue
+      next = added.project
+      // Which pin a narrower piece necks into: the one whose pad's centre it starts or ends on.
+      const narrow = piece.width < width - 1e-9
+      const neck = !narrow ? null : startNeck && samePoint(piece.points[0], start!) ? fromEnd!.spec : endNeck && samePoint(piece.points.at(-1)!, finish!) ? toEnd!.spec : null
+      drawnPieces.push({ id: added.trace.id, width: piece.width, points: added.trace.points, neck })
+    }
+    if (!drawnPieces.length) return fail(project, "Those points make no trace: give two different points or more")
+    const drawnPoints = drawnPieces.flatMap((t, i) => (i ? t.points.slice(1) : t.points))
+    const asPieces = drawnPieces.map((t) => ({ points: t.points, width: t.width, layer }))
+    const end = drawnPoints[drawnPoints.length - 1]
     if (input.via_at_end === true) next = { ...addVia(next, end, { locked: true, net }).project }
     const after = getPcbAnalysis(next)
     const netId = named.find((n) => n.name === net)!.id
-    const on = after.traceNet.get(drawn.trace.id)
+    const on = drawnPieces.map((t) => after.traceNet.get(t.id))
     const route = `${start ? `from ${fromEnd!.spec} ${at(start)}` : ""}${start && finish ? " " : ""}${finish ? `to ${toEnd!.spec} ${at(finish)}` : ""}`
-    const where = route ? ` (${route}, through ${drawn.trace.points.map(at).join(", ")})` : ""
-    if (on === "short") return fail(project, `Not drawn${where}: it would short ${net} to another net.${aroundIt(obstaclesAlong(project, { points: drawn.trace.points, width, layer }, net), net)}`)
-    if (on !== netId) return fail(project, `Not drawn: it touches no copper of ${net}${on ? "" : " (nothing at all)"}. Start or end it on a pin (from, to), or on a pad's centre, a via or a trace of ${net}.`)
+    const where = route ? ` (${route}, through ${drawnPoints.map(at).join(", ")})` : ""
+    if (on.includes("short")) return fail(project, `Not drawn${where}: it would short ${net} to another net.${aroundIt(obstaclesAlong(project, asPieces, net), net)}`)
+    if (on.some((n) => n !== netId)) {
+      const touched = on.find((n) => n !== netId)
+      return fail(project, `Not drawn: it touches no copper of ${net}${touched ? "" : " (nothing at all)"}. Start or end it on a pin (from, to), or on a pad's centre, a via or a trace of ${net}.`)
+    }
     const bad = errorsAdded(project, next, COPPER_ERRORS)
     if (bad.length) {
-      const obstacles = obstaclesAlong(project, { points: drawn.trace.points, width, layer }, net)
+      const obstacles = obstaclesAlong(project, asPieces, net)
       return fail(project, `Not drawn${where}: ${bad.slice(0, 4).join(" ")}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ""}${aroundIt(obstacles, net)}${obstacles.length ? "" : " Or narrow it."}`)
     }
     const open = (a: typeof after) => a.ratsnest.filter((r) => r.netId === netId).length
-    const length = drawn.trace.points.reduce((sum, p, i, all) => (i ? sum + Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) : 0), 0)
+    const lengthOf = (pts: Vec2[]) => pts.reduce((sum, p, i, all) => (i ? sum + Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) : 0), 0)
+    const length = lengthOf(drawnPoints)
     const left = open(after)
+    const ids = drawnPieces.length > 1 ? `ids ${drawnPieces.map((t) => t.id).join(", ")}` : `id ${drawnPieces[0].id}`
+    const necks = drawnPieces.filter((t) => t.neck)
+    const necked = necks.length
+      ? ` Where a pin's pad is narrower than ${len(width)} mm it necks down to the pad's width until the full width is clear of the pad: ${necks.map((t) => `${len(t.width)} mm for ${mm(lengthOf(t.points))} mm at ${t.neck}`).join(", ")}.`
+      : ""
     return ok(
       next,
-      `Drew a ${len(width)} mm trace of ${net} on ${layer}${route ? ` ${route}` : ""}, ${mm(length)} mm long (id ${drawn.trace.id}), locked${input.via_at_end === true ? `, with a via at (${end.x}, ${end.y})` : ""}. ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
+      `Drew a ${len(width)} mm trace of ${net} on ${layer}${route ? ` ${route}` : ""}, ${mm(length)} mm long (${ids}), locked${input.via_at_end === true ? `, with a via at (${end.x}, ${end.y})` : ""}.${necked} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
       `Drew a ${len(width)} mm trace of ${net}`,
     )
   },
