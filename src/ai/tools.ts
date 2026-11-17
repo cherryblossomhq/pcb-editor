@@ -6,7 +6,7 @@ import { pinKey } from "../model/connectivity"
 import { footprintPinProblem, isValidFootprint } from "../model/footprints"
 import { footprintOptionProblem } from "../model/supplier/footprintGuard"
 import { labelTextFor } from "../model/netNames"
-import { componentFootprint, hasUnits, isPhysical, isSchematicPart, powerNetName, schematicBounds, schematicPins, unitGroup, unitOwners, valueText } from "../model/instances"
+import { componentFootprint, hasUnits, isPhysical, isSchematicPart, pcbPads, powerNetName, schematicBounds, schematicPins, unitGroup, unitOwners, valueText } from "../model/instances"
 import { uid } from "../lib/id"
 import { removeStitching, routeAroundStitching, stitchVias } from "../model/stitch"
 import { pourMissNote } from "../model/pourReach"
@@ -189,6 +189,23 @@ function pinFacts(project: Project, c: ComponentInstance, part: PartDef, pin: Pi
   }
 }
 
+/**
+ * Where a placed part's pads are on the board, by pin, as get_design reads them for some parts: centre (mm, y up), size and copper
+ * layer ("through" for every layer). Agents measured pad centres off look's picture and missed by 0.015 mm, so a scoped read says them.
+ */
+function boardPadsByPin(c: ComponentInstance, layers: readonly string[]) {
+  const out = new Map<string, { x: number; y: number; w: number; h: number; rot?: number; layer: string }[]>()
+  for (const pad of pcbPads(c, layers.length)) {
+    if (!pad.pin || pad.plated === false) continue
+    const size = pad.oriented ?? { width: pad.width, height: pad.height, rot: undefined }
+    const layer = pad.layers.length === 1 ? pad.layers[0] : pad.layers.length === layers.length ? "through" : pad.layers.join(",")
+    const list = out.get(pad.pin) ?? []
+    list.push({ x: round(pad.x, 3), y: round(pad.y, 3), w: round(size.width, 3), h: round(size.height, 3), ...(size.rot !== undefined && { rot: round(size.rot, 2) }), layer })
+    out.set(pad.pin, list)
+  }
+  return out
+}
+
 function describePart(c: ComponentInstance) {
   const part = findPart(c.partId)
   const name = part?.name ?? c.partId
@@ -288,7 +305,7 @@ export const DESIGN_BUDGET = 45_000
 const getDesign: ToolSpec = {
   name: "get_design",
   description:
-    "Read the open project: every component (real parts only; power and ground symbols are listed apart as power_symbols and are not counted) with its part id, value, footprint, schematic position, each pin's net and, when it has any, its flags (do not populate, not in the BOM or position file, not on the board, board only, virtual, net ties), plus the net list, each sheet's page (the area inside its border, the title block), the schematic's blocks with their parts and frames, the schematic's drawings (texts, lines, shapes, pictures and tables, with their ids), board size, the board's own drawings and texts (counts per layer and on parts, copper drawings listed, parts with no pins) when there are any, and a check summary, and the variants (the one shown and what each changes on which parts) when the project has any. Parts from KiCad symbols also list their mirror, fields, units, pin types and pin functions. Call this before editing an existing design; get_wiring gives the coordinates of pin ends, wires and labels. block or refs reads only those parts, with the nets that touch them: a design too big for one answer lists its parts and nets by name only, to read again so.",
+    "Read the open project: every component (real parts only; power and ground symbols are listed apart as power_symbols and are not counted) with its part id, value, footprint, schematic position, each pin's net and, when it has any, its flags (do not populate, not in the BOM or position file, not on the board, board only, virtual, net ties), plus the net list, each sheet's page (the area inside its border, the title block), the schematic's blocks with their parts and frames, the schematic's drawings (texts, lines, shapes, pictures and tables, with their ids), board size, the board's own drawings and texts (counts per layer and on parts, copper drawings listed, parts with no pins) when there are any, and a check summary, and the variants (the one shown and what each changes on which parts) when the project has any. Parts from KiCad symbols also list their mirror, fields, units, pin types and pin functions. Call this before editing an existing design; get_wiring gives the coordinates of pin ends, wires and labels. block or refs reads only those parts, with the nets that touch them and each placed part's pad per pin (board centre x y, size w h, layer): a design too big for one answer lists its parts and nets by name only, to read again so.",
   input_schema: {
     type: "object",
     properties: {
@@ -363,6 +380,8 @@ const getDesign: ToolSpec = {
       if (!isPhysical(part) && !kicad) return base
       const padNumbers = new Map<string, string>()
       for (const pad of componentFootprint(c)?.pads ?? []) if (pad.pin && pad.number !== undefined && !padNumbers.has(pad.pin)) padNumbers.set(pad.pin, pad.number)
+      // Read for some parts, each pin also says where its pad is on the board; the whole design leaves it out to stay within DESIGN_BUDGET.
+      const boardPads = picked && c.pcb.placed && onBoard(c) ? boardPadsByPin(c, copperLayers(project.board)) : undefined
       return {
         ...base,
         ...(kicad && part ? symbolFacts(project, c, part) : {}),
@@ -374,7 +393,8 @@ const getDesign: ToolSpec = {
           const facts = kicad && part ? pinFacts(project, c, part, p, netOf(c.id, p.number)) : { pin: p.number, name: p.name, net: netOf(c.id, p.number) }
           // A pin that is one of several pads sharing a number (each on its own net), or the pin of a pad with no number: the number the board file gives it.
           const number = padNumbers.get(p.number)
-          return number === undefined ? facts : { ...facts, pad_number: number }
+          const pads = boardPads?.get(p.number)
+          return { ...facts, ...(number !== undefined && { pad_number: number }), ...(pads && (pads.length === 1 ? { pad: pads[0] } : { pads })) }
         }),
       }
     })

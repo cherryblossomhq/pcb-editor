@@ -411,6 +411,34 @@ describe("get_design", () => {
     expect(full.length - bare.length).toBeLessThanOrEqual(parts * 70)
     expect(full.length).toBeLessThan(bare.length * 1.15)
   })
+
+  type Pad = { x: number; y: number; w: number; h: number; rot?: number; layer: string }
+  type Pin = { pin: string; pad?: Pad; pads?: Pad[] }
+  const scoped = (p: Project, input: object) => JSON.parse(runTool(p, "get_design", input).result) as { components: { ref: string; pins: Pin[] }[] }
+
+  it("gives each pin's pad centre, size and layer on the board when read for some parts, and only then", () => {
+    const turned = place(placed, [{ ref: "C1", x: 3.1234, y: -2, rotation: 90, side: "bottom" }]).project
+    const c1 = scoped(turned, { refs: ["C1", "U1"] }).components.find((c) => c.ref === "C1")!
+    for (const pin of c1.pins) {
+      const world = pad(turned, "C1", pin.pin)
+      expect(pin.pad).toEqual({ x: Math.round(world.x * 1000) / 1000, y: Math.round(world.y * 1000) / 1000, w: world.width, h: world.height, layer: "bottom" })
+    }
+    // A quarter turn swaps the pad's width and height, as the board has it.
+    expect(c1.pins[0].pad!.w).toBe(pcbPads({ ...comp(turned, "C1"), pcb: { ...comp(turned, "C1").pcb, rot: 0 } })[0].height)
+    // The whole design leaves them out: it is held to DESIGN_BUDGET.
+    const whole = JSON.parse(runTool(turned, "get_design", {}).result) as { components: { pins?: Pin[] }[] }
+    expect(whole.components.every((c) => (c.pins ?? []).every((p) => p.pad === undefined && p.pads === undefined))).toBe(true)
+    // A part not on the PCB yet has no pads to give.
+    expect(scoped(buckDesign(), { refs: ["C1"] }).components[0].pins.every((p) => p.pad === undefined)).toBe(true)
+  })
+
+  it("names a through-hole pad's layer through", () => {
+    const tht = EXAMPLES.map((e) => autoPlacePcb(e.project)).find((p) => p.components.some((c) => pcbPads(c).some((x) => x.pin && x.layers.length > 1)))!
+    const c = tht.components.find((x) => pcbPads(x).some((pd) => pd.pin && pd.layers.length > 1))!
+    const read = scoped(tht, { refs: [c.ref] }).components[0]
+    const pins = read.pins.flatMap((p) => p.pads ?? (p.pad ? [p.pad] : []))
+    expect(pins.some((p) => p.layer === "through")).toBe(true)
+  })
 })
 
 describe("wiring", () => {

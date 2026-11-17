@@ -207,7 +207,9 @@ describe("reading part of a design", () => {
     expect(read).not.toHaveProperty("board_mm")
     const gnd = read.nets.find((n) => n.name === "GND")
     if (gnd) expect(gnd.pins.every((pin) => pin.startsWith("U1."))).toBe(true)
-    expect(out.result.length).toBeLessThan(runTool(p, "get_design", {}).result.length / 2)
+    // The pads a scoped read adds per pin are about these parts; what is left out is what every part shares.
+    const withoutPads = JSON.stringify(JSON.parse(out.result, (k, v) => (k === "pad" || k === "pads" ? undefined : v)))
+    expect(withoutPads.length).toBeLessThan(runTool(p, "get_design", {}).result.length / 2)
     expect(runTool(p, "get_design", { refs: ["NOPE"] }).isError).toBe(true)
   })
 })
