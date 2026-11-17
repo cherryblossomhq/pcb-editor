@@ -1,5 +1,7 @@
 import { fromKicad } from "./checkRules"
-import type { CustomPartSpec, Project } from "./types"
+import { buildCustomPart, customPartProblems, registerProjectParts } from "./customParts"
+import { findPart } from "./library"
+import type { ComponentInstance, CustomPartSpec, Project } from "./types"
 
 // What the Checks panel and run_checks say about a project's own parts: which ones were built from
 // a supplier's data, which the copilot wrote from memory, and which were checked and found wrong.
@@ -36,8 +38,51 @@ export const needsCheck = (spec: CustomPartSpec) =>
 
 const isPolarized = (spec: CustomPartSpec) => spec.pins.length === 2 && spec.pins.some((p) => /^(A|K|C|\+|-|ANODE|CATHODE)$/i.test(p.name.trim()))
 
+/**
+ * Components whose part nothing resolves: one the project's file kept but can't build any more, or one gone from it. They
+ * have no pins and no footprint, so layout leaves them off the board and every other check passes over them: this is the
+ * only place that names them. An error, since the board is missing a part whatever else is right with it.
+ */
+function missingPartFindings(project: Project): PartFinding[] {
+  registerProjectParts(project)
+  const users = new Map<string, ComponentInstance[]>()
+  for (const c of project.components) {
+    if (findPart(c.partId)) continue
+    // The other units of a part are placements of its twin: they are missing with it.
+    const id = c.partId.replace(/@sub$/, "")
+    users.set(id, [...(users.get(id) ?? []), c])
+  }
+  return [...users].map(([id, cs]) => {
+    const refs = [...new Set(cs.map((c) => c.ref))]
+    const many = refs.length > 1
+    const kept = project.unbuiltParts?.find((s) => s.id === id)
+    const name = typeof kept?.name === "string" && kept.name ? ` (${kept.name})` : ""
+    const why = kept ? `no longer builds (${unbuiltReason(kept, project)})` : "is missing from the project"
+    return {
+      partId: id,
+      severity: "error",
+      message: `${refs.join(", ")}: ${many ? "their" : "its"} part ${id}${name} ${why}, so ${many ? "they have" : "it has"} no pins or footprint and ${many ? "are" : "is"} left off the board; make the part again with create_part replaces "${id}" to switch ${many ? "them" : "it"} over.`,
+      componentIds: cs.map((c) => c.id),
+    }
+  })
+}
+
+/** Why a part the file kept doesn't build, in a phrase: its first problem, or that it is malformed. */
+function unbuiltReason(kept: Record<string, unknown>, project: Project): string {
+  if (typeof kept.name !== "string" || !Array.isArray(kept.pins) || typeof kept.footprint !== "string") return "its stored definition is malformed"
+  const spec = { ...kept, props: typeof kept.props === "object" && kept.props ? kept.props : {} } as unknown as CustomPartSpec
+  try {
+    const problems = customPartProblems(spec, project.symbols)
+    if (problems.length) return problems[0]
+    buildCustomPart(spec, project.symbols)
+    return "it can't be drawn"
+  } catch {
+    return "its stored definition is malformed"
+  }
+}
+
 export function partFindings(project: Project): PartFinding[] {
-  const out: PartFinding[] = []
+  const out: PartFinding[] = missingPartFindings(project)
   for (const spec of project.parts ?? []) {
     const users = project.components.filter((c) => c.partId === spec.id)
     if (!users.length) continue

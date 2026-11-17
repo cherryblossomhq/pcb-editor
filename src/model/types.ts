@@ -2300,6 +2300,12 @@ export interface Project {
   netNames?: "kicad" | "kicad6" | "kicad5"
   /** Parts made for this project that aren't in the library. */
   parts?: CustomPartSpec[]
+  /**
+   * Project parts the reader found but could not build (a footprint or drawing gone, pins that no longer fit the land), kept as
+   * they were stored so a save doesn't lose them. Nothing draws or places them: their components resolve to no part, and the
+   * checks say so until create_part `replaces` the part. Read back into `parts` whenever they build again.
+   */
+  unbuiltParts?: Record<string, unknown>[]
   /** S10: the symbol drawings the project's parts use, by key (a hash of the drawing), each stored once. */
   symbols?: Record<string, SymbolDrawing>
   /**

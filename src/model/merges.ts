@@ -101,14 +101,16 @@ export function bridgesTwoNets(groups: Iterable<string>, byId: ReadonlyMap<strin
  * merge with another when `allowed` names it (the nets of the pins being connected). Pins, wires
  * and labels all count, so a stray label that is absorbed (its name now on a net) is reported like
  * a pin would be. Also reports net names that now collide. Returns one sentence per problem,
- * naming pins; empty when the edit changed nothing but what was asked for.
+ * naming pins; empty when the edit changed nothing but what was asked for. `fresh` names pins that
+ * had no place before (a part that was missing, made again): one joining a net is what it is for,
+ * so only the nets it would join to each other count.
  */
 export function unrequestedMerges(
   project: Project,
   before: SchematicConnectivity,
   after: SchematicConnectivity,
   allowed: ReadonlySet<string>,
-  opts: { lenient?: boolean } = {},
+  opts: { lenient?: boolean; fresh?: ReadonlySet<string> } = {},
 ): string[] {
   const harmless = harmlessGroups(before)
   const byId = opts.lenient ? new Map(before.nets.map((n) => [n.id, n])) : null
@@ -120,7 +122,7 @@ export function unrequestedMerges(
     byNet.set(netId, groups)
   }
   const drawn = drawnKeys(project)
-  for (const [key, netId] of after.pinNet) if (!drawn || drawn.has(key)) add(netId, groupOf(before, key))
+  for (const [key, netId] of after.pinNet) if ((!drawn || drawn.has(key)) && !opts.fresh?.has(key)) add(netId, groupOf(before, key))
   for (const w of project.wires) add(after.wireNet.get(w.id), before.wireNet.get(w.id))
   for (const l of project.labels) add(after.labelNet.get(l.id), before.labelNet.get(l.id))
 
@@ -195,7 +197,7 @@ export function schematicEditProblems(
   before: SchematicConnectivity,
   after: SchematicConnectivity,
   allowed: ReadonlySet<string>,
-  opts: { lenient?: boolean } = {},
+  opts: { lenient?: boolean; fresh?: ReadonlySet<string> } = {},
 ): string[] {
   const problems = unrequestedMerges(next, before, after, allowed, opts).map((m) => `it would join ${m}`)
   const had = new Set(pinsUnderOtherNets(project, before).map((h) => `${h.pin}|${h.net}`))

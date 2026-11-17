@@ -76,6 +76,34 @@ describe("part provenance in the Checks panel", () => {
   })
 })
 
+describe("a component whose part is gone", () => {
+  it("is an error that names it and how to bring the part back", () => {
+    const p = withPart()
+    const gone: Project = { ...p, components: p.components.map((c) => ({ ...c, partId: "lm9999-gone00" })), parts: undefined }
+    expect(partFindings(gone)).toEqual([
+      {
+        partId: "lm9999-gone00",
+        severity: "error",
+        message: 'U1: its part lm9999-gone00 is missing from the project, so it has no pins or footprint and is left off the board; make the part again with create_part replaces "lm9999-gone00" to switch it over.',
+        componentIds: [p.components[0].id],
+      },
+    ])
+    expect(runTool(gone, "run_checks", {}).result).toContain("- error: U1: its part lm9999-gone00 is missing from the project")
+  })
+
+  it("says why a part the file kept no longer builds", () => {
+    const p = withPart()
+    const file = JSON.parse(serializeProject(p))
+    file.project.parts[0] = { ...file.project.parts[0], id: "tps61023-lost00", pins: file.project.parts[0].pins.slice(0, 5) }
+    file.project.components[0].partId = "tps61023-lost00"
+    const back = parseProjectFile(JSON.stringify(file), { id: "p" })
+    expect(back.unbuiltParts?.map((s) => s.id)).toEqual(["tps61023-lost00"])
+    expect(partFindings(back).map((f) => f.message)).toEqual([
+      'U1: its part tps61023-lost00 (TPS61023) no longer builds (pad(s) 6 of sot563 have no pin: list them (name NC, kind nc if unused) or map them with pad_alias), so it has no pins or footprint and is left off the board; make the part again with create_part replaces "tps61023-lost00" to switch it over.',
+    ])
+  })
+})
+
 describe("part provenance in the project file", () => {
   it("is saved and read back, and doesn't change the part's id", () => {
     const p = withPart(supplier)

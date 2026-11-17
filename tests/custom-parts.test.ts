@@ -5,7 +5,7 @@ import { pcbPads, schematicPins } from "../src/model/instances"
 import { findPart } from "../src/model/library"
 import { createProject } from "../src/model/ops"
 import type { CustomPartSpec, Project } from "../src/model/types"
-import { normalizeProject } from "../src/model/projectFile"
+import { normalizeProject, parseProjectFile, serializeProject } from "../src/model/projectFile"
 import { getConnectivity } from "../src/store/analysis"
 
 /** A TPS7A02-style LDO in SOT-23-5. */
@@ -210,9 +210,45 @@ describe("create_part", () => {
     expect(loaded.parts).toEqual(p.parts)
     expect(loaded.components[0].footprint).toBe("sot23_5")
 
-    // A spec that no longer builds is dropped instead of breaking the project.
+    // A spec that no longer builds is kept aside instead of breaking the project.
     const broken = normalizeProject({ ...JSON.parse(JSON.stringify(p)), parts: [{ ...p.parts![0], id: "broken-1", footprint: "nope99" }] })
     expect(broken.parts).toBeUndefined()
+    expect(broken.unbuiltParts?.map((s) => s.id)).toEqual(["broken-1"])
+  })
+
+  it("keeps a part that no longer builds through a save, and create_part replaces it, its wiring back on its pins", () => {
+    const lost = { ...ldo, name: "TPS7A0218" }
+    const made = create(createProject("lost"), lost)
+    let p = runTool(made.project, "add_component", { part_id: made.id, x: 0, y: 0 }).project
+    p = runTool(p, "add_component", { part_id: "resistor", ref: "R1", x: -12, y: 0 }).project
+    p = runTool(p, "connect", { pins: ["U1.1", "R1.1"] }).project
+    p = runTool(p, "connect", { pins: ["U1.2", "R1.2"], net_name: "GND" }).project
+    // The file as a hand edit (or a land gone from it) leaves it: the part names a footprint nobody has.
+    const file = JSON.parse(serializeProject(p))
+    file.project.parts[0] = { ...file.project.parts[0], id: "tps7a0218-lost00", footprint: "land_gone" }
+    for (const c of file.project.components) if (c.ref === "U1") c.partId = "tps7a0218-lost00"
+    const loaded = parseProjectFile(JSON.stringify(file), { id: "p" })
+    expect(loaded.parts).toBeUndefined()
+    expect(loaded.unbuiltParts).toEqual([file.project.parts[0]])
+    expect(findPart("tps7a0218-lost00")).toBeUndefined()
+    // Saved and read again, it is still there.
+    const again = parseProjectFile(serializeProject(loaded), { id: "p" })
+    expect(again.unbuiltParts).toEqual(loaded.unbuiltParts)
+    expect(runTool(again, "run_checks", {}).result).toContain('- error: U1: its part tps7a0218-lost00 (TPS7A0218) no longer builds (unknown footprint "land_gone")')
+
+    const fixed = create(again, { ...lost, replaces: "tps7a0218-lost00" })
+    expect(fixed.isError, fixed.result).toBe(false)
+    expect(fixed.result).toContain("It replaces tps7a0218-lost00: 1 component(s) switched over")
+    expect(fixed.project.unbuiltParts).toBeUndefined()
+    expect(fixed.project.parts?.map((s) => s.id)).toEqual([fixed.id])
+    expect(fixed.project.components.find((c) => c.ref === "U1")!.partId).toBe(fixed.id)
+    // Its pins are where they were, so the wiring meets them again.
+    const conn = getConnectivity(fixed.project)
+    const u1 = fixed.project.components.find((c) => c.ref === "U1")!
+    const r1 = fixed.project.components.find((c) => c.ref === "R1")!
+    expect(conn.pinNet.get(`${u1.id}:1`)).toBe(conn.pinNet.get(`${r1.id}:1`))
+    expect(conn.pinNet.get(`${u1.id}:2`)).toBe(conn.pinNet.get(`${r1.id}:2`))
+    expect(runTool(fixed.project, "run_checks", {}).result).not.toContain("no longer builds")
   })
 
   it("carries a project's parts along when its components are pasted into another", () => {

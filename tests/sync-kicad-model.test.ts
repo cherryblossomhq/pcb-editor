@@ -58,6 +58,8 @@ const HOW: Record<keyof Project, "item" | "value" | "never"> = {
   drawings: "item",
   netNames: "value",
   parts: "item",
+  // Kept only as the file had them, and changed only when create_part replaces one: one value.
+  unbuiltParts: "value",
   symbols: "value",
   footprints: "item",
   models: "value",
@@ -94,6 +96,7 @@ function rich(): Project {
     texts: [{ id: "tx1", text: "hi", x: 0, y: 0 }] as never,
     blocks: [{ id: "bl1", name: "Power", members: [] }] as never,
     parts: [{ id: "cp1", name: "Mine" }] as never,
+    unbuiltParts: [{ id: "cp0", name: "Lost" }],
     footprints: [{ name: "fp_a", pads: [], silk: [], courtyard: { minX: 0, minY: 0, maxX: 1, maxY: 1 } }],
     netNames: "kicad",
     symbols: { k1: { pins: [] } as never },

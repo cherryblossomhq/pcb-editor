@@ -621,28 +621,46 @@ function normalizeSymbols(raw: unknown): Project["symbols"] {
   return Object.keys(out).length ? out : undefined
 }
 
-/** A project's own parts that still build: a hand-edited one that does not is dropped, not fatal. */
-function normalizeParts(raw: unknown, symbols: Project["symbols"]): CustomPartSpec[] {
-  const out: CustomPartSpec[] = []
-  for (const item of list<Record<string, unknown>>(raw)) {
-    if (!isObject(item) || typeof item.id !== "string" || typeof item.name !== "string") continue
-    if (!Array.isArray(item.pins) || typeof item.footprint !== "string") continue
-    const spec = { ...item, props: isObject(item.props) ? item.props : {} } as CustomPartSpec
-    // Provenance that isn't an object reads as none (made from memory), rather than costing the part.
-    if (spec.source !== undefined) {
-      const source = normalizeSource(spec.source)
-      if (source) spec.source = source
-      else delete spec.source
-    }
-    try {
-      if (customPartProblems(spec, symbols).length) continue
-      buildCustomPart(spec, symbols)
-      out.push(spec)
-    } catch {
-      // malformed pins or symbol
-    }
+/**
+ * A project's own parts that still build, and those that don't (a hand-edited one, one whose land or drawing is gone), kept
+ * aside as they were stored: a save would otherwise drop them, and with them what their components were. Those kept aside
+ * before are read again with the rest, so one that builds again is a part again.
+ */
+function normalizeParts(raw: unknown, aside: unknown, symbols: Project["symbols"]): { parts: CustomPartSpec[]; unbuilt: Record<string, unknown>[] } {
+  const parts: CustomPartSpec[] = []
+  const unbuilt: Record<string, unknown>[] = []
+  const seen = new Set<string>()
+  for (const item of [...list<Record<string, unknown>>(raw), ...list<Record<string, unknown>>(aside)]) {
+    if (!isObject(item)) continue
+    const id = typeof item.id === "string" ? item.id : null
+    if (id !== null && seen.has(id)) continue
+    if (id !== null) seen.add(id)
+    const spec = builtSpec(item, symbols)
+    if (spec) parts.push(spec)
+    else unbuilt.push(item)
   }
-  return out
+  return { parts, unbuilt }
+}
+
+/** A stored part as the editor reads it, or null when it can't be drawn. */
+function builtSpec(item: Record<string, unknown>, symbols: Project["symbols"]): CustomPartSpec | null {
+  if (typeof item.id !== "string" || typeof item.name !== "string") return null
+  if (!Array.isArray(item.pins) || typeof item.footprint !== "string") return null
+  const spec = { ...item, props: isObject(item.props) ? item.props : {} } as CustomPartSpec
+  // Provenance that isn't an object reads as none (made from memory), rather than costing the part.
+  if (spec.source !== undefined) {
+    const source = normalizeSource(spec.source)
+    if (source) spec.source = source
+    else delete spec.source
+  }
+  try {
+    if (customPartProblems(spec, symbols).length) return null
+    buildCustomPart(spec, symbols)
+    return spec
+  } catch {
+    // Malformed pins or symbol.
+    return null
+  }
 }
 
 const finite = (...values: unknown[]) => values.every((v) => typeof v === "number" && Number.isFinite(v))
@@ -1077,7 +1095,7 @@ export function normalizeProject(raw: Partial<Project> & { id: string }): Projec
   const footprints = normalizeFootprints(raw.footprints)
   registerProjectFootprints({ footprints })
   const symbols = normalizeSymbols(raw.symbols)
-  const parts = normalizeParts(raw.parts, symbols)
+  const { parts, unbuilt } = normalizeParts(raw.parts, raw.unbuiltParts, symbols)
   registerProjectParts({ parts, symbols })
   const textStyles = list<TextStyleDef>((raw as { textStyles?: unknown }).textStyles)
   const dimStyles = list<DimensionStyleDef>((raw as { dimStyles?: unknown }).dimStyles)
@@ -1131,6 +1149,7 @@ export function normalizeProject(raw: Partial<Project> & { id: string }): Projec
     ignoredChecks: normalizeIgnoredChecks(raw.ignoredChecks),
     importMarks: normalizeImportMarks(raw.importMarks),
     parts: parts.length ? parts : undefined,
+    unbuiltParts: unbuilt.length ? unbuilt : undefined,
     symbols: keptSymbols(symbols),
     footprints: footprints.length ? footprints : undefined,
     models: models.length ? models : undefined,

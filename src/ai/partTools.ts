@@ -9,9 +9,10 @@ import {
 } from "../model/customParts"
 import { drawnLand, type DrawnLandInput } from "../model/drawnLand"
 import { getFootprint, registerProjectFootprints } from "../model/footprints"
+import { schematicPins } from "../model/instances"
 import { draftFromIndexPart, indexLandKey } from "../model/indexPart"
 import { kicadFootprintLand } from "../model/kicadImport"
-import { registerPart } from "../model/library"
+import { findPart, registerPart } from "../model/library"
 import { pinsCutOff, schematicEditProblems } from "../model/merges"
 import { pinsLeft, switchPart } from "../model/ops"
 import { setModel, modelAssignment } from "../model/models3d"
@@ -595,7 +596,7 @@ From memory (no supplier record):
         additionalProperties: { type: "string" },
       },
       keywords: { type: "array", items: { type: "string" } },
-      replaces: { type: "string", description: "part_id of a part made earlier in this project that this definition corrects; its components switch to the new one, their wiring kept on each pin by number" },
+      replaces: { type: "string", description: "part_id of a part made earlier in this project that this definition corrects, or of a part run_checks says is missing; its components switch to the new one, their wiring kept on each pin by number" },
     },
   },
   async prepare(_project, input, ctx): Promise<CreatePrepared> {
@@ -843,7 +844,9 @@ From memory (no supplier record):
 
     // Checked before the part is registered: a refused call must leave no part behind that add_component could place.
     const replaces = typeof input.replaces === "string" ? input.replaces.trim() : ""
-    if (replaces && !project.parts?.some((s) => s.id === replaces)) {
+    // A part the project lost (its file kept it but it no longer builds, or it is gone) can be replaced too: its components are still there, with no pins, waiting for it.
+    const orphaned = !!replaces && !findPart(replaces) && project.components.some((c) => c.partId === replaces)
+    if (replaces && !orphaned && !project.parts?.some((s) => s.id === replaces)) {
       return fail(project, `No part ${replaces} was made in this project; only parts from create_part can be replaced`)
     }
     const spec: CustomPartSpec = { id: customPartId(draft), ...draft }
@@ -888,8 +891,10 @@ From memory (no supplier record):
       ? `${name} already exists in this project as part_id "${spec.id}" (${origin}, footprint ${spec.footprint}).`
       : `Created part_id "${spec.id}" (${name}, ${origin}, footprint ${spec.footprint}).`
     const withNew = existing ? project.parts! : [...(project.parts ?? []), spec]
-    const parts = withNew.filter((s) => s.id !== replaces)
-    let next = withModel({ ...project, parts, footprints, updatedAt: Date.now() })
+    // A lost part made again exactly as it was (its land given back) is the part itself, not one to take out.
+    const parts = withNew.filter((s) => s.id !== replaces || s === spec)
+    const unbuiltParts = project.unbuiltParts?.filter((s) => s.id !== replaces)
+    let next = withModel({ ...project, parts, ...(project.unbuiltParts && { unbuiltParts: unbuiltParts?.length ? unbuiltParts : undefined }), footprints, updatedAt: Date.now() })
     const olds = replaces ? project.components.filter((c) => c.partId === replaces) : []
     // The new symbol may draw its pins elsewhere: the wiring follows each pin by its number.
     for (const c of olds) next = switchPart(next, c.id, { partId: spec.id, footprint: spec.footprint })
@@ -897,7 +902,9 @@ From memory (no supplier record):
     if (olds.length) {
       const before = getConnectivity(project)
       const after = getConnectivity(next)
-      const joined = schematicEditProblems(project, next, before, after, new Set())
+      // A missing part's components had no pins: theirs now are new, and only nets they would join to each other are wrong.
+      const fresh = orphaned ? new Set(olds.flatMap((c) => schematicPins(next.components.find((x) => x.id === c.id)!).map((p) => `${c.id}:${p.pin}`))) : undefined
+      const joined = schematicEditProblems(project, next, before, after, new Set(), { fresh })
       if (joined.length) {
         // The part is made all the same, beside the one it was to replace, so the way out the reply gives (place it by hand) works.
         const kept = withModel({ ...project, parts: withNew, footprints, updatedAt: Date.now() })
