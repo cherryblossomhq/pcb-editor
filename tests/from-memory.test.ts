@@ -8,6 +8,7 @@ import { needsCheck, partFindings } from "../src/model/partChecks"
 import { parseProjectFile, serializeProject } from "../src/model/projectFile"
 import type { CustomPartSpec, Project } from "../src/model/types"
 import { PRODUCTION_PARTS } from "./fixtures/supplier/production"
+import { candidate, candidateSource } from "./fixtures/supplier/candidates"
 import { recordedSource } from "./fixtures/supplier/source"
 
 // The check this work exists for must not have a way round it. `from_memory: true` once made a
@@ -62,6 +63,32 @@ describe("from_memory is not a way round the check", () => {
     expect(out.project.parts).toBeUndefined()
     expect(out.result).toContain("ULN2003A is sold as")
     expect(out.result).toContain("SOP-16 vs DIP-16")
+  })
+
+  it("honours from_memory when the name's own supplier record has another pin count, and refuses without it", async () => {
+    // 01000056Z is one fuse clip, one pad; the holder drawn of two of them has two pins. Refused once, with from_memory and all.
+    const clip = candidateSource(candidate({ lcsc: "C2836", mpn: "01000056Z", match: "exact", package: "FUSE-CLIP_5X20", pinMap: "1:1" }))
+    const input = { name: "01000056Z", description: "fuse holder, two clips", category: "Passives", refPrefix: "F", pins: [{ number: "1", name: "1" }, { number: "2", name: "2" }], footprint: "0603" }
+    const refused = await create(input, clip)
+    expect(refused.isError).toBe(true)
+    expect(refused.result).toContain("None of the supplier parts numbered 01000056Z has the 2 pins you drew, so they are other parts: C2836 01000056Z")
+    const made = await create({ ...input, from_memory: true }, clip)
+    expect(made.isError, made.result).toBe(false)
+    expect(made.project.parts![0].source).toMatchObject({ pins: "memory", land: "memory" })
+    expect(made.project.parts![0].source?.note).toContain("the supplier parts numbered 01000056Z have another pin count than the 2 drawn (C2836 01000056Z, 1 pins)")
+    // Its own record with the drawn pin count is still compared, from_memory or not: the TPS61023 case, numbered exactly.
+    const sot = "1:FB 2:EN 3:VIN 4:GND 5:SW 6:VOUT"
+    const own = candidateSource(candidate({ lcsc: "C919459", mpn: "TPS61023", match: "exact", package: "SOT-563_L1.6-W1.2-P0.50-LS1.6-BR", pinMap: sot }))
+    const swapped = "VOUT EN VIN GND SW FB".split(" ").map((name, i) => ({ number: String(i + 1), name }))
+    const wrong = await create({ name: "TPS61023", description: "boost", category: "Power", pins: swapped, footprint: "sot563", from_memory: true }, own)
+    expect(wrong.isError).toBe(true)
+    expect(wrong.project.parts).toBeUndefined()
+    // Another pin count with a pin both have contradicted is a wrong drawing of it, not another part (LFCN-1700+, in supplier-production).
+    const filter = candidateSource(candidate({ lcsc: "C879846", mpn: "LFCN-1700+", match: "exact", package: "FILTER-SMD_1206-4P-L3.2-W1.6-L", pinMap: "1:RFIN 2:GROUND 3:RFOUT 4:GROUND" }))
+    const six = "IN GND2 GND3 OUT GND5 GND6".split(" ").map((name, i) => ({ number: String(i + 1), name }))
+    const insisting = await create({ name: "LFCN-1700+", description: "filter", category: "Passives", pins: six, footprint: "sot23_6", from_memory: true }, filter)
+    expect(insisting.isError).toBe(true)
+    expect(insisting.result).toContain("pin 3 is RFOUT")
   })
 
   it("makes a part from memory only when the supplier has nothing to compare, and marks it", async () => {

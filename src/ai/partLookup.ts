@@ -375,21 +375,39 @@ export async function resolvePartName(
   if (finished.length) set = finished
 
   const drawn = hints.pins?.length ? hints.pins : null
-  if (drawn && !asExact) {
-    // Variants with another pin count (one more is the exposed pad a drawing left out) are other parts.
+  if (drawn) {
+    // Parts with another pin count (one more is the exposed pad a drawing left out) are other parts. The name's own
+    // records are too (a fuse clip numbered like the name has one pad, the holder drawn of two of them two pins),
+    // unless the drawing contradicts them on the pins they share: then it is a wrong drawing of that part, and is
+    // compared as one (LFCN-1700+ drawn with six pins, ground on the four-pin filter's output).
     const fits = set.filter((c) => c.pinCount === drawn.length || c.pinCount === drawn.length + 1)
-    if (!fits.length) {
+    let wrongDrawing = false
+    if (!fits.length && asExact) {
+      try {
+        wrongDrawing = (await readPins(source, set, signal)).some((p) => p.pins && comparePins(drawn, p.pins).fatal.some((f) => f.vendor))
+      } catch (e) {
+        return { kind: "failed", text: failure(e) }
+      }
+    }
+    if (!fits.length && !wrongDrawing) {
+      const listed = `${set.slice(0, 3).map((c) => `${c.lcsc} ${c.mpn}, ${c.pinCount} pins`).join("; ")}${set.length > 3 ? "; ..." : ""}`
+      const own = set.some((c) => c.match === "exact")
       return {
         kind: "different",
         candidates: set,
-        note: `no supplier part is numbered exactly ${name}, and those numbered like it have another pin count than the ${drawn.length} drawn (${set.slice(0, 3).map((c) => `${c.lcsc} ${c.mpn}, ${c.pinCount} pins`).join("; ")}${set.length > 3 ? "; ..." : ""})`,
+        note: own
+          ? `the supplier parts numbered ${name} have another pin count than the ${drawn.length} drawn (${listed})`
+          : `no supplier part is numbered exactly ${name}, and those numbered like it have another pin count than the ${drawn.length} drawn (${listed})`,
         text:
-          `No supplier part is numbered exactly ${name}, and none of those numbered like it has the ${drawn.length} pins you drew, so they are other parts: ` +
+          (own
+            ? `None of the supplier parts numbered ${name} has the ${drawn.length} pins you drew, so they are other parts: `
+            : `No supplier part is numbered exactly ${name}, and none of those numbered like it has the ${drawn.length} pins you drew, so they are other parts: `) +
           `${set.slice(0, 6).map(candidateLine).join("; ")}${set.length > 6 ? `; and ${set.length - 6} more` : ""}. ` +
           `Pass lcsc for the one the user means, after checking it is that part.`,
       }
     }
-    set = fits
+    // The name's own records are narrowed by the drawn pin count below, after its footprint, as they always were.
+    if (!asExact) set = fits
   }
 
   // What the drawing already says: its footprint's family and size, its pin count.
