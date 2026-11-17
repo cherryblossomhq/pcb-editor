@@ -11,7 +11,7 @@ import { uid } from "../lib/id"
 import { removeStitching, restitch, restitchableNets, routeAroundStitching, stitchVias } from "../model/stitch"
 import { pourMissNote } from "../model/pourReach"
 import { autoroute, type AutorouteResult } from "../model/autoroute"
-import { drawHint, narrowList, openList } from "./routeReport"
+import { drawHint, narrowList, openList, smallViaNote } from "./routeReport"
 import { edgeDistance, type PcbAnalysis } from "../model/pcb"
 import { blockPorts, readingOrder } from "../model/blockPorts"
 import { netInfo } from "../model/tidy/nets"
@@ -2100,7 +2100,8 @@ const routePcbTool: ToolSpec = {
       : ids && res.finePitchOpen
         ? ` ${res.remaining} connection(s)${of} could not be routed: ${openList(res.project, analysis, res.open)}. ${res.finePitchOpen} of them at fine-pitch pads: route_pcb with no nets retries those with escape stubs and thinner traces.`
         : unroutedAdvice(res, res.project, analysis)
-    const tail = narrowedAdvice(res, res.project, analysis) + unrouted
+    const scope = getConnectivity(res.project).nets.filter((n) => n.pins.length > 0 && (!ids || ids.includes(n.id)))
+    const tail = narrowedAdvice(res, res.project, analysis) + smallViaNote(res.project, analysis, scope) + unrouted
     const rest = ids ? analysis.ratsnest.filter((r) => !ids.includes(r.netId)).length : 0
     const tries = res.tries > 1 && !res.remaining && !res.narrowed?.length ? ` (the best of ${res.tries} routings)` : ""
     return ok(

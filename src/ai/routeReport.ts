@@ -1,6 +1,7 @@
 import { pointSegmentDistance, round } from "../lib/geometry"
 import type { AutorouteResult, NarrowSpan, OpenConnection } from "../model/autoroute"
 import { findPart } from "../model/library"
+import { classIndex, hasNetClasses } from "../model/netClasses"
 import { pointPadDistance, type CopperItem, type PcbAnalysis } from "../model/pcb"
 import type { WorldPad } from "../model/instances"
 import type { Project, Vec2 } from "../model/types"
@@ -101,6 +102,36 @@ function spanText(project: Project, analysis: PcbAnalysis, sp: NarrowSpan): stri
   const b = endName(project, analysis, sp.b).name
   const whole = sp.length >= sp.total - 0.05
   return `${mm(sp.width)} mm for ${whole ? "all" : `${mm(sp.length)} mm`} of the ${mm(sp.total)} mm from ${a} to ${b}, between ${at(sp.from)} and ${at(sp.to)} on ${sp.layer}`
+}
+
+/**
+ * Nets with a width of their own (set_net_width, or their class's) that change layer through vias carrying far less than that width.
+ * A via's barrel is a tube of plating round its drill, about as much copper across as a trace π × drill wide, so a 0.3 mm drill carries
+ * about what a 0.94 mm trace does. A 4 mm (10 A) net was routed through a single 0.6/0.3 mm via and route_pcb said nothing: vias are
+ * sized from net classes alone. Said only where the width is at least twice what the smallest of the net's vias carries, a clause a
+ * net. Stitching vias, which tie a pour's layers together, are not counted.
+ */
+export function smallViaNote(project: Project, analysis: PcbAnalysis, nets: { id: string; name: string }[]): string {
+  const { rules } = project
+  const classes = hasNetClasses(rules) ? classIndex(rules) : null
+  const rows: string[] = []
+  for (const n of nets) {
+    const width = rules.netWidths?.[n.name] ?? classes?.classOf(n.name)?.traceWidth
+    if (width === undefined) continue
+    const vias = project.vias.filter((v) => !v.net && analysis.viaNet.get(v.id) === n.id)
+    if (!vias.length) continue
+    const carries = Math.PI * Math.min(...vias.map((v) => v.drill))
+    if (width < 2 * carries - 1e-9) continue
+    const sizes = new Map<string, number>()
+    for (const v of vias) {
+      const size = `${mm(v.diameter)}/${mm(v.drill)} mm`
+      sizes.set(size, (sizes.get(size) ?? 0) + 1)
+    }
+    const through = [...sizes].map(([size, count]) => `${count} via${count > 1 ? "s" : ""} of ${size}`).join(" and ")
+    rows.push(`${n.name} (${mm(width)} mm) goes through ${through}, as much as a ${mm(carries)} mm trace (a ${mm(width / Math.PI)} mm drill matches ${mm(width)} mm)`)
+  }
+  if (!rows.length) return ""
+  return ` Vias too small for their net's width (a via's barrel carries about what a trace π × its drill wide does): ${rows.join("; ")}. Give the net vias that carry it (set_net_class via_diameter and via_drill, for a class with the net in it), several vias side by side where it changes layer, or keep it on one layer.`
 }
 
 /** The pins a connection could be drawn between with draw_trace, when both ends are pads: `from "C3.1" to "U1.3"`. */

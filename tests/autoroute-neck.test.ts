@@ -114,3 +114,40 @@ describe("a trace wider than its pads", () => {
     expect(span![0].length).toBeLessThan(span![0].total / 4)
   })
 })
+
+describe("a wide net through small vias", () => {
+  /** Two parts of one 5 mm surface-mount pad on VIN, J1 on top and J2 on the bottom: the connection has to change layer. */
+  function sides(): Project {
+    const made = runTool(createProject("vias"), "create_part", {
+      name: "PAD1",
+      description: "one big SMD pad",
+      category: "Connectors",
+      pins: [{ number: "1", name: "1", kind: "passive" }],
+      land: { pads: [{ number: "1", x: 0, y: 0, shape: "rect", w: 5, h: 5 }] },
+    })
+    const id = /part_id "([^"]+)"/.exec(made.result)![1]
+    let p = made.project
+    p = runTool(p, "add_component", { part_id: id, ref: "J1", x: 0, y: 0 }).project
+    p = runTool(p, "add_component", { part_id: id, ref: "J2", x: 5, y: 0 }).project
+    p = runTool(p, "connect", { pins: ["J1.1", "J2.1"], net_name: "VIN" }).project
+    return { ...p, components: p.components.map((c) => ({ ...c, pcb: { ...c.pcb, x: c.ref === "J1" ? -12 : 12, y: 0, placed: true, side: c.ref === "J1" ? ("top" as const) : ("bottom" as const) } })) }
+  }
+
+  it("is named in route_pcb's answer, with its vias and what would carry it", () => {
+    // 4 mm (10 A) through one 0.6/0.3 mm via, whose barrel carries about what a 0.94 mm trace does; route_pcb said nothing.
+    const out = runTool(runTool(sides(), "set_net_width", { widths: { VIN: 4 } }).project, "route_pcb", {})
+    expect(out.isError, out.result).toBe(false)
+    expect(out.project.vias).toHaveLength(1)
+    expect(out.result).toContain("Vias too small for their net's width")
+    expect(out.result).toContain("VIN (4 mm) goes through 1 via of 0.6/0.3 mm, as much as a 0.94 mm trace (a 1.27 mm drill matches 4 mm)")
+    expect(out.result).toContain("set_net_class via_diameter and via_drill")
+
+    // Vias of the net's class that carry it, a net with no width of its own, and one only a little wider than its via: nothing to say.
+    const classed = runTool(runTool(sides(), "set_net_width", { widths: { VIN: 4 } }).project, "set_net_class", { name: "Power", nets: ["VIN"], via_diameter: 1.8, via_drill: 1.3 }).project
+    const big = runTool(classed, "route_pcb", {})
+    expect(big.project.vias).toMatchObject([{ diameter: 1.8, drill: 1.3 }])
+    expect(big.result).not.toContain("Vias too small")
+    expect(runTool(sides(), "route_pcb", {}).result).not.toContain("Vias too small")
+    expect(runTool(runTool(sides(), "set_net_width", { widths: { VIN: 1 } }).project, "route_pcb", {}).result).not.toContain("Vias too small")
+  })
+})
