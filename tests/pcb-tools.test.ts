@@ -133,6 +133,17 @@ describe("place_parts", () => {
     expect(place(locked, [{ ref: "C1", lock: true }]).isError).toBe(false)
   })
 
+  it("moves a locked part and keeps it locked when the entry says lock: true", () => {
+    const locked = place(placed, [{ ref: "C1", lock: true }]).project
+    const out = place(locked, [{ ref: "C1", x: 1, y: 1, lock: true }])
+    expect(out.isError).toBe(false)
+    expect(comp(out.project, "C1").pcb).toMatchObject({ x: 1, y: 1, locked: true })
+    expect(out.result).toContain("C1: (1.00, 1.00) rot")
+    expect(out.result).toContain(", locked")
+    const turned = place(locked, [{ ref: "C1", rotation: 90, lock: true }])
+    expect(comp(turned.project, "C1").pcb).toMatchObject({ rot: 90, locked: true })
+  })
+
   it("keeps a part it locked where it is through layout_pcb with relayout_all", () => {
     const pinned = place(placed, [{ ref: "L1", x: 14, y: 9, lock: true }]).project
     const again = runTool(pinned, "layout_pcb", { relayout_all: true }).project

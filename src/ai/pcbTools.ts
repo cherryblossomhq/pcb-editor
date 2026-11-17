@@ -198,7 +198,7 @@ Per part, give one of:
 - dx and dy: move by that much from where it is.
 - or none of those, with rotation (degrees counter-clockwise, any angle), side (top, bottom) or lock alone.
 
-lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked part is refused unless the same entry says lock: false. A part a placement area holds is kept inside it (moved to the nearest spot, and said). List parts others are placed near first: each entry sees the ones before it. Existing traces are kept as they are, like dragging a part in the editor, and the result says how many ended on the old pad positions; clear_traces: true removes those unlocked ones, and route_pcb routes them again. The result gives where each part landed and the pad gap to the pin it was put beside.`,
+lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked part is refused unless the same entry says lock: false (release and move) or lock: true (move and keep locked). A part a placement area holds is kept inside it (moved to the nearest spot, and said). List parts others are placed near first: each entry sees the ones before it. Existing traces are kept as they are, like dragging a part in the editor, and the result says how many ended on the old pad positions; clear_traces: true removes those unlocked ones, and route_pcb routes them again. The result gives where each part landed and the pad gap to the pin it was put beside.`,
   input_schema: {
     type: "object",
     properties: {
@@ -219,7 +219,7 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
             dy: { type: "number", description: "Move up by this many mm" },
             rotation: { type: "number", description: "Degrees counter-clockwise, any angle" },
             side: { type: "string", enum: ["top", "bottom"] },
-            lock: { type: "boolean", description: "true pins the part, false releases it (and lets it move in this entry)" },
+            lock: { type: "boolean", description: "true pins the part, false releases it; either lets a locked part move in this entry" },
           },
           required: ["ref"],
         },
@@ -266,8 +266,9 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
         continue
       }
       const wantsMove = modes > 0 || (item.rotation !== undefined && item.rotation !== c.pcb.rot) || (item.side !== undefined && item.side !== c.pcb.side)
-      if (c.pcb.locked && item.lock !== false && wantsMove) {
-        refused.push(`${c.ref}: locked, so it stays at (${mm(c.pcb.x)}, ${mm(c.pcb.y)}); pass lock: false for it to release and move it`)
+      // A locked part moves only when the entry says what becomes of the lock: false releases it, true moves it and keeps it pinned.
+      if (c.pcb.locked && item.lock === undefined && wantsMove) {
+        refused.push(`${c.ref}: locked, so it stays at (${mm(c.pcb.x)}, ${mm(c.pcb.y)}); pass lock: false to release and move it, or lock: true to move it and keep it locked`)
         continue
       }
       if (!wantsMove && item.lock === undefined) {
