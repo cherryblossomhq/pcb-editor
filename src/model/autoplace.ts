@@ -10,7 +10,7 @@ import { pcbCourtyard, pcbPads, type WorldPad } from "./instances"
 import { classIndex } from "./netClasses"
 import { pointPadDistance, segmentPadDistance } from "./pcb"
 import { placeStage, powerStages, STAGE_GAP, type PowerStage } from "./powerStage"
-import { stitchVias } from "./stitch"
+import { restitch, restitchableNets } from "./stitch"
 import type { ComponentInstance, PcbSide, Project, Rotation, Vec2, Zone } from "./types"
 import { onBoard } from "./partFlags"
 import { areasOfPart, boxInArea, placementAreas } from "./placementAreas"
@@ -992,12 +992,7 @@ export function autoPlacePcb(project: Project, all = false, options: { powerStag
 export function repackPcb(project: Project): Project {
   const placed = autoPlacePcb(project, true)
   if (placed === project) return project
-  // Stitched nets whose vias are all unlocked, so none is left standing among the new ones.
-  const locked = new Set(project.vias.filter((v) => v.locked && v.net).map((v) => v.net))
-  const nets = new Set(project.vias.filter((v) => v.net && !locked.has(v.net)).map((v) => v.net!))
-  let next = placed
-  for (const net of nets) if (next.zones.some((z) => isWholeBoardPour(z) && z.net === net)) next = stitchVias(next, net).project
-  return next
+  return restitch(placed, restitchableNets(project))
 }
 
 /** What a re-pack did to the copper: what it cleared, and the stitching vias before and after. */

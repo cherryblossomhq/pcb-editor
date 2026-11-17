@@ -177,6 +177,22 @@ export function removeStitching(project: Project, net: string): Project {
 
 export const stitchCount = (project: Project, net: string) => project.vias.filter((v) => v.net === net).length
 
+/** The nets whose stitching may be laid again: every one of its vias unlocked, so none is left standing among the new ones. */
+export function restitchableNets(project: Project): Set<string> {
+  const locked = new Set(project.vias.filter((v) => v.locked && v.net).map((v) => v.net))
+  return new Set(project.vias.filter((v) => v.net && !locked.has(v.net)).map((v) => v.net!))
+}
+
+/**
+ * Stitch these nets' pours again, each that still has a whole-board pour: after the parts or the board under the grid changed, as a
+ * re-pack and set_board do. A grid left where it was stood in pads the parts brought over it and beside the holes a new board put there.
+ */
+export function restitch(project: Project, nets: Iterable<string>): Project {
+  let next = project
+  for (const net of nets) if (next.zones.some((z) => isWholeBoardPour(z) && z.net === net)) next = stitchVias(next, net).project
+  return next
+}
+
 /**
  * Route with the pours' stitching vias out of the way, then stitch the pours again around the new
  * copper. Left in, the vias are obstacles in the channels between parts, and a board that routes

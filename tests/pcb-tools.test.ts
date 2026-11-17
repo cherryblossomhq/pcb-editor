@@ -254,9 +254,16 @@ describe("place_parts", () => {
     })
 
     it("names the copper a new clearance error is between, and reports checks in one sentence", () => {
-      const out = place(example("blinker"), [{ ref: "J1", rotation: 90 }])
+      // Turned, J1.1 comes within 0.2 mm of a GND stitching via: one the user locked stays, and the error is named.
+      const blinker = example("blinker")
+      const pinned = { ...blinker, vias: blinker.vias.map((v) => (v.net ? { ...v, locked: true } : v)) }
+      const out = place(pinned, [{ ref: "J1", rotation: 90 }])
       expect(out.result).toMatch(/Clearance \d\.\d{3} mm < 0\.2 mm between J1\.1 and a via/)
       expect(out.result.match(/Checks now report/g)).toHaveLength(1)
+      // An unlocked one is the stitcher's, and goes.
+      const freed = place(blinker, [{ ref: "J1", rotation: 90 }])
+      expect(freed.result).toContain("Removed 1 stitching via of GND")
+      expect(freed.result).not.toContain("Checks now report")
     })
 
     it("removes the unlocked copper that touched the old pads with clear_traces", () => {
@@ -294,6 +301,47 @@ describe("place_parts", () => {
       const out = place({ ...routed, traces: lockedTraces }, [{ ref: owner.ref, dx: 3, dy: 3, lock: false }], { clear_traces: true })
       expect(out.project.traces.some((t) => t.id === target.id)).toBe(true)
       expect(out.result).toMatch(/locked trace\(s\) and \d+ locked via\(s\) touched the old pads and stay/)
+    })
+  })
+
+  describe("a pour's stitching vias", () => {
+    const viaProblems = (p: Project) =>
+      analyzePcb(p, computeConnectivity(p)).violations.filter((v) => ["short", "clearance", "via-in-pad", "hole-clearance", "edge-clearance"].includes(v.kind) && /via|hole/i.test(v.message))
+    let stitched: Project
+    beforeEach(() => {
+      stitched = runTool(placed, "set_pour", { net: "GND", layer: "both", stitch: true }).project
+      expect(stitched.vias.filter((v) => v.net === "GND").length).toBeGreaterThan(10)
+      expect(viaProblems(stitched)).toEqual([])
+    })
+
+    it("are removed where a moved part's pads now stand on them, and said with their net", () => {
+      // C1's VIN pad right on a GND stitching via, and half a millimetre beside another.
+      const c1 = comp(stitched, "C1")
+      const vin = pad(stitched, "C1", "1")
+      for (const [i, shift] of [[0, 0], [10, 0.5]] as const) {
+        const via = stitched.vias.filter((v) => v.net === "GND")[i]
+        const out = place(stitched, [{ ref: "C1", x: c1.pcb.x + via.x - vin.x + shift, y: c1.pcb.y + via.y - vin.y }])
+        expect(out.isError, out.result).toBe(false)
+        expect(out.project.vias.some((v) => v.id === via.id)).toBe(false)
+        expect(viaProblems(out.project)).toEqual([])
+        expect(out.result).toMatch(/Removed 1 stitching via of GND that the moved pads stood on or crowded; set_pour with stitch true lays that net's grid again/)
+        expect(out.project.vias.filter((v) => v.net === "GND")).toHaveLength(stitched.vias.filter((v) => v.net === "GND").length - 1)
+      }
+    })
+
+    it("are laid again when set_board changes the board under them", () => {
+      for (const input of [{ mounting_holes: "m3" }, { width: 30, height: 25 }]) {
+        // The old grid stays where it was: on the holes, and over the new edge.
+        const board = runTool(stitched, "set_board", input)
+        expect(viaProblems({ ...board.project, vias: stitched.vias }).length, JSON.stringify(input)).toBeGreaterThan(0)
+        expect(viaProblems(board.project), JSON.stringify(input)).toEqual([])
+        expect(board.result).toMatch(/Pour stitching vias were placed again on the new board \(64 before, \d+ now\)\./)
+        expect(board.project.vias.some((v) => v.net === "GND")).toBe(true)
+      }
+      // A change that leaves the board's shape alone leaves the grid alone.
+      const colour = runTool(stitched, "set_board", { mask_color: "#000000" })
+      expect(colour.project.vias).toBe(stitched.vias)
+      expect(colour.result).not.toContain("stitching")
     })
   })
 

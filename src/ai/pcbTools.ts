@@ -90,6 +90,7 @@ function conflictingCopper(before: Project, now: Project, refs: string[]) {
   const pads = parts.flatMap((c) => pcbPads(c).map((pad) => ({ pad, net: pad.pin ? sch.pinNet.get(pinKey(c.id, pad.pin)) ?? null : null })))
   const traces = new Set<string>()
   const vias = new Set<string>()
+  const stitching = new Set<string>()
   for (const t of now.traces) {
     if (t.locked) continue
     const net = analysis.traceNet.get(t.id) ?? null
@@ -99,16 +100,18 @@ function conflictingCopper(before: Project, now: Project, refs: string[]) {
       if (t.points.slice(1).some((p, i) => segmentPadDistance(t.points[i], p, pad) - t.width / 2 < clearance - 1e-6)) traces.add(t.id)
     }
   }
+  // A pour's stitching via (one with a net of its own) counts too, apart: skipped, a part moved over the grid stood its pads on the
+  // vias, and run_checks found vias inside pads and a tenth of a millimetre from other nets' pins.
   for (const v of now.vias) {
-    if (v.locked || v.net) continue
+    if (v.locked) continue
     const net = analysis.viaNet.get(v.id) ?? null
     for (const { pad, net: padNet } of pads) {
       const d = pointPadDistance(v, pad) - v.diameter / 2
       const clearance = clearanceBetween(net, padNet, pad.componentId)
-      if (d < -1e-6 || (d < clearance - 1e-6 && (net === null || net !== padNet))) vias.add(v.id)
+      if (d < -1e-6 || (d < clearance - 1e-6 && (net === null || net !== padNet))) (v.net ? stitching : vias).add(v.id)
     }
   }
-  return { traces, vias }
+  return { traces, vias, stitching }
 }
 
 /** Errors the checks report that these kinds add up to, as text, with how many of each. */
@@ -343,7 +346,9 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
     // Unlocked copper the move left standing where a moved pad now is would short or crowd it, and
     // no longer reaches the pads it was routed to: remove it instead of leaving a short.
     const bad = conflictingCopper(project, next, moved)
-    if (bad.traces.size || bad.vias.size) next = removeCopper(next, bad.traces, bad.vias)
+    // The stitching vias the moved pads now stand on go too; their net is said, so the grid can be laid again around the parts.
+    const stitchNets = [...new Set(project.vias.filter((v) => bad.stitching.has(v.id)).map((v) => v.net!))]
+    if (bad.traces.size || bad.vias.size || bad.stitching.size) next = removeCopper(next, bad.traces, new Set([...bad.vias, ...bad.stitching]))
     const gone = (ids: Set<string>, now: { id: string }[]) => [...ids].filter((id) => now.some((x) => x.id === id)).length
     const staleLeft = { traces: gone(staleTraces, next.traces), vias: gone(staleVias, next.vias) }
     const tail: string[] = []
@@ -358,6 +363,11 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
     if (removed.traces || removed.vias) summary.push(`removed ${copperText(removed.traces, removed.vias)} that touched the old pads or would have shorted`)
     if (left.traces || left.vias) summary.push(`left ${copperText(left.traces, left.vias)} that no longer ${left.traces + left.vias === 1 ? "reaches its" : "reach their"} pad (run route_pcb or clear_traces)`)
     if (summary.length) tail.push(`${summary.join("; ").replace(/^./, (ch) => ch.toUpperCase())}.`)
+    if (bad.stitching.size) {
+      tail.push(
+        `Removed ${plural(bad.stitching.size, "stitching via")} of ${stitchNets.join(", ")} that the moved pads stood on or crowded; set_pour with stitch true lays ${stitchNets.length === 1 ? "that net's" : "each net's"} grid again around the parts.`,
+      )
+    }
     if (stale.lockedTraces || stale.lockedVias) {
       tail.push(`${stale.lockedTraces} locked trace(s) and ${stale.lockedVias} locked via(s) touched the old pads and stay; they no longer reach the moved parts.`)
     }

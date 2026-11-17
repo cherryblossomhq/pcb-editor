@@ -8,7 +8,7 @@ import { footprintOptionProblem } from "../model/supplier/footprintGuard"
 import { labelTextFor } from "../model/netNames"
 import { componentFootprint, hasUnits, isPhysical, isSchematicPart, pcbPads, powerNetName, schematicBounds, schematicPins, unitGroup, unitOwners, valueText } from "../model/instances"
 import { uid } from "../lib/id"
-import { removeStitching, routeAroundStitching, stitchVias } from "../model/stitch"
+import { removeStitching, restitch, restitchableNets, routeAroundStitching, stitchVias } from "../model/stitch"
 import { pourMissNote } from "../model/pourReach"
 import { autoroute, type AutorouteResult } from "../model/autoroute"
 import { drawHint, narrowList, openList } from "./routeReport"
@@ -1807,6 +1807,19 @@ const setBoardTool: ToolSpec = {
       changed.push(...shapedTo.changed)
     }
     if (!changed.length) return fail(project, "Give at least one board property to change")
+    // A board of another size or shape, or with its holes elsewhere, under the old stitching grid left vias beside the new holes and
+    // edge: each stitched net is stitched again on the new board, as layout_pcb's relayout_all does after a re-pack.
+    const outline = (q: Project) => JSON.stringify([q.board.x, q.board.y, q.board.width, q.board.height, q.board.cornerRadius, q.board.outline ?? null, mountingHoles(q.board)])
+    let stitchNote = ""
+    if (outline(next) !== outline(project)) {
+      const nets = restitchableNets(project)
+      const restitched = nets.size ? restitch(next, nets) : next
+      if (restitched !== next) {
+        const count = (q: Project) => q.vias.filter((v) => v.net && nets.has(v.net)).length
+        stitchNote = ` Pour stitching vias were placed again on the new board (${count(next)} before, ${count(restitched)} now).`
+        next = restitched
+      }
+    }
     const lost = mountingHoles(project.board).length > 0 && mountingHoles(next.board).length === 0 && !!next.board.mountingHoles
     const lostNote = lost ? " The corner mounting holes were removed with the rectangle; add holes back as parts, or give mounting_holes again once outline is \"rect\"." : ""
     // What run_checks would still warn about the holes (a cutout beside one, an inset given by hand), said here rather than found later.
@@ -1814,7 +1827,7 @@ const setBoardTool: ToolSpec = {
     const tight = input.mounting_holes !== undefined || input.corner_radius !== undefined || input.width !== undefined || input.height !== undefined || shaped
     const nearest = tight ? Math.min(...mountingHoles(next.board).map((h) => edgeDistance(next.board, h) - h.diameter / 2)) : Infinity
     const edgeNote = nearest < edge - 1e-6 ? ` The mounting holes ${nearest < 0 ? "cross the board edge" : `are ${round(nearest, 3)} mm from the board edge, closer than the ${round(edge, 3)} mm edge clearance`}: run_checks warns about them.` : ""
-    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}`, `Board set: ${changed.join(", ")}`)
+    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}${stitchNote}`, `Board set: ${changed.join(", ")}`)
   },
 }
 
