@@ -1,7 +1,7 @@
 import { normalizeAngle, round, mm6 } from "../lib/geometry"
 import { resolvedComponents } from "../model/ruleAreas"
 import { computeConnectivity, pinKey } from "../model/connectivity"
-import { componentFootprint } from "../model/instances"
+import { componentFootprint, valueText } from "../model/instances"
 import { componentModel } from "../model/models3d"
 import { findPart } from "../model/library"
 import { kicadAttributes, onBoard } from "../model/partFlags"
@@ -283,7 +283,7 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
       const side = bottom ? "B" : "F"
       const above = land.courtyard.maxY + 1
       const ref = defaultField("Reference", c.ref, `${side}.SilkS`, { x: 0, y: bottom ? above : 0 - above }, bottom)
-      const val = defaultField("Value", part ? (c.props[part.valueProp ?? ""] ?? "") : "", `${side}.Fab`, { x: 0, y: 0 }, bottom, true)
+      const val = defaultField("Value", valueText(c, part), `${side}.Fab`, { x: 0, y: 0 }, bottom, true)
       textLines.push(...indent(ref, "  "), ...indent(val, "  "))
       useLayer(`${side}.SilkS`)
       useLayer(`${side}.Fab`)

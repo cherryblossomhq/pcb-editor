@@ -1,4 +1,5 @@
 import { findPart } from "./library"
+import { valueKey } from "./symbolDrawing"
 import type { ComponentInstance, PartFlags, Project, ProjectVariants, SheetSymbol, VariantOverride } from "./types"
 
 // S9: schematic variants (KiCad 10). A project lists its variants by name (`Project.variants`); each symbol says what a variant changes on it
@@ -48,7 +49,7 @@ export function variantComponent(c: ComponentInstance, name: string | undefined)
   const flags = overlayFlags<PartFlags>(c.flags, o)
   let props = c.props
   for (const [field, value] of Object.entries(o.fields ?? {})) {
-    const key = field === "Value" ? (findPart(c.partId)?.valueProp ?? "value") : field
+    const key = field === "Value" ? (valueKey(c, findPart(c.partId)) ?? "value") : field
     if (props[key] === value) continue
     if (props === c.props) props = { ...c.props }
     props[key] = value

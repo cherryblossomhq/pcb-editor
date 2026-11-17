@@ -49,7 +49,7 @@ import { textElements } from "./circuitJsonTexts"
 import { mm } from "./circuitJsonUnits"
 import { worldTexts } from "../model/texts"
 import { arcOf, samplePrimitive } from "../model/primitiveGeometry"
-import { componentFields, FIELD_SIZE, pinDisplayName, pinTexts, symbolOf, symbolTextOnSheet, unitCount, unitLetters } from "../model/symbolDrawing"
+import { componentFields, FIELD_SIZE, pinDisplayName, pinTexts, symbolOf, symbolTextOnSheet, unitCount, unitLetters, valueKey } from "../model/symbolDrawing"
 import { pinTypeOfKind } from "../model/pinKinds"
 import { getDesignators, SILK_WIDTH } from "../model/silk"
 import { withRuleAreaFlags, withRuleAreaFlagsOnly } from "../model/ruleAreas"
@@ -769,7 +769,7 @@ function projectToCircuitJsonFlat(project: Project, options: { nameAllNets?: boo
     const schId = ids.next("schematic_component")
     parts.push({ c, part, sourceId, pcbId, schId, onBoard: onBoard(c) })
     elements.push(sourceComponent(c, part, sourceId, projectFootprints))
-    const kept = new Set(["mpn", "lcsc", part.valueProp ?? "", ...(FTYPE_BY_PART[part.id] === "simple_resistor" ? ["resistance"] : []), ...(FTYPE_BY_PART[part.id] === "simple_capacitor" ? ["capacitance", "voltage"] : []), ...(FTYPE_BY_PART[part.id] === "simple_inductor" ? ["inductance"] : []), ...(FTYPE_BY_PART[part.id] === "simple_led" ? ["color"] : []), ...(FTYPE_BY_PART[part.id] === "simple_crystal" ? ["frequency"] : [])])
+    const kept = new Set(["mpn", "lcsc", part.valueProp ?? "", valueKey(c, part) ?? "", ...(FTYPE_BY_PART[part.id] === "simple_resistor" ? ["resistance"] : []), ...(FTYPE_BY_PART[part.id] === "simple_capacitor" ? ["capacitance", "voltage"] : []), ...(FTYPE_BY_PART[part.id] === "simple_inductor" ? ["inductance"] : []), ...(FTYPE_BY_PART[part.id] === "simple_led" ? ["color"] : []), ...(FTYPE_BY_PART[part.id] === "simple_crystal" ? ["frequency"] : [])])
     for (const [k, v] of Object.entries(c.props)) if (v && !kept.has(k)) droppedProps.add(k)
 
     for (const pin of part.pins) {

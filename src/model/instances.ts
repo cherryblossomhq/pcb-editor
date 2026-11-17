@@ -6,7 +6,7 @@ import { findPart } from "./library"
 import { flipShapeLayer } from "./shapeLayers"
 import { mapShape } from "./shapes"
 import { flipLayer, padInnerLayers } from "./stack"
-import { symbolOf, unitCount } from "./symbolDrawing"
+import { symbolOf, unitCount, valueKey } from "./symbolDrawing"
 import type {
   BoardShape,
   ComponentInstance,
@@ -637,10 +637,10 @@ export function pcbCourtyard(c: ComponentInstance): Box | null {
   return transformBox(fp.courtyard, c.pcb, c.pcb.rot, c.pcb.side === "bottom")
 }
 
+/** The value a component shows: its part's value property, or a value of its own where that wins over a part number (`valueKey`). */
 export function valueText(c: ComponentInstance, part = findPart(c.partId)): string {
-  if (!part) return ""
-  if (part.valueProp) return c.props[part.valueProp] ?? ""
-  return ""
+  const key = valueKey(c, part)
+  return key ? (c.props[key] ?? "") : ""
 }
 
 /**

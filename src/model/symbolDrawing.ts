@@ -485,10 +485,21 @@ export function symbolTextOnSheet(
   return { at: transformPoint(p, { x: 0, y: 0 }, sch.rot), extent: { x: ext.x, y: ext.y }, vertical: pinText && (p.alongPin ? !vertical : vertical) }
 }
 
+/**
+ * The property a component's value is read from: its part's `valueProp`, except that a value of the component's own
+ * (`props.value`) wins over a part number standing in for one (`mpn`). A connector placed with the value "PHASE U LED"
+ * shows that, not 1729128; a part with no value given still shows its part number.
+ */
+export function valueKey(c: Pick<ComponentInstance, "props">, part: Pick<PartDef, "valueProp"> | undefined): string | undefined {
+  if (!part?.valueProp) return undefined
+  return part.valueProp === "mpn" && c.props.value?.trim() ? "value" : part.valueProp
+}
+
 /** The text of one field: the reference (with its unit letter when the part has several units), the value (a power port's net), or a property. */
 export function fieldValue(c: ComponentInstance, part: PartDef, name: string): string {
   if (name === "Reference") return unitCount(part) > 1 ? `${c.ref}${unitLetters(c.unit ?? 1)}` : c.ref
-  if (name === "Value") return part.powerNet ? (c.props.net?.trim() || (part.jumpers && c.props.net !== undefined ? "" : part.powerNet)) : part.valueProp ? (c.props[part.valueProp] ?? "") : ""
+  const key = valueKey(c, part)
+  if (name === "Value") return part.powerNet ? (c.props.net?.trim() || (part.jumpers && c.props.net !== undefined ? "" : part.powerNet)) : key ? (c.props[key] ?? "") : ""
   return c.props[name] ?? ""
 }
 

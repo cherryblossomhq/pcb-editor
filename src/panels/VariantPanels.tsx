@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { valueText } from "../model/instances"
 import { findPart } from "../model/library"
 import type { ComponentInstance, Project } from "../model/types"
 import { activeVariant, addVariant, removeVariant, renameVariant, setActiveVariant, setVariantOverride, variantNames, type VariantFlag } from "../model/variants"
@@ -114,7 +115,7 @@ export function ComponentVariantsSection({ c, project }: { c: ComponentInstance;
   const name = picked && names.includes(picked) ? picked : (active ?? names[0])
   const o = c.variants?.[name]
   const part = findPart(c.partId)
-  const own = part?.valueProp ? (c.props[part.valueProp] ?? "") : ""
+  const own = valueText(c, part)
   return (
     <Section title="Variants" id="symbol-variants">
       <Field label="Variant">

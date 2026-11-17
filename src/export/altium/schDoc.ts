@@ -9,7 +9,7 @@ import { samplePrimitive } from "../../model/primitiveGeometry"
 import { copyKey, isHierarchical, sheetsOf, sheetView, usesOfSheet, ROOT_SHEET } from "../../model/sheets"
 import { arcCircle } from "../../model/shapes"
 import { lookOfText, textLines as kicadLines, textLines2 } from "../../model/sheetItems"
-import { componentFields, FIELD_SIZE, symbolOf, symbolTextOnSheet, unitCount } from "../../model/symbolDrawing"
+import { componentFields, FIELD_SIZE, symbolOf, symbolTextOnSheet, unitCount, valueKey } from "../../model/symbolDrawing"
 import type { ComponentInstance, DrawingText, LabelShape, PartDef, PinType, Project, SymbolPort, SymbolPrimitive, Vec2 } from "../../model/types"
 import { writeCfb } from "./cfb"
 import { Bytes, overbar, props, propRecord, uniqueId, type PropValue } from "./records"
@@ -636,7 +636,7 @@ function writePart(s: Sheet, ctx: SchContext, c: ComponentInstance, part: PartDe
   const params = new Map<string, string>()
   if (value) params.set("Value", value)
   if (part.mpn) params.set("Manufacturer Part Number", part.mpn)
-  for (const [k, v] of Object.entries(c.props)) if (v && k !== part.valueProp && k !== "net") params.set(paramName(k), v)
+  for (const [k, v] of Object.entries(c.props)) if (v && k !== part.valueProp && k !== valueKey(c, part) && k !== "net") params.set(paramName(k), v)
   for (const [name, v] of params) {
     const shown = fields.find((f) => f.name !== "Reference" && f.name !== "Value" && paramName(f.name) === name)
     const at = shown ? { at: s.at({ x: c.sch.x + shown.place.x, y: c.sch.y + shown.place.y }), place: placement(shown.extent, shown.vertical) } : null

@@ -5,6 +5,7 @@ import { mountingHoles } from "../model/board"
 import { FOOTPRINT_LIBRARY } from "../model/footprints"
 import { MOUNTING_HOLE_MARK } from "../model/kicad/mountingHoles"
 import { findPart } from "../model/library"
+import { valueKey } from "../model/symbolDrawing"
 import { paperMm } from "../model/paper"
 import { componentModel } from "../model/models3d"
 import { classValuesOfClass, hasNetClasses } from "../model/netClasses"
@@ -91,7 +92,7 @@ export function symbolFields(c: ComponentInstance, footprintIds: Map<string, str
   if (named("lcsc")) extra.push([fromKicad ? keyOf("lcsc")! : "LCSC", named("lcsc")!])
   for (const [key, value] of Object.entries(props)) {
     // (A field a KiCad symbol had empty stays: the file said it was there.)
-    if ((!value && !fromKicad) || HANDLED_PROPS.has(key.toLowerCase()) || key === part?.valueProp || RESERVED.has(key.toLowerCase())) continue
+    if ((!value && !fromKicad) || HANDLED_PROPS.has(key.toLowerCase()) || key === part?.valueProp || key === valueKey(c, part) || RESERVED.has(key.toLowerCase())) continue
     // A field of a KiCad symbol keeps the name it had; the editor's own properties are capitalised.
     extra.push([fromKicad ? key : capitalise(key), value])
   }

@@ -1,4 +1,5 @@
 import { isSchematicPart, valueText } from "../model/instances"
+import { valueKey } from "../model/symbolDrawing"
 import { findPart } from "../model/library"
 import { inBom } from "../model/partFlags"
 import { withRuleAreaFlags } from "../model/ruleAreas"
@@ -34,7 +35,7 @@ export function bomCsv(source: Project): string {
     // Every property can pick a different physical part (a 16 V and a 50 V 10uF cap), so all of
     // them are in the key, and the ones the other columns don't show are listed.
     const properties = Object.entries(c.props)
-      .filter(([k, v]) => k !== part.valueProp && k !== "mpn" && !(k === "Footprint" && v === footprint) && v !== "")
+      .filter(([k, v]) => k !== part.valueProp && k !== valueKey(c, part) && k !== "mpn" && !(k === "Footprint" && v === footprint) && v !== "")
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${k}=${v}`)
       .join("; ")

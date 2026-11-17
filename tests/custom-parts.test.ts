@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { runTool } from "../src/ai/tools"
 import { buildCustomPart, customPartProblems, withPartsFrom } from "../src/model/customParts"
-import { pcbPads, schematicPins } from "../src/model/instances"
+import { bomCsv } from "../src/export/bom"
+import { pcbPads, schematicPins, valueText } from "../src/model/instances"
 import { findPart } from "../src/model/library"
 import { createProject } from "../src/model/ops"
 import type { CustomPartSpec, Project } from "../src/model/types"
@@ -249,6 +250,27 @@ describe("create_part", () => {
     expect(conn.pinNet.get(`${u1.id}:1`)).toBe(conn.pinNet.get(`${r1.id}:1`))
     expect(conn.pinNet.get(`${u1.id}:2`)).toBe(conn.pinNet.get(`${r1.id}:2`))
     expect(runTool(fixed.project, "run_checks", {}).result).not.toContain("no longer builds")
+  })
+
+  it("shows a value given to a component over the part number its part shows by default", () => {
+    // J6 made with no value, so its part shows its part number; placed as "PHASE U LED", it showed 1729128 everywhere.
+    const terminal = { name: "1729128", description: "2-pin terminal block", category: "Connectors", footprint: "0603", pins: [{ number: "1", name: "1" }, { number: "2", name: "2" }], props: { mpn: "1729128" } }
+    const made = create(createProject("value"), terminal)
+    expect(findPart(made.id!)!.valueProp).toBe("mpn")
+    let p = runTool(made.project, "add_component", { part_id: made.id, ref: "J6", props: { value: "PHASE U LED" } }).project
+    p = runTool(p, "add_component", { part_id: made.id, ref: "J7" }).project
+    const j6 = p.components.find((c) => c.ref === "J6")!
+    const j7 = p.components.find((c) => c.ref === "J7")!
+    expect(valueText(j6)).toBe("PHASE U LED")
+    expect(valueText(j7)).toBe("1729128")
+    // An empty value is no value: the part number shows.
+    expect(valueText({ ...j7, props: { ...j7.props, value: " " } })).toBe("1729128")
+    const design = JSON.parse(runTool(p, "get_design", { refs: ["J6", "J7"] }).result)
+    expect(design.components.map((c: { ref: string; value?: string }) => [c.ref, c.value])).toEqual([["J6", "PHASE U LED"], ["J7", "1729128"]])
+    // The BOM says the same, with the part number in its own column and no value listed twice.
+    const bom = bomCsv(p)
+    expect(bom).toContain("PHASE U LED")
+    expect(bom).not.toContain("value=PHASE U LED")
   })
 
   it("carries a project's parts along when its components are pasted into another", () => {
