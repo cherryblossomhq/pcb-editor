@@ -119,10 +119,13 @@ const AGENT_FRICTION_GROWTH = 63461 - 57975
  */
 const DESIGNATOR_GROWTH = 64024 - 63461
 /**
- * `edit_sheet` takes `move_all`: everything drawn on a sheet moved together, which an assistant centring a drawing on a smaller page did
- * by grouping the whole sheet into a block, moving the block and ungrouping it. The budget below was raised by exactly this.
+ * What an assistant's feedback over MCP asked for in November 2026, in bytes (671): `edit_sheet` takes `move_all` (everything drawn on a
+ * sheet moved together, which it did by grouping the whole sheet into a block, moving the block and ungrouping it), `place_parts` moves a
+ * locked part with `lock: true`, a scoped `get_design` reads each pin's pad on the board, `draw_trace` necks into small pads, `connect`
+ * draws ground and power ports where Tidy would, and `run_checks` names silkscreen over pads and pours cut in pieces. The budget below
+ * was raised by exactly this.
  */
-const MOVE_ALL_GROWTH = 64470 - 64200
+const MCP_FEEDBACK_GROWTH = 64871 - 64200
 
 const text = (blocks: ReturnType<typeof systemMessageFor>["content"]) => (typeof blocks === "string" ? [blocks] : blocks.map((b) => b.text))
 
@@ -156,6 +159,6 @@ describe("Sakura's system prompt", () => {
 
   it("keeps the growth of the tool descriptions and schemas small", () => {
     const size = Buffer.byteLength(JSON.stringify(TOOL_DEFINITIONS))
-    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MOVE_ALL_GROWTH).toBeLessThan(2100)
+    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH).toBeLessThan(2100)
   })
 })
