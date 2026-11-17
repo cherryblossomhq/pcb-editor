@@ -796,12 +796,18 @@ const addComponentTool: ToolSpec = {
     const pinRefs = schematicPins(component).map((p) => ({ componentId: component.id, pin: p.pin }))
     const own = new Set(pinRefs.map((r) => pinGroup(before, r)))
     const rail = part.powerNet ? [`net:${component.props.net?.trim() || part.powerNet}`] : []
-    const joined = schematicEditProblems(project, next, before, getConnectivity(next), new Set([...own, ...rail, ...(anotherUnit ? aliasGroups(next, before, pinRefs) : [])]))
+    // A power port is dropped on a pin to put that pin on its rail, as on the canvas: it may take a pin or a net that stands for
+    // nothing yet (no name, one pin), never join its rail to another named net. An assistant's ground on a diode's free anode was refused.
+    const joined = schematicEditProblems(
+      project,
+      next,
+      before,
+      getConnectivity(next),
+      new Set([...own, ...rail, ...(anotherUnit ? aliasGroups(next, before, pinRefs) : [])]),
+      { lenient: !!part.powerNet },
+    )
     if (joined.length) {
-      return fail(
-        project,
-        `Not added: ${part.name} at (${x}, ${y}) would connect ${joined.join("; ")}. Pick another x/y, or leave them out to place it in free space.`,
-      )
+      return fail(project, `Not added: ${part.name} at (${x}, ${y}): ${joined.join("; ")}. Pick another x/y, or leave them out to place it in free space.`)
     }
     const box = schematicBounds(component)
     const over = project.components.filter((c) => boxesOverlap(box, schematicBounds(c))).map((c) => c.ref)

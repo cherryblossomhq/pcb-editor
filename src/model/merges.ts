@@ -73,7 +73,9 @@ export function describeGroup(project: Project, before: SchematicConnectivity, g
   const shown = pins.slice(0, 4).map((k) => pinText(project, k)).join(", ") + (pins.length > 4 ? `, and ${pins.length - 4} more` : "")
   const name = net?.name
   if (name && !name.startsWith("Net-(") && !name.startsWith("N$")) return `${name}${shown ? ` (${shown})` : " (a label with no pins on it)"}`
-  return shown || "a loose wire"
+  // A power symbol on nothing yet is named as itself: "a loose wire" sent an assistant looking for a wire that wasn't there.
+  const ports = keys.map((k) => project.components.find((c) => c.id === k.slice(0, k.lastIndexOf(":")))?.ref).filter((r): r is string => !!r)
+  return shown || (ports.length ? `the symbol ${[...new Set(ports)].join(", ")}` : "a loose wire")
 }
 
 export const describeGroups = (project: Project, before: SchematicConnectivity, groups: Iterable<string>) =>

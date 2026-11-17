@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { runTool, type ToolOutcome } from "../src/ai/tools"
 import { computeConnectivity } from "../src/model/connectivity"
-import { schematicBounds } from "../src/model/instances"
+import { schematicBounds, schematicPins } from "../src/model/instances"
 import { addComponent, addLabel, addWire, createProject, labelPin, resolvePinSpec } from "../src/model/ops"
 import { boxesOverlap } from "../src/lib/geometry"
 import type { Project } from "../src/model/types"
@@ -153,6 +153,33 @@ describe("connect never joins nets it was not asked to", () => {
     p = connect(p, ["U1.VOUT"], "3V3").project
     const out = runTool(p, "add_component", { part_id: "power", props: { net: "3V3" }, x: 20, y: 0 })
     expect(out.isError, out.result).toBe(false)
+  })
+
+  it("puts a ground symbol on a pin of no net, and names a symbol rather than a wire when it can't", () => {
+    let p = createProject("t")
+    p = add(p, "resistor", { x: 0, y: 0 })
+    p = add(p, "diode", { x: 0, y: -3 })
+    p = connect(p, ["R1.1"], "GND").project
+    // Where the ground's pin is, from where it is placed.
+    const probe = add(createProject("probe"), "ground", { x: 0, y: 0 })
+    const offset = schematicPins(probe.components[0])[0].pos
+    const at = (spec: string) => {
+      const pin = resolvePinSpec(p, spec)!
+      const pos = schematicPins(p.components.find((c) => c.id === pin.componentId)!).find((x) => x.pin === pin.pin)!.pos
+      return { x: Math.round((pos.x - offset.x) * 10) / 10, y: Math.round((pos.y - offset.y) * 10) / 10 }
+    }
+    // D1.A is on no net: the ground puts it on GND, which R1.1 is on elsewhere.
+    const out = runTool(p, "add_component", { part_id: "ground", ...at("D1.A") })
+    expect(out.isError, out.result).toBe(false)
+    expect(sameNet(out.project, "D1.A", "R1.1")).toBe(true)
+
+    // A pin on a named net is another matter: GND on VIN is a short, and the refusal names the symbol, not "a loose wire".
+    p = connect(p, ["D1.K"], "VIN").project
+    const short = runTool(p, "add_component", { part_id: "ground", ...at("D1.K") })
+    expect(short.isError).toBe(true)
+    expect(short.project).toBe(p)
+    expect(short.result).toMatch(/Not added: Ground at \([^)]*\): it would join/)
+    expect(short.result).not.toMatch(/loose wire|would connect it/)
   })
 
   it("keeps VIN and 3V3 apart when the parts were placed 1.6 apart by hand", () => {
