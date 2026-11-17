@@ -11,6 +11,9 @@ import { DEFAULT_PCB_EXTRAS, PCB_EXTRAS, pcbSvg, type PcbExtra, type PcbSide } f
 import { schematicSvg } from "./vision/schematicSvg"
 import { fail, ok, type ToolContext, type ToolInput, type ToolSpec } from "./toolKit"
 import { onBoard } from "../model/partFlags"
+import { isPhysical } from "../model/instances"
+import { findPart } from "../model/library"
+import { modelPlacement } from "../model/models3d"
 
 // `look`: a picture of the schematic, the PCB or the 3D board for the model, drawn off screen
 // (nothing the user is looking at moves), with the numbers beside it. Models act on a number far
@@ -93,10 +96,42 @@ async function look3d(project: Project, input: ToolInput, ctx: ToolContext): Pro
   const size = fitSize(4 / 3, input.detail === "high" ? "high" : "normal")
   const { image, note } = await makeImage((r) => r.board3d(project, view, size, MAX_IMAGE_BYTES), ctx)
   const from = { home: "from the front right, three-quarter", top: "from above", bottom: "from below" }[view]
-  const lines = [header(`the whole board ${from}`, "A 3D render", image, ctx), ...describePcb(m)]
-  if (input.refs || input.selection || input.region) lines.push("The 3D view always shows the whole board; refs, selection and region apply to the schematic and PCB.")
+  const lines = [header(`the whole board ${from}`, "A 3D render", image, ctx), ...describePcb(m), ...modelLines(project, refList(input.refs), !image)]
+  if (input.refs || input.selection || input.region) lines.push(`The 3D view always shows the whole board; ${input.refs ? "refs choose whose models are listed, and " : ""}selection and region apply to the schematic and PCB.`)
   if (note) lines.push(note)
   return { text: lines.join("\n"), image, problems: pcbProblems(m), target: "3d", what: "the whole board" }
+}
+
+/** Whose models a 3D look lists without being named: a board this small is listed whole. */
+const MODELS_LISTED = 12
+
+/**
+ * The 3D models of the parts named (or of every part on a small board), each with its placement, so a look with no picture
+ * (an assistant over MCP) still says what each part is drawn with and where it is put, as set_3d_model tells it to check.
+ */
+function modelLines(project: Project, refs: string[] | undefined, numbersOnly: boolean): string[] {
+  const placed = resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c) && isPhysical(findPart(c.partId)))
+  const named = refs?.length ? placed.filter((c) => refs.includes(c.ref)) : placed.length <= MODELS_LISTED ? placed : null
+  if (!named) return [`3D models: name refs to list those parts' models and where each is placed (${placed.length} parts are on the board).`]
+  const missing = refs?.filter((r) => !placed.some((c) => c.ref === r)) ?? []
+  const v = (p: { x: number; y: number; z: number }) => `${p.x}, ${p.y}, ${p.z}`
+  const lines = [
+    "3D models (offset in mm in the footprint's frame, z up from the board on the part's side; rotation in degrees about x, y, z):",
+    ...named.map((c) => {
+      const m = modelPlacement(project, c)
+      if (!m) return `- ${c.ref}: no model; only its pads are drawn, and the STEP export leaves it out.`
+      const what = `${m.source === "kicad" ? "KiCad library model" : m.source === "supplier" ? "supplier model" : "model file"} "${m.name}"${m.built_in ? " (built in)" : ""}`
+      const at =
+        m.origin === "center"
+          ? `centred over its pads with its bottom ${m.offset_mm.z} mm ${m.offset_mm.z < 0 ? "into" : "above"} the board`
+          : "placed by the file's own origin"
+      return `- ${c.ref} (${c.footprint}, ${c.pcb.side}): ${what}, ${at}; offset ${v(m.offset_mm)}, rotation ${v(m.rotation_deg)}${m.scale !== undefined ? `, scale ${m.scale}` : ""}.`
+    }),
+  ]
+  if (missing.length) lines.push(`Not on the board, so with no model to list: ${missing.join(", ")}.`)
+  // Without the picture, how far a model reaches is unknown: that is in its file, which only the editor's 3D view loads.
+  if (numbersOnly) lines.push("How far a model placed by its file's own origin reaches above or into the board is in the file, which only the editor's 3D view loads: ask the user to look there if one may be floating or sunk.")
+  return lines
 }
 
 async function lookFlat(whole: Project, target: "schematic" | "pcb", input: ToolInput, ctx: ToolContext): Promise<Looked> {

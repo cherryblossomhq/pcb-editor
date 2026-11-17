@@ -10,7 +10,7 @@ import { executeTool, normalizeInput, runTool } from "../src/ai/tools"
 import type { WebSource } from "../src/ai/webSource"
 import { pinKey } from "../src/model/connectivity"
 import { pcbPads } from "../src/model/instances"
-import { modelAssignment } from "../src/model/models3d"
+import { modelAssignment, setModel } from "../src/model/models3d"
 import { createProject } from "../src/model/ops"
 import type { Model3D, Project } from "../src/model/types"
 import { getConnectivity } from "../src/store/analysis"
@@ -104,6 +104,22 @@ describe("the web, for Sakura", () => {
     expect(both.result).toMatch(/Give one of url, lcsc and remove/)
     const noWeb = await run(p, "set_3d_model", { ref: "R1", url: "https://x.com/a.step" })
     expect(noWeb.result).toMatch(/add it in the Inspector/)
+    // Over MCP: the server has no web, and the sentence says what works instead.
+    const server = await run(p, "set_3d_model", { ref: "R1", url: "https://x.com/a.step" }, { standalone: true })
+    expect(server.isError).toBe(true)
+    expect(server.result).toMatch(/This server can't fetch a model from a link: it has no web access\. Give the user the link .*; lcsc puts the supplier's model on a part from LCSC, and rotate and offset_mm adjust the model a part has\./)
+  })
+
+  it("lists each named part's model and its placement when looking at the 3D board, picture or not", async () => {
+    const p = runTool(built("blinker"), "layout_pcb", {}).project
+    const c = p.components.find((x) => x.ref === "R1")!
+    const placed: Model3D = { source: "supplier", id: "m1", name: "R0603", format: "step", origin: "center", offset: { x: 0, y: 0, z: 1.2 }, rotation: { x: 0, y: 0, z: 0 } }
+    const withModel = setModel(p, c.partId, c.footprint, placed)
+    const look = await run(withModel, "look", { target: "3d", refs: ["R1"] }, { looks: { used: 0, max: 3 } })
+    expect(look.isError, look.result).toBe(false)
+    // Placed by its centre, its bottom is known: 1.2 mm over the board is a model floating.
+    expect(look.result).toContain('- R1 (0603, top): supplier model "R0603", centred over its pads with its bottom 1.2 mm above the board; offset 0, 0, 1.2, rotation 0, 0, 0.')
+    expect(look.result).toContain("refs choose whose models are listed")
   })
 })
 

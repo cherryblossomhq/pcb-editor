@@ -28,6 +28,7 @@ import { flagWords, onBoard, setFlags } from "../model/partFlags"
 import { activeVariant, variantNames, variantWords } from "../model/variants"
 import { unconnectedPinSeverity } from "../model/checkRules"
 import { partFindings } from "../model/partChecks"
+import { modelPlacement } from "../model/models3d"
 import { addToBlock, blockFrames, blockOf, cleanBlockName, contentsOf, createBlock, deleteBlocks, findBlock, removeFromBlocks, renameBlock } from "../model/blocks"
 import { planConnect, type ConnectPlan } from "../model/attach"
 import { AUTO_NET_NAME, connectionsLost, moveProblems, pinGroup, schematicEditProblems, unrequestedMerges } from "../model/merges"
@@ -389,6 +390,8 @@ const getDesign: ToolSpec = {
         props: c.props,
         // Where it stands on the PCB (mm, y up): enough to reason about placement, small per part.
         ...(c.pcb.placed && onBoard(c) && { pcb: { x: round(c.pcb.x, 2), y: round(c.pcb.y, 2), rot: c.pcb.rot, side: c.pcb.side, ...(c.pcb.locked && { locked: true }) } }),
+        // Read for some parts only: their 3D model and its placement, what set_3d_model adjusts (none: only the pads are drawn).
+        ...(picked && { model: modelPlacement(project, c) ?? "none" }),
         pins: (part?.pins ?? []).map((p) => {
           const facts = kicad && part ? pinFacts(project, c, part, p, netOf(c.id, p.number)) : { pin: p.number, name: p.name, net: netOf(c.id, p.number) }
           // A pin that is one of several pads sharing a number (each on its own net), or the pin of a pad with no number: the number the board file gives it.

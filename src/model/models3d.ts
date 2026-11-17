@@ -52,6 +52,30 @@ export function modelAssignment(project: Pick<Project, "models">, part: string, 
 export const componentModel = (project: Pick<Project, "models">, c: Pick<ComponentInstance, "partId" | "footprint">) =>
   modelAssignment(project, c.partId, c.footprint) ?? libraryModel(c.partId, c.footprint)
 
+/**
+ * A component's model as the tools read it (`get_design`, `look`): what it is and the placement `set_3d_model` adjusts, or
+ * null when it has none and only its pads are drawn. An assistant over MCP has no 3D picture, and saw a terminal block's
+ * model float over the board with no way to read what it was or where it was put.
+ */
+export function modelPlacement(project: Pick<Project, "models">, c: Pick<ComponentInstance, "partId" | "footprint">) {
+  const own = modelAssignment(project, c.partId, c.footprint)
+  const m = own ?? libraryModel(c.partId, c.footprint)
+  if (!m) return null
+  const r = (v: { x: number; y: number; z: number }) => ({ x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) })
+  return {
+    source: m.source,
+    name: m.name,
+    // The built-in model of a library part or a package: set_3d_model remove has nothing of the project's to take away.
+    ...(!own && { built_in: true as const }),
+    // `center`: offset places the middle of the model over the pads and its bottom on the board. `file`: the file's own origin.
+    origin: m.origin === "center" ? ("center" as const) : ("file" as const),
+    offset_mm: r(m.offset),
+    rotation_deg: r(m.rotation),
+    ...(m.scale !== undefined && { scale: m.scale }),
+    ...(m.stretch && { stretch: m.stretch }),
+  }
+}
+
 /** Give a part on a footprint a model, or take it away (`null`): it is drawn with its built-in model then, if it has one. */
 export function setModel(project: Project, part: string, footprint: string, model: Model3D | null): Project {
   const rest = (project.models ?? []).filter((m) => !(m.part === part && m.footprint === footprint))

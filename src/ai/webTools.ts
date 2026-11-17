@@ -233,7 +233,16 @@ const setModelTool: ToolSpec<ModelPrepared> = {
         return { kind: "model", model, via: `the supplier's model of ${lcsc} (${record.mpn})` }
       }
       if (!/^https?:\/\/\S+$/i.test(url)) return { error: "url must be a full address starting with https:// or http://." }
-      if (!ctx.web || !ctx.addModelFile) return { error: `${UNAVAILABLE}, so a model can't be fetched from a link. Give the user the link: they can download the file and add it in the Inspector (3D model).` }
+      if (!ctx.web || !ctx.addModelFile) {
+        // Over MCP the server has no web of its own to fetch with, nor a page to read the file.
+        if (ctx.standalone) {
+          return {
+            error:
+              "This server can't fetch a model from a link: it has no web access. Give the user the link to download the file and add it in the editor (select the part, then 3D model in the Inspector); lcsc puts the supplier's model on a part from LCSC, and rotate and offset_mm adjust the model a part has.",
+          }
+        }
+        return { error: `${UNAVAILABLE}, so a model can't be fetched from a link. Give the user the link: they can download the file and add it in the Inspector (3D model).` }
+      }
       const file = await ctx.web.file(url, ctx.signal)
       const { model, note } = await ctx.addModelFile(file, c.footprint, ctx.signal)
       return { kind: "model", model, via: `${model.name} from ${(() => { try { return new URL(file.url).hostname } catch { return file.url } })()}`, note }
@@ -283,8 +292,11 @@ const setModelTool: ToolSpec<ModelPrepared> = {
 /** Sakura's web tools, in the order the tool list gives them. */
 export const WEB_TOOLS: ToolSpec[] = [webSearchTool as ToolSpec, readWebPageTool as ToolSpec, setModelTool as ToolSpec]
 
-/** The web tools an assistant over MCP isn't given: it has the web of its own, and these spend Sakura's credits. */
-export const WEB_TOOL_NAMES = new Set(WEB_TOOLS.map((t) => t.name))
+/**
+ * The web tools an assistant over MCP isn't given: it has the web of its own, and these spend Sakura's credits. set_3d_model is
+ * given: only its url needs the web (and says so there), and an assistant had no other way to read or fix a part's model.
+ */
+export const WEB_TOOL_NAMES = new Set(WEB_TOOLS.map((t) => t.name).filter((n) => n !== "set_3d_model"))
 
 export function webToolLabel(name: string, i: ToolInput): string | null {
   switch (name) {
