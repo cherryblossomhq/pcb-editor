@@ -1,4 +1,4 @@
-import { boxesOverlap, normBox, pointOnSegment, round, samePoint, type Box } from "../lib/geometry"
+import { boxesOverlap, normBox, pointOnSegment, round, samePoint, segmentCrossesBox, type Box } from "../lib/geometry"
 import { blockFrames, blockOf, findBlock } from "../model/blocks"
 import { bareName, pinKey, type SchematicConnectivity } from "../model/connectivity"
 import { powerNetName, schematicBounds, schematicPins } from "../model/instances"
@@ -8,7 +8,6 @@ import { findNet, isMadeUpName, renameNet, renameTargetProblem, setNetStyle } fr
 import { addLabel, addWire } from "../model/ops"
 import type { NetStyle, Project, Rotation, Vec2 } from "../model/types"
 import { getConnectivity } from "../store/analysis"
-import { segmentCrossesBox } from "./vision/measure"
 import { SHEET_ARG, SHEET_PROPERTY } from "./sheetTools"
 import { fail, ok, type JsonSchema, type ToolInput, type ToolOutcome, type ToolSpec } from "./toolKit"
 

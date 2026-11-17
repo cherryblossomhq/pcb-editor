@@ -1,13 +1,14 @@
 import { boardAreaMm2, describeOutline } from "../../model/outline"
 import { resolvedComponents } from "../../model/ruleAreas"
 import { partOutsideBoard } from "../../model/pcb"
-import { boxesOverlap, type Box } from "../../lib/geometry"
+import { boxesOverlap, segmentCrossesBox, type Box } from "../../lib/geometry"
 import { isSchematicPart, pcbCourtyard, schematicBounds } from "../../model/instances"
 import { drawingBounds } from "../../model/drawings"
 import { blockFrames } from "../../model/blocks"
 import { BLOCK_GAP } from "../../model/tidy"
 import { labelBox } from "../../model/labels"
 import { findPart } from "../../model/library"
+import { bareName } from "../../model/connectivity"
 import type { Project, Vec2 } from "../../model/types"
 import { getConnectivity, getPcbAnalysis } from "../../store/analysis"
 import { pcbContent, schematicContent } from "./framing"
@@ -31,28 +32,6 @@ const mid = (a: Box, b: Box): Box => ({
   maxX: Math.min(a.maxX, b.maxX),
   maxY: Math.min(a.maxY, b.maxY),
 })
-
-/** Does the segment cross the box's inside? (Liang-Barsky; touching an edge does not count.) */
-export function segmentCrossesBox(a: Vec2, b: Vec2, box: Box): boolean {
-  if (box.maxX <= box.minX || box.maxY <= box.minY) return false
-  let t0 = 0
-  let t1 = 1
-  const dx = b.x - a.x
-  const dy = b.y - a.y
-  const clip = (p: number, q: number) => {
-    if (p === 0) return q > 0
-    const r = q / p
-    if (p < 0) {
-      if (r > t1) return false
-      if (r > t0) t0 = r
-    } else {
-      if (r < t0) return false
-      if (r < t1) t1 = r
-    }
-    return true
-  }
-  return clip(-dx, a.x - box.minX) && clip(dx, box.maxX - a.x) && clip(-dy, a.y - box.minY) && clip(dy, box.maxY - a.y) && t1 > t0
-}
 
 export interface Clash {
   a: string
@@ -81,6 +60,9 @@ export interface SchematicMeasure {
   frameOverlaps: Clash[]
   /** Texts drawn on the sheet over a block's title, or across its frame. */
   textsOnFrames: Clash[]
+  /** Wires run through a block's title, and net labels on one: wiring the block doesn't hold (leaving it, or drawn by hand). */
+  wiresThroughTitles: Clash[]
+  labelsOnTitles: Clash[]
   /** Frames nearer each other than Tidy leaves them, without overlapping: information, not a problem. */
   crowdedFrames: { a: string; b: string; gap: number }[]
   /** How much of the drawn area is used, and the biggest empty part of it; null for an empty sheet. */
@@ -286,6 +268,32 @@ export function measureSchematic(project: Project): SchematicMeasure {
     }
   }
 
+  // Tidy puts a frame's title above everything the block holds, but a wire it doesn't hold (one
+  // leaving the block, or drawn by hand) can still run through the title, and a label sit on it: an
+  // assistant saw "PHASE U" drawn over the PHU line and its label. The wire is named by its net,
+  // which is what the reader would follow.
+  const netById = new Map(conn.nets.map((n) => [n.id, n]))
+  const netOf = (id: string | undefined) => {
+    const net = id ? netById.get(id) : undefined
+    return net && (net.named || net.pins.length > 1) ? bareName(net) : null
+  }
+  const wiresThroughTitles: Clash[] = []
+  const labelsOnTitles: Clash[] = []
+  for (const f of frames) {
+    const title = shrink(f.titleBox, 0.01)
+    for (const w of project.wires) {
+      let i = 0
+      while (i < w.points.length - 1 && !segmentCrossesBox(w.points[i], w.points[i + 1], title)) i++
+      if (i >= w.points.length - 1) continue
+      const a = w.points[i]
+      const b = w.points[i + 1]
+      const net = netOf(conn.wireNet.get(w.id))
+      const seg = { minX: Math.min(a.x, b.x) - 0.05, minY: Math.min(a.y, b.y) - 0.05, maxX: Math.max(a.x, b.x) + 0.05, maxY: Math.max(a.y, b.y) + 0.05 }
+      wiresThroughTitles.push({ a: net ? `wire of ${net}` : `the wire from ${at(w.points[0])} to ${at(w.points[w.points.length - 1])}`, b: `${f.name}'s title`, box: mid(seg, f.titleBox) })
+    }
+    for (const { l, box } of labels) if (boxesOverlap(shrink(box, 0.01), title)) labelsOnTitles.push({ a: `label ${l.name}`, b: `${f.name}'s title`, box: mid(box, f.titleBox) })
+  }
+
   const connected = new Set<string>()
   for (const net of conn.nets) {
     if (net.named || net.pins.length > 1) for (const p of net.pins) connected.add(p.componentId)
@@ -307,6 +315,8 @@ export function measureSchematic(project: Project): SchematicMeasure {
     textsOnSymbols,
     frameOverlaps,
     textsOnFrames,
+    wiresThroughTitles,
+    labelsOnTitles,
     crowdedFrames,
     fill: sheetFill(project, bounds, frames.map((f) => f.box), parts),
     drawings: project.drawings?.length ?? 0,
@@ -396,7 +406,7 @@ const range = (b: Box, unit: string) => `x ${round(b.minX)} to ${round(b.maxX)},
 
 /** How many separate problems the schematic numbers name. */
 export const schematicProblems = (m: SchematicMeasure) =>
-  m.symbolOverlaps.length + m.labelsOnSymbols.length + m.labelOverlaps.length + m.wiresThroughSymbols.length + m.textsOnSymbols.length + m.frameOverlaps.length + m.textsOnFrames.length + m.unconnectedPins + m.isolatedParts.length
+  m.symbolOverlaps.length + m.labelsOnSymbols.length + m.labelOverlaps.length + m.wiresThroughSymbols.length + m.textsOnSymbols.length + m.frameOverlaps.length + m.textsOnFrames.length + m.wiresThroughTitles.length + m.labelsOnTitles.length + m.unconnectedPins + m.isolatedParts.length
 
 /** How many separate problems the PCB numbers name; open connections count by net. */
 export const pcbProblems = (m: PcbMeasure) => m.unplaced.length + m.offBoard.length + m.overlaps.length + m.unroutedNets.length + m.errors + m.silkOverCopper.length
@@ -412,6 +422,8 @@ export function describeSchematic(m: SchematicMeasure): string[] {
   if (m.textsOnSymbols.length) problems.push(`${m.textsOnSymbols.length} drawn text(s) over a symbol or label: ${more(m.textsOnSymbols.map((x) => `${x.a} on ${x.b}`), 4)}`)
   if (m.frameOverlaps.length) problems.push(`${m.frameOverlaps.length} block frame(s) over each other: ${pairs(m.frameOverlaps)}`)
   if (m.textsOnFrames.length) problems.push(`${m.textsOnFrames.length} drawn text(s) over a block's title or across its frame: ${more(m.textsOnFrames.map((x) => `${x.a} on ${x.b}`), 4)}`)
+  const onTitles = [...m.wiresThroughTitles.map((x) => `${x.a} through ${x.b}`), ...m.labelsOnTitles.map((x) => `${x.a} on ${x.b}`)]
+  if (onTitles.length) problems.push(`${onTitles.length} wire(s) or net label(s) through a block's title: ${more(onTitles, 4)}`)
   if (m.unconnectedPins) problems.push(`${m.unconnectedPins} unconnected pin(s)`)
   if (m.isolatedParts.length) problems.push(`${m.isolatedParts.length} part(s) with nothing connected: ${more(m.isolatedParts)}`)
   lines.push(problems.length ? `Problems: ${problems.join("; ")}` : "Problems: none found (no overlaps, no wires through symbols, no unconnected pins)")

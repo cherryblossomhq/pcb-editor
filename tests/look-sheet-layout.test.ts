@@ -64,6 +64,63 @@ describe("look's numbers on a sheet's layout", () => {
     expect(outlined).toBe(schematicProblems(m) - m.unconnectedPins - m.isolatedParts.length)
   })
 
+  // An agent saw "PHASE U" drawn over the PHU line and its label: a wire the block doesn't hold
+  // (leaving it, or drawn by hand) can run through the title, which sits just above what it holds.
+  describe("wiring through a block's title", () => {
+    const phase = () => {
+      let p = createProject("phases")
+      p = step(p, "add_component", { part_id: "resistor", x: 0, y: 0 })
+      p = step(p, "add_component", { part_id: "resistor", x: 10, y: 0 })
+      return step(p, "group_parts", { block: "PHASE U", refs: ["R1"] })
+    }
+    const wire = (id: string, points: [number, number][]) => ({ id, points: points.map(([x, y]) => ({ x, y })) })
+
+    it("names a wire up through the title and a label on it, and outlines them, when rising can't clear it", () => {
+      const p0 = phase()
+      const f = frameOf(p0, "PHASE U")
+      const x = f.titleBox.minX + 0.5
+      const y = f.box.maxY - 0.3
+      const p: Project = { ...p0, wires: [...p0.wires, wire("up", [[x, y], [x, y + 3]])], labels: [...p0.labels, { id: "phu", name: "PHU", x, y, rot: 0 }] }
+      expect(frameOf(p, "PHASE U").box).toEqual(f.box)
+      const m = measureSchematic(p)
+      expect(m.wiresThroughTitles.map((c) => `${c.a} through ${c.b}`)).toEqual(["wire of PHU through PHASE U's title"])
+      expect(m.labelsOnTitles.map((c) => `${c.a} on ${c.b}`)).toEqual(["label PHU on PHASE U's title"])
+      expect(describeSchematic(m).join("\n")).toContain("2 wire(s) or net label(s) through a block's title: wire of PHU through PHASE U's title, label PHU on PHASE U's title")
+      const svg = schematicSvg(p, schematicContent(p)!, { width: 800, height: 400 }, m)
+      expect(svg.split('fill="rgba(207,58,61,0.12)"').length - 1).toBe(schematicProblems(m) - m.unconnectedPins - m.isolatedParts.length)
+    })
+
+    it("raises the frame's top so the title sits above a wire across it", () => {
+      const p0 = phase()
+      const f = frameOf(p0, "PHASE U")
+      const y = Math.round((f.box.maxY - 0.3) * 10) / 10
+      const p: Project = { ...p0, wires: [...p0.wires, wire("across", [[f.box.minX - 1, y], [f.box.maxX + 1, y]])], labels: [...p0.labels, { id: "phu", name: "PHU", x: f.box.minX - 1, y, rot: 180 }] }
+      const risen = frameOf(p, "PHASE U")
+      expect(risen.box.maxY).toBeGreaterThan(f.box.maxY)
+      expect(risen.box.maxY - f.box.maxY).toBeLessThanOrEqual(1)
+      expect(risen.titleBox.minY).toBeGreaterThanOrEqual(y)
+      expect({ ...risen.box, maxY: f.box.maxY }).toEqual(f.box)
+      const m = measureSchematic(p)
+      expect(m.wiresThroughTitles).toEqual([])
+      expect(m.labelsOnTitles).toEqual([])
+    })
+
+    it("keeps the frame where it was when rising would put it over another block, and says so", () => {
+      let p0 = phase()
+      p0 = step(p0, "group_parts", { block: "ABOVE", refs: ["R2"] })
+      const f = frameOf(p0, "PHASE U")
+      const above = frameOf(p0, "ABOVE")
+      // Just above PHASE U, with no room for its title to rise.
+      p0 = step(p0, "edit_block", { block: "ABOVE", move_by: { x: f.box.minX - above.box.minX, y: f.box.maxY + 0.1 - above.box.minY } })
+      const y = Math.round((f.box.maxY - 0.3) * 10) / 10
+      const p: Project = { ...p0, wires: [...p0.wires, wire("across", [[f.box.minX - 1, y], [f.box.minX + 1, y]])] }
+      expect(frameOf(p, "PHASE U").box).toEqual(f.box)
+      const m = measureSchematic(p)
+      expect(m.frameOverlaps).toEqual([])
+      expect(m.wiresThroughTitles.map((c) => `${c.a} through ${c.b}`)).toEqual([`the wire from (${f.box.minX - 1}, ${y}) to (${f.box.minX + 1}, ${y}) through PHASE U's title`])
+    })
+  })
+
   it("says frames nearer each other than Tidy leaves them, as information and not a problem", () => {
     let p = createProject("crowded")
     p = step(p, "add_component", { part_id: "resistor", x: 0, y: 0 })
@@ -98,6 +155,8 @@ describe("look's numbers on a sheet's layout", () => {
     const m = measureSchematic(project)
     expect(m.frameOverlaps).toEqual([])
     expect(m.textsOnFrames).toEqual([])
+    expect(m.wiresThroughTitles).toEqual([])
+    expect(m.labelsOnTitles).toEqual([])
     expect(m.crowdedFrames).toEqual([])
     expect(m.fill?.framed).toBe(true)
     expect(m.fill?.sparse).toBe(false)

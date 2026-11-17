@@ -155,6 +155,28 @@ export const boxContains = (outer: Box, inner: Box) =>
   inner.minY >= outer.minY &&
   inner.maxY <= outer.maxY
 
+/** Does the segment cross the box's inside? (Liang-Barsky; touching an edge does not count.) */
+export function segmentCrossesBox(a: Vec2, b: Vec2, box: Box): boolean {
+  if (box.maxX <= box.minX || box.maxY <= box.minY) return false
+  let t0 = 0
+  let t1 = 1
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const clip = (p: number, q: number) => {
+    if (p === 0) return q > 0
+    const r = q / p
+    if (p < 0) {
+      if (r > t1) return false
+      if (r > t0) t0 = r
+    } else {
+      if (r < t0) return false
+      if (r < t1) t1 = r
+    }
+    return true
+  }
+  return clip(-dx, a.x - box.minX) && clip(dx, box.maxX - a.x) && clip(-dy, a.y - box.minY) && clip(dy, box.maxY - a.y) && t1 > t0
+}
+
 export function normBox(a: Vec2, b: Vec2): Box {
   return {
     minX: Math.min(a.x, b.x),

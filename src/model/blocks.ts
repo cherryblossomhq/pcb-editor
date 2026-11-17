@@ -1,4 +1,4 @@
-import { emptyBox, expandBox, pointOnSegment, round, transformPoint, type Box } from "../lib/geometry"
+import { boxesOverlap, emptyBox, expandBox, pointOnSegment, round, segmentCrossesBox, transformPoint, type Box } from "../lib/geometry"
 import { uid } from "../lib/id"
 import { SegmentIndex, UnionFind } from "./connectivity"
 import { drawnInside } from "./drawings"
@@ -27,6 +27,8 @@ export const BLOCK_PADDING = 0.3
 const TITLE_INSET = 0.15
 /** Between the title and the parts under it. */
 const TITLE_GAP = 0.15
+/** How far a frame's top may rise to take its title off a wire or label it doesn't hold. */
+const TITLE_RISE = 1
 
 /** Rough advance of a character, as a share of the text height. */
 const MONO_ADVANCE = 0.62
@@ -292,7 +294,8 @@ const frameCache = new WeakMap<Project, BlockFrame[]>()
 
 /**
  * Each block's frame: around its parts with their designators and values, and the wires, labels
- * and ports it holds, padded, with room for the title above, snapped out to the grid. A block whose
+ * and ports it holds, padded, with room for the title above, snapped out to the grid; the top rises
+ * a little further when wiring the block doesn't hold would run through its title. A block whose
  * parts are all gone has none.
  */
 export function blockFrames(project: Project): BlockFrame[] {
@@ -304,6 +307,8 @@ export function blockFrames(project: Project): BlockFrame[] {
   const wireById = new Map(project.wires.map((w) => [w.id, w]))
   const labelById = new Map(project.labels.map((l) => [l.id, l]))
   const frames: BlockFrame[] = []
+  /** The frame each block would have had, for those that rose off wiring through their title. */
+  const unrisen = new Map<string, BlockFrame>()
   for (const block of project.blocks) {
     const holds = contents.get(block.id)!
     const content = emptyBox()
@@ -328,20 +333,62 @@ export function blockFrames(project: Project): BlockFrame[] {
     const minX = floorGrid(content.minX - BLOCK_PADDING)
     const minY = floorGrid(content.minY - BLOCK_PADDING)
     const maxX = ceilGrid(Math.max(content.maxX + BLOCK_PADDING, content.minX - BLOCK_PADDING + titleWidth + TITLE_INSET * 2))
-    const maxY = ceilGrid(content.maxY + TITLE_GAP + BLOCK_TITLE + TITLE_INSET)
-    const title = { x: round(minX + TITLE_INSET), y: round(maxY - TITLE_INSET) }
-    const box = { minX, minY, maxX, maxY }
-    frames.push({
-      id: block.id,
-      name: block.name,
-      box,
-      title,
-      titleBox: { minX, minY: round(title.y - BLOCK_TITLE - TITLE_INSET / 2), maxX: round(Math.min(maxX, title.x + titleWidth + TITLE_INSET)), maxY },
-      contents: { ...holds, drawings: (project.drawings ?? []).filter((d) => drawnInside(d, box)).map((d) => d.id) },
-    })
+    const frameAt = (maxY: number): BlockFrame => {
+      const title = { x: round(minX + TITLE_INSET), y: round(maxY - TITLE_INSET) }
+      return {
+        id: block.id,
+        name: block.name,
+        box: { minX, minY, maxX, maxY },
+        title,
+        titleBox: { minX, minY: round(title.y - BLOCK_TITLE - TITLE_INSET / 2), maxX: round(Math.min(maxX, title.x + titleWidth + TITLE_INSET)), maxY },
+        contents: { ...holds, drawings: [] },
+      }
+    }
+    const fitted = frameAt(ceilGrid(content.maxY + TITLE_GAP + BLOCK_TITLE + TITLE_INSET))
+    // The title sits above everything the block holds, but a wire it doesn't hold (one leaving the
+    // block, or drawn by hand) can still run through it, or a label sit on it, and hide it. The top
+    // rises a grid step at a time until the title is clear, when that is near; a wire up through
+    // the title can't be cleared that way, and `look` names it instead.
+    let frame = fitted
+    const held = { wires: new Set(holds.wires), labels: new Set(holds.labels) }
+    if (wiringOnTitle(project, fitted.titleBox, held)) {
+      for (let step = 1; step * SCH_GRID <= TITLE_RISE + 1e-6; step++) {
+        const risen = frameAt(round(fitted.box.maxY + step * SCH_GRID))
+        if (wiringOnTitle(project, risen.titleBox, held)) continue
+        frame = risen
+        unrisen.set(block.id, fitted)
+        break
+      }
+    }
+    frames.push(frame)
   }
-  frameCache.set(project, frames)
-  return frames
+  // A frame risen into another frame would trade a hidden title for two frames over each other: it
+  // stays where it was. Frames only rise, so the others are checked as they were before rising.
+  const fittedBoxes = frames.map((f) => (unrisen.get(f.id) ?? f).box)
+  const placed = frames.map((f, i) => {
+    const fitted = unrisen.get(f.id)
+    const crowds = fitted && fittedBoxes.some((o, j) => j !== i && overlapsInside(f.box, o) && !overlapsInside(fitted.box, o))
+    const out = crowds ? fitted : f
+    out.contents.drawings = (project.drawings ?? []).filter((d) => drawnInside(d, out.box)).map((d) => d.id)
+    return out
+  })
+  frameCache.set(project, placed)
+  return placed
+}
+
+const insideOf = (b: Box): Box => ({ minX: b.minX + 0.01, minY: b.minY + 0.01, maxX: b.maxX - 0.01, maxY: b.maxY - 0.01 })
+/** Do two frames overlap, more than sharing an edge? */
+const overlapsInside = (a: Box, b: Box) => boxesOverlap(insideOf(a), insideOf(b))
+
+/** Does a wire or net label the block doesn't hold run through its title, or sit on it? */
+function wiringOnTitle(project: Project, title: Box, held: { wires: Set<string>; labels: Set<string> }): boolean {
+  const inner = insideOf(title)
+  for (const w of project.wires) {
+    if (held.wires.has(w.id)) continue
+    for (let i = 0; i + 1 < w.points.length; i++) if (segmentCrossesBox(w.points[i], w.points[i + 1], inner)) return true
+  }
+  for (const l of project.labels) if (!held.labels.has(l.id) && boxesOverlap(insideOf(labelBox(l)), inner)) return true
+  return false
 }
 
 /**
