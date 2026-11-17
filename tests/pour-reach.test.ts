@@ -95,3 +95,44 @@ describe("pads a pour leaves out", () => {
     expect(filled(runTool(p, "set_design_rules", { thermal_gap: 0.3 }).project)).toBe(true)
   })
 })
+
+describe("a pour cut in pieces that only traces join", () => {
+  /** Four terminal blocks, their pin 1 on GND, two each side of x = 0, under a top GND pour that a strip keeping pour out cuts in two at x = 0. */
+  function cut(): Project {
+    const made = runTool(createProject("cut"), "create_part", {
+      name: "TB1",
+      description: "1-position PCB terminal block",
+      category: "Connectors",
+      pins: [{ number: "1", name: "1", kind: "passive" }],
+      land: { pads: [{ number: "1", x: 0, y: 0, shape: "circle", d: 2.6, drill: 1.3 }] },
+    })
+    const id = /part_id "([^"]+)"/.exec(made.result)![1]
+    let p = made.project
+    for (const [i, ref] of ["J1", "J2", "J3", "J4"].entries()) p = runTool(p, "add_component", { part_id: id, ref, x: 10 * i, y: 0 }).project
+    for (const pin of ["J1.1", "J2.1", "J3.1", "J4.1"]) p = runTool(p, "connect", { pins: [pin], net_name: "GND" }).project
+    const x = { J1: -18, J2: -8, J3: 8, J4: 18 } as Record<string, number>
+    p = { ...p, components: p.components.map((c) => ({ ...c, pcb: { ...c.pcb, x: x[c.ref], y: 3.75, placed: true } })) }
+    p = runTool(p, "set_pour", { net: "GND", layer: "top" }).project
+    return runTool(p, "set_pour", { layer: "top", keepout: ["pour"], polygon: [-0.5, -20, 0.5, -20, 0.5, 20, -0.5, 20] }).project
+  }
+  const splits = (p: Project) => analyze(p).violations.filter((v) => v.kind === "pour-split")
+
+  it("is a warning in run_checks and named in route_pcb's answer, with the pads of each piece", () => {
+    const p = cut()
+    // Not joined at all, the two halves are an open connection, not a split pour.
+    expect(splits(p)).toEqual([])
+    expect(analyze(p).ratsnest).toHaveLength(1)
+    const routed = runTool(p, "route_pcb", { nets: ["GND"] })
+    expect(routed.isError, routed.result).toBe(false)
+    const message = "The GND pour on top is in 2 pieces that only traces join (J1.1, J2.1; J3.1, J4.1): its current between them goes by those traces"
+    expect(splits(routed.project)).toEqual([expect.objectContaining({ severity: "warning", message })])
+    expect(routed.result).toContain(message)
+    expect(routed.result).toContain("set_pour stitch")
+    expect(runTool(routed.project, "run_checks", {}).result).toContain(`- warning: ${message}`)
+  })
+
+  it("is not one where another layer's pour of the net joins the pieces, through a through-hole pad", () => {
+    const p = runTool(runTool(cut(), "route_pcb", { nets: ["GND"] }).project, "set_pour", { net: "GND", layer: "bottom" }).project
+    expect(splits(p)).toEqual([])
+  })
+})

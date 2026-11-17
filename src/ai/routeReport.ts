@@ -134,6 +134,16 @@ export function smallViaNote(project: Project, analysis: PcbAnalysis, nets: { id
   return ` Vias too small for their net's width (a via's barrel carries about what a trace π × its drill wide does): ${rows.join("; ")}. Give the net vias that carry it (set_net_class via_diameter and via_drill, for a class with the net in it), several vias side by side where it changes layer, or keep it on one layer.`
 }
 
+/**
+ * Pours the routing left in pieces that only traces join (the checks' `pour-split`): a ground pour cut in two by another net's trace,
+ * its halves joined by a thin trace of its own, which nothing reported. What to do with them follows.
+ */
+export function splitPourNote(analysis: PcbAnalysis): string {
+  const splits = analysis.violations.filter((v) => v.kind === "pour-split")
+  if (!splits.length) return ""
+  return ` ${splits.map((v) => `${v.message}.`).join(" ")} Join the pieces in copper: route what cuts the pour on another layer or round its end (clear_routing those traces, then route_pcb with priority for the poured net), or pour the net on another layer too and tie the pours together with set_pour stitch.`
+}
+
 /** The pins a connection could be drawn between with draw_trace, when both ends are pads: `from "C3.1" to "U1.3"`. */
 export function drawHint(project: Project, analysis: PcbAnalysis, ends: { a: Vec2; b: Vec2 } | undefined): string {
   if (!ends) return ""

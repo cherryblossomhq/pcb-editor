@@ -11,7 +11,7 @@ import { uid } from "../lib/id"
 import { removeStitching, restitch, restitchableNets, routeAroundStitching, stitchVias } from "../model/stitch"
 import { pourMissNote } from "../model/pourReach"
 import { autoroute, type AutorouteResult } from "../model/autoroute"
-import { drawHint, narrowList, openList, smallViaNote } from "./routeReport"
+import { drawHint, narrowList, openList, smallViaNote, splitPourNote } from "./routeReport"
 import { edgeDistance, type PcbAnalysis } from "../model/pcb"
 import { blockPorts, readingOrder } from "../model/blockPorts"
 import { netInfo } from "../model/tidy/nets"
@@ -1506,7 +1506,7 @@ function nextStep(project: Project, refs: PinRef[], netName: string, blocked: Pi
 const runChecksTool: ToolSpec = {
   name: "run_checks",
   description:
-    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads, floating copper and silkscreen over pads; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
+    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads, floating copper, silkscreen over pads and pours cut in pieces; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
   input_schema: { type: "object", properties: {} },
   run: (project) => {
     const conn = getConnectivity(project)
@@ -2101,7 +2101,7 @@ const routePcbTool: ToolSpec = {
         ? ` ${res.remaining} connection(s)${of} could not be routed: ${openList(res.project, analysis, res.open)}. ${res.finePitchOpen} of them at fine-pitch pads: route_pcb with no nets retries those with escape stubs and thinner traces.`
         : unroutedAdvice(res, res.project, analysis)
     const scope = getConnectivity(res.project).nets.filter((n) => n.pins.length > 0 && (!ids || ids.includes(n.id)))
-    const tail = narrowedAdvice(res, res.project, analysis) + smallViaNote(res.project, analysis, scope) + unrouted
+    const tail = narrowedAdvice(res, res.project, analysis) + smallViaNote(res.project, analysis, scope) + splitPourNote(analysis) + unrouted
     const rest = ids ? analysis.ratsnest.filter((r) => !ids.includes(r.netId)).length : 0
     const tries = res.tries > 1 && !res.remaining && !res.narrowed?.length ? ` (the best of ${res.tries} routings)` : ""
     return ok(

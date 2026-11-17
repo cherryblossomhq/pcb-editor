@@ -92,9 +92,10 @@ const ERC_RULE: Readonly<Record<string, string>> = {
 
 /**
  * The editor's own checks KiCad has no rule for, left out on a project from KiCad: a via in an SMD pad, a part's courtyard past the outline, a decoupling
- * capacitor's distance, and a tuning pattern's net off its target length (KiCad's `length_out_of_range` comes from a rule's `length` constraint only).
+ * capacitor's distance, a tuning pattern's net off its target length (KiCad's `length_out_of_range` comes from a rule's `length` constraint only), and a
+ * pour cut in pieces that only traces join.
  */
-const EDITOR_ONLY_DRC: ReadonlySet<string> = new Set(["via-in-pad", "outside-board", "decoupling", "tuning"])
+const EDITOR_ONLY_DRC: ReadonlySet<string> = new Set(["via-in-pad", "outside-board", "decoupling", "tuning", "pour-split"])
 /** An LED with no resistor and a two-pin part with both pins on one net: KiCad's ERC has neither. */
 const EDITOR_ONLY_ERC: ReadonlySet<string> = new Set(["bare-led", "shorted"])
 

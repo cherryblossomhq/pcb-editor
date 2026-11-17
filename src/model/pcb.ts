@@ -154,6 +154,7 @@ export interface DrcViolation {
     | "keepout"
     | "placement-area"
     | "silk-over-copper"
+    | "pour-split"
   message: string
   at: Vec2
   /** The items the check is about, where it says (`c:<part>`, `pad:<part>:<index>`, `z:<zone>`): what a check the user dismissed in KiCad is matched by (`boardCheckDismissed`). */
@@ -726,6 +727,78 @@ function zoneItems(fills: ZoneFill[]): CopperItem[] {
         box,
       })
     })
+  }
+  return out
+}
+
+/**
+ * Pours cut in pieces that only traces join: of each pour, the pieces of its fill that hold pads of its net and that its pads, vias and
+ * fills alone (another layer's plane through stitching vias, a through-hole pad) do not join, though its traces do. route_pcb could cut a
+ * ground pour in two with another net's trace and join the halves with a thin trace of its own, and nothing said so: the pads of the
+ * pour counted as joined, so the pour's own note found none it missed. One finding a pour and layer, with the pads of each piece.
+ */
+function splitPours(
+  project: Project,
+  sch: SchematicConnectivity,
+  items: CopperItem[],
+  find: (i: number) => number,
+  fillNet: Map<string, string | null>,
+  viaNet: Map<string, string | null>,
+): { message: string; at: Vec2 }[] {
+  const out: { message: string; at: Vec2 }[] = []
+  const refOf = new Map(project.components.map((c) => [c.id, c.ref]))
+  const zoneOf = new Map(project.zones.map((z) => [z.id, z]))
+  // Only a pour with two pieces that something joins can be one: the nets of those, found without a second pass.
+  const seen = new Set<string>()
+  const nets = new Set<string>()
+  items.forEach((it, i) => {
+    const net = it.kind === "zone" ? fillNet.get(it.id) : null
+    if (!net || it.kind !== "zone") return
+    const key = `${it.zoneId}|${it.layers[0]}|${find(i)}`
+    if (seen.has(key)) nets.add(net)
+    seen.add(key)
+  })
+  for (const net of nets) {
+    // The net's copper but its traces: what joins a pour's pieces without a trace.
+    const own: number[] = []
+    items.forEach((it, i) => {
+      if (it.kind === "zone" ? fillNet.get(it.id) === net : it.kind === "pad" ? it.netId === net : it.kind === "via" && viaNet.get(it.viaId) === net) own.push(i)
+    })
+    const sub = own.map((i) => items[i])
+    const bare = connectItems(sub, null, undefined, fillNet)
+    const padsOf = new Map<number, WorldPad[]>()
+    sub.forEach((it, k) => {
+      if (it.kind !== "pad") return
+      const r = bare.find(k)
+      padsOf.set(r, [...(padsOf.get(r) ?? []), it.pad])
+    })
+    // Each pour on each layer: its pieces that join pads, by what joins them without traces, under what joins them with. A piece of one pad
+    // is that pad's own scrap, its spokes reaching nothing: the pads a pour misses (`pourReach.ts`), joined by a trace as route_pcb should.
+    const pours = new Map<string, number[]>()
+    sub.forEach((it, k) => {
+      if (it.kind !== "zone" || (padsOf.get(bare.find(k))?.length ?? 0) < 2) return
+      const key = `${it.zoneId}|${it.layers[0]}`
+      pours.set(key, [...(pours.get(key) ?? []), k])
+    })
+    for (const [key, pieces] of pours) {
+      const byWhole = new Map<number, Set<number>>()
+      for (const k of pieces) {
+        const whole = find(own[k])
+        byWhole.set(whole, (byWhole.get(whole) ?? new Set()).add(bare.find(k)))
+      }
+      const split = [...byWhole.values()].find((roots) => roots.size > 1)
+      if (!split) continue
+      const [zoneId, layer] = key.split("|")
+      const name = sch.nets.find((n) => n.id === net)?.name ?? zoneOf.get(zoneId)?.net ?? "a net"
+      const groups = [...split].map((r) => padsOf.get(r)!)
+      const pin = (p: WorldPad) => `${refOf.get(p.componentId) ?? "a mounting hole"}.${p.padNumber ?? p.pin ?? "?"}`
+      const piece = (pads: WorldPad[]) => `${pads.slice(0, 3).map(pin).join(", ")}${pads.length > 3 ? ` and ${pads.length - 3} more` : ""}`
+      const shown = groups.slice(0, 3).map(piece).join("; ")
+      out.push({
+        message: `The ${name} pour on ${layer} is in ${groups.length} pieces that only traces join (${shown}${groups.length > 3 ? `; and ${groups.length - 3} more` : ""}): its current between them goes by those traces`,
+        at: { x: groups[1][0].x, y: groups[1][0].y },
+      })
+    }
   }
   return out
 }
@@ -1440,6 +1513,11 @@ export function analyzePcb(
     for (const f of lengthFindings(project, sch, traceNet, viaNet)) {
       push({ severity: "warning", kind: "tuning", message: `Net ${f.net} is ${f.total.toFixed(3)} mm (${f.detail}); its tuning pattern wants ${f.min.toFixed(3)} to ${f.max.toFixed(3)} mm`, at: f.at })
     }
+  }
+
+  // A pour cut in pieces that only traces join (`splitPours`): the editor's own finding, which KiCad has no rule for.
+  if (!kicad && zoneFills.length) {
+    for (const s of splitPours(project, sch, items, find, fillNet, viaNet)) push({ severity: "warning", kind: "pour-split", message: s.message, at: s.at })
   }
 
   // Silkscreen over copper the mask leaves bare (`silkCheck.ts`, KiCad's silk_over_copper): not looked for on a project from KiCad that ignores the rule.
