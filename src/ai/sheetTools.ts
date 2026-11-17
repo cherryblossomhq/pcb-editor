@@ -1,7 +1,9 @@
 import { round, type Box } from "../lib/geometry"
 import { kicadRulesShown } from "../model/kicadJoin"
 import { addLabel } from "../model/ops"
-import { PAPER_SIZES, USER_PAPER_RANGE, innerBox, isPortrait, paperMm, paperName, paperOf, sheetDrawingBox, titleBlockBox } from "../model/paper"
+import { moveDrawing, updateDrawings } from "../model/drawings"
+import { PAPER_SIZES, USER_PAPER_RANGE, drawingOnPage, innerBox, isPortrait, paperMm, paperName, paperOf, sheetDrawingBox, titleBlockBox } from "../model/paper"
+import { dragSelection } from "../model/schematicEdit"
 import {
   addMissingPins,
   addSheet,
@@ -20,7 +22,7 @@ import {
   type PaperPatch,
 } from "../model/sheetOps"
 import { ROOT_SHEET, isHierarchical, mergeSheetView, sheetUses, sheetView, syncCopies, useAt, type SheetUse } from "../model/sheets"
-import type { LabelShape, Project, SheetPaper, SheetSymbol } from "../model/types"
+import type { LabelShape, Project, SheetPaper, SheetSymbol, Vec2 } from "../model/types"
 import { getConnectivity } from "../store/analysis"
 import { fail, ok, type JsonSchema, type ToolContext, type ToolInput, type ToolOutcome, type ToolSpec } from "./toolKit"
 
@@ -251,10 +253,29 @@ function editPage(project: Project, use: SheetUse, input: ToolInput): { project:
   return { project: next, done }
 }
 
+/**
+ * Everything drawn on the sheet a use shows, moved by `by` together: parts and ports, wires, labels, drawings (junctions, texts,
+ * pictures) and the sheets drawn on it, so block frames follow their parts. Nothing is left behind to stretch, so no net can change; the
+ * move is checked as a drag of all of it is, all the same. An assistant fitting a drawing to a smaller page grouped the whole sheet into
+ * a block for `edit_block move_by`, and ungrouped it again.
+ */
+function moveAll(project: Project, use: SheetUse, by: Vec2): { project: Project } | { error: string } {
+  const view = sheetView(project, use.path)
+  const picked = { components: view.components.map((c) => c.id), labels: view.labels.map((l) => l.id), wires: view.wires.map((w) => w.id) }
+  const moved = dragSelection(view, picked, by, { conn: getConnectivity })
+  if (!moved.ok) return { error: moved.message }
+  let next = updateDrawings(moved.project, (view.drawings ?? []).map((d) => d.id), (d) => moveDrawing(d, by))
+  // The sheets drawn here move as they are, without `moveSheetSymbols` pulling the wires at their pins, which have moved already.
+  const digits = kicadRulesShown(next) ? 6 : 4
+  const shift = <T extends Vec2>(p: T): T => ({ ...p, x: round(p.x + by.x, digits), y: round(p.y + by.y, digits) })
+  if (next.sheetSymbols?.some((s) => s.sheet === use.sheet)) next = { ...next, sheetSymbols: next.sheetSymbols.map((s) => (s.sheet === use.sheet ? { ...shift(s), pins: s.pins.map(shift) } : s)) }
+  return { project: syncCopies(mergeSheetView(project, view, next), use.path) }
+}
+
 const editSheetTool: ToolSpec = {
   name: "edit_sheet",
   description:
-    "Change a sheet's page (any sheet, the root included): page_size, orientation, page_width_mm and page_height_mm (custom only), fit_page (the smallest page of its family that holds the drawing). Or change a sheet symbol: rename, move (x, y lower-left), resize (w, h), add_pins, remove_pins, or delete. Deleting the last use of a sheet deletes its contents; undo restores. A refused call changes nothing.",
+    "Change a sheet's page (any sheet, the root included): page_size, orientation, page_width_mm and page_height_mm (custom only), fit_page (the smallest page of its family that holds the drawing). move_all moves everything drawn on the sheet together, e.g. to centre it on its page; no connection changes. Or change a sheet symbol: rename, move (x, y lower-left), resize (w, h), add_pins, remove_pins, or delete. Deleting the last use of a sheet deletes its contents; undo restores. A refused call changes nothing.",
   input_schema: {
     type: "object",
     properties: {
@@ -264,6 +285,7 @@ const editSheetTool: ToolSpec = {
       page_height_mm: { type: "number" },
       orientation: { type: "string", enum: ["landscape", "portrait"] },
       fit_page: { type: "boolean" },
+      move_all: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } }, required: ["x", "y"], description: "Move by x, y units (y up, 0.1 grid)" },
       name: { type: "string" },
       x: { type: "number" },
       y: { type: "number" },
@@ -340,6 +362,22 @@ const editSheetTool: ToolSpec = {
         done.push(`pin ${pinName} added`)
       }
     }
+    // Moved before the page changes, so a page fitted in the same call is fitted to where the drawing went.
+    const moveBy = input.move_all as { x?: unknown; y?: unknown } | undefined
+    if (moveBy !== undefined) {
+      const x = num(moveBy?.x)
+      const y = num(moveBy?.y)
+      if (x === undefined || y === undefined) return fail(project, "move_all needs x and y, in schematic units.")
+      const by = { x: onGrid(x), y: onGrid(y) }
+      if (!by.x && !by.y) done.push("not moved: move_all rounds to the 0.1 grid, and that is no move")
+      else if (!sheetDrawingBox(sheetView(next, use.path))) done.push("the sheet is empty, so nothing was moved")
+      else {
+        const moved = moveAll(next, use, by)
+        if ("error" in moved) return fail(project, `Didn't move the drawing: ${moved.error}`)
+        next = moved.project
+        done.push(`moved everything drawn on it by (${by.x}, ${by.y})`)
+      }
+    }
     const forPage = PAGE_KEYS.some((k) => input[k] !== undefined)
     if (forPage) {
       const page = editPage(next, use, input)
@@ -347,10 +385,17 @@ const editSheetTool: ToolSpec = {
       next = page.project
       done.push(...page.done)
     }
-    if (!done.length) return fail(project, "Nothing to change: give page_size, orientation, page_width_mm, page_height_mm, fit_page, name, x, y, w, h, add_pins, remove_pins or delete.")
+    if (!done.length) return fail(project, "Nothing to change: give page_size, orientation, page_width_mm, page_height_mm, fit_page, move_all, name, x, y, w, h, add_pins, remove_pins or delete.")
+    // Whether the drawing is on its page now, which is what moving it is for, and where it is when it isn't.
+    let placed = ""
+    if (moveBy !== undefined) {
+      const view = sheetView(next, use.path)
+      const box = sheetDrawingBox(view)
+      if (box) placed = drawingOnPage(view) ? " The drawing is inside the page border and clear of the title block." : ` The drawing (x ${round(box.minX, 2)} to ${round(box.maxX, 2)}, y ${round(box.minY, 2)} to ${round(box.maxY, 2)}) is not all inside the page border and clear of the title block.`
+    }
     // The page as it now is, in get_design's terms, so the next placement can keep inside it without reading the design again.
-    const page = forPage ? ` Page: ${JSON.stringify(pageReport(paperOf(next, use.sheet)))}` : ""
-    return ok(next, `${use.name}: ${done.join(", ")}.${page}`, `Changed sheet ${use.name}`)
+    const page = forPage || moveBy !== undefined ? ` Page: ${JSON.stringify(pageReport(paperOf(next, use.sheet)))}` : ""
+    return ok(next, `${use.name}: ${done.join(", ")}.${placed}${page}`, `Changed sheet ${use.name}`)
   },
 }
 

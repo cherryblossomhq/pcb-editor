@@ -9,8 +9,9 @@ import { createProject } from "../src/model/ops"
 import { isHierarchical, mergeSheetView, sheetUses, sheetView, syncCopies } from "../src/model/sheets"
 import { addDrawings } from "../src/model/drawings"
 import { kicadFiles } from "../src/export/kicad"
-import { DEFAULT_PAPER, holds, paperOf, sheetDrawingBox } from "../src/model/paper"
-import type { Project } from "../src/model/types"
+import { DEFAULT_PAPER, drawingOnPage, holds, paperOf, sheetDrawingBox } from "../src/model/paper"
+import { blockFrames } from "../src/model/blocks"
+import type { DrawingText, Project } from "../src/model/types"
 import { useAccount } from "../src/store/accountStore"
 import { connectProjectStorage, useProjectStore } from "../src/store/projectStore"
 
@@ -331,6 +332,88 @@ describe("Every sheet is a page", () => {
     expect(refused(p, "edit_sheet", { page_width_mm: 500, page_height_mm: 300 })).toMatch(/for a custom page/)
     expect(refused(p, "edit_sheet", { page_size: "custom", page_width_mm: 50, page_height_mm: 300 })).toMatch(/between 100 and 3048 mm/)
     expect(refused(p, "edit_sheet", { sheet: "Main", page_size: "A3", name: "X" })).toMatch(/Main is the root sheet/)
+  })
+})
+
+// An assistant shrank a page and then grouped the whole sheet into a block, moved it with edit_block and ungrouped it, to centre it.
+describe("edit_sheet move_all", () => {
+  /** Each net by its pins, and its name where something names it: what no move of everything may change. */
+  const netlist = (p: Project) =>
+    getConnectivity(p)
+      .nets.map((n) => `${n.named ? n.name : ""}:${n.pins.map((x) => `${x.componentId}.${x.pin}`).sort().join(",")}`)
+      .sort()
+  const shifted = (a: { x: number; y: number }, b: { x: number; y: number }, by: { x: number; y: number }) => {
+    expect(b.x).toBeCloseTo(a.x + by.x, 6)
+    expect(b.y).toBeCloseTo(a.y + by.y, 6)
+  }
+
+  it("moves every part, port, wire, label, drawing and block frame together, keeps every connection, and says the drawing is on the page", () => {
+    let p = createProject("t")
+    p = good(p, "add_component", { part_id: "resistor", x: 100, y: 100 })
+    p = good(p, "add_component", { part_id: "capacitor", x: 103, y: 100 })
+    p = good(p, "add_component", { part_id: "led", x: 106, y: 100 })
+    p = good(p, "connect", { pins: ["R1.2", "C1.1"] })
+    p = good(p, "connect", { pins: ["C1.2", "D1.2"], net_name: "GND" })
+    p = good(p, "connect", { pins: ["R1.1"], net_name: "VIN" })
+    p = good(p, "group_parts", { block: "INPUT", refs: ["R1", "C1", "D1"] })
+    p = good(p, "draw", { shapes: [{ type: "text", x: 103, y: 97, text: "note" }] })
+    expect(drawingOnPage(p)).toBe(false)
+    const box = sheetDrawingBox(p)!
+    const by = { x: Math.round(-(box.minX + box.maxX) / 2 * 10) / 10, y: Math.round(-(box.minY + box.maxY) / 2 * 10) / 10 }
+
+    const out = run(p, "edit_sheet", { move_all: { x: by.x + 0.04, y: by.y - 0.03 } })
+    expect(out.isError, out.result).toBe(false)
+    const q = out.project
+    expect(out.result).toContain(`moved everything drawn on it by (${by.x}, ${by.y})`)
+    expect(out.result).toContain("The drawing is inside the page border and clear of the title block.")
+    expect(out.result).toContain('Page: {"size":"A4"')
+    expect(drawingOnPage(q)).toBe(true)
+    expect(q.components.length).toBe(p.components.length)
+    p.components.forEach((c, i) => shifted(c.sch, q.components[i].sch, by))
+    p.wires.forEach((w, i) => w.points.forEach((pt, j) => shifted(pt, q.wires[i].points[j], by)))
+    p.labels.forEach((l, i) => shifted(l, q.labels[i], by))
+    shifted(p.drawings![0] as DrawingText, q.drawings![0] as DrawingText, by)
+    const [before] = blockFrames(p)
+    const [after] = blockFrames(q)
+    shifted({ x: before.box.minX, y: before.box.minY }, { x: after.box.minX, y: after.box.minY }, by)
+    shifted({ x: before.box.maxX, y: before.box.maxY }, { x: after.box.maxX, y: after.box.maxY }, by)
+    expect(netlist(q)).toEqual(netlist(p))
+  })
+
+  it("says when the drawing is still off the page, and moves nothing for an empty sheet or a move under half a grid step", () => {
+    let p = createProject("t")
+    p = good(p, "add_component", { part_id: "resistor", x: 0, y: 0 })
+    const off = run(p, "edit_sheet", { move_all: { x: 200, y: 0 } })
+    expect(off.isError, off.result).toBe(false)
+    expect(off.result).toMatch(/The drawing \(x 199\.\d+ to 200\.\d+, y -?\d.* is not all inside the page border/)
+    expect(off.project.components[0].sch.x).toBe(200)
+    const none = run(p, "edit_sheet", { move_all: { x: 0.04, y: 0 } })
+    expect(none.result).toContain("not moved")
+    expect(none.project.components[0].sch.x).toBe(0)
+    expect(run(createProject("t"), "edit_sheet", { move_all: { x: 1, y: 1 } }).result).toContain("the sheet is empty")
+    expect(refused(p, "edit_sheet", { move_all: { x: 1 } })).toMatch(/move_all.y is required/)
+  })
+
+  it("moves one sheet's drawing alone, with the sheets drawn on it and the wire at a sheet pin, and fits the page after the move", () => {
+    let p = withPower()
+    const power = sheetUses(p)[1]
+    const inner = p.components.filter((c) => c.inst === power.path)
+    p = good(p, "add_hier_label", { sheet: "POWER", name: "VOUT", pins: [`${inner[0].ref}.2`], shape: "output" })
+    const root = p.components.find((c) => !c.inst)!
+    p = good(p, "wire_sheet_pin", { sheet: "POWER", pin: "VOUT", to: [`${root.ref}.1`] })
+    const by = { x: 2, y: -1 }
+    const q = good(p, "edit_sheet", { sheet: "root", move_all: by })
+    shifted(root.sch, q.components.find((c) => c.id === root.id)!.sch, by)
+    shifted(p.sheetSymbols![0], q.sheetSymbols![0], by)
+    shifted(p.sheetSymbols![0].pins[0], q.sheetSymbols![0].pins[0], by)
+    // POWER's own drawing stays where it is.
+    for (const c of inner) expect(q.components.find((x) => x.id === c.id)!.sch).toEqual(c.sch)
+    expect(q.labels.filter((l) => l.sheet === power.sheet)).toEqual(p.labels.filter((l) => l.sheet === power.sheet))
+    expect(netlist(q)).toEqual(netlist(p))
+
+    const fitted = good(p, "edit_sheet", { sheet: "POWER", move_all: { x: 300, y: 0 }, fit_page: true })
+    expect(fitted.components.find((c) => c.id === inner[0].id)!.sch.x).toBe(inner[0].sch.x + 300)
+    expect(drawingOnPage(sheetView(fitted, power.path))).toBe(true)
   })
 })
 
