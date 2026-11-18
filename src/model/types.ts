@@ -1342,6 +1342,17 @@ export interface BoardDef {
    * stackup of its own (`boardStackup`, `model/rules.ts`, describes them). See `model/stack.ts` for what reads it.
    */
   stack?: BoardStack
+  /**
+   * The manufacturer the board is made for, and which of its stackups (`model/fabs.ts`): set when its profile is applied, which writes that
+   * stackup and the fab's limits into the board and the rules. Absent: none was picked, and the rules are the user's.
+   */
+  fab?: BoardFab
+}
+
+/** A manufacturer's profile by its id (`jlcpcb`, `oshpark`), and the id of the stackup picked from it (`JLC04161H-7628`). */
+export interface BoardFab {
+  id: string
+  stackup?: string
 }
 
 /** What a copper layer is for, in KiCad's words: a signal layer, a power plane, either (mixed), or a jumper layer. */

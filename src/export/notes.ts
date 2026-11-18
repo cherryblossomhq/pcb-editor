@@ -8,6 +8,7 @@ import { computeConnectivity } from "../model/connectivity"
 import { classIndex, classValuesOfClass as classValuesOf, defaultClassName } from "../model/netClasses"
 import { copperCount } from "../model/stack"
 import { boardStackup, copperThickness, formatLength } from "../model/rules"
+import { boardFab } from "../model/fabs"
 import { worldShapes } from "../model/shapeItems"
 import { isDimensionText, textFontState, worldTexts } from "../model/texts"
 import type { ClearanceRule, Project } from "../model/types"
@@ -70,6 +71,7 @@ export function fabricationNotes(project: Project, files: string[], items: Coppe
     ...(project.properties ?? []).map((p) => `${p.key}: ${p.value}`),
     ...(project.properties?.length ? [""] : []),
     "BOARD",
+    ...fabLines(b),
     `  Size              ${mm(b.width)} x ${mm(b.height)}${b.outline ? ` bounding box; outline of its own (${describeOutline(b)}), area ${(boardAreaMm2(b) / 100).toFixed(2)} cm2` : b.cornerRadius > 0 ? `, ${mm(b.cornerRadius)} corner radius` : ""}`,
     `  Layers            ${copperCount(b)}`,
     `  Thickness         ${mm(b.thickness)}`,
@@ -110,6 +112,13 @@ export function fabricationNotes(project: Project, files: string[], items: Coppe
     ...files.map((f) => `  ${f}`),
   ]
   return lines.join("\n") + "\n"
+}
+
+/** The manufacturer the board was made for, and its stackup by the fab's own name, when one was picked. */
+function fabLines(b: Project["board"]): string[] {
+  const f = boardFab(b)
+  if (!f) return []
+  return [`  Made for          ${f.fab.name}${f.stackup ? `, stackup ${f.stackup.id}` : ""}`]
 }
 
 /**

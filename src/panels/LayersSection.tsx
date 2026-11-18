@@ -2,6 +2,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { useMemo, useState } from "react"
 import { copperColor } from "../editor/theme"
 import { defaultStackup, layerContent, setCopperLayer, setCopperLayerCount, setStackSettings, setStackup, updateStackRow, type LayerContent } from "../model/layerOps"
+import { boardFab, refitFab } from "../model/fabs"
 import { copperLayers, innerLayers, layerLabel, layerType, MAX_COPPER_LAYERS } from "../model/stack"
 import type { CopperLayerType, Project, StackRow } from "../model/types"
 import { projectApi } from "../store/projectStore"
@@ -45,6 +46,7 @@ export function LayersSection({ project }: { project: Project }) {
     return innerLayers({ stack: smaller.project.board.stack }).length < innerLayers(project.board).length ? smaller.removed : null
   }, [project, wanted])
   const sentence = losing ? contentSentence(losing) : ""
+  const fab = boardFab(project.board)?.fab
   const layers = useUi((s) => s.layers)
   const hiddenCopper = useUi((s) => s.hiddenCopper)
   const toggleCopper = useUi((s) => s.toggleCopper)
@@ -64,7 +66,8 @@ export function LayersSection({ project }: { project: Project }) {
           <div className="flex items-end gap-1.5">
             <Button
               onClick={() => {
-                commit((p) => setCopperLayerCount(p, wanted).project)
+                // A board made for a fab takes the fab's stackup for the new count.
+                commit((p) => refitFab(setCopperLayerCount(p, wanted).project, copperLayers(p.board).length))
                 setPending(null)
               }}
             >
@@ -77,7 +80,11 @@ export function LayersSection({ project }: { project: Project }) {
       {wanted !== stack.length && sentence && <p className="text-[12px] text-warn">Going to {wanted} layers deletes what is on the layers that go: {sentence}. Undo brings it back.</p>}
       {wanted !== stack.length && !sentence && wanted < stack.length && <p className="text-[12px] text-ink-2">The layers that go have nothing on them.</p>}
       {wanted !== stack.length && (
-        <p className="text-[12px] text-ink-3">The stackup rows describe the board as it is now: they are dropped when the layers change, and the standard stackup below writes them again.</p>
+        <p className="text-[12px] text-ink-3">
+          {fab?.layers.includes(wanted)
+            ? `${fab.name}'s stackup for ${wanted} layers takes the place of the stackup rows.`
+            : "The stackup rows describe the board as it is now: they are dropped when the layers change, and the standard stackup below writes them again."}
+        </p>
       )}
       <ul className="-mx-1.5 max-h-[320px] space-y-0.5 overflow-y-auto overflow-x-hidden">
         {stack.map((l, i) => {

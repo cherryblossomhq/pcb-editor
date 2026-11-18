@@ -1,5 +1,6 @@
 import { copperLayers } from "../model/stack"
 import { setCopperLayerCount } from "../model/layerOps"
+import { applyFab, boardFab, fabIssues, FABS, forgetFab, refitFab } from "../model/fabs"
 import { boxesOverlap, pointOnSegment, round, samePoint, snap } from "../lib/geometry"
 import { resolvedComponents } from "../model/ruleAreas"
 import { pinKey } from "../model/connectivity"
@@ -464,7 +465,7 @@ const getDesign: ToolSpec = {
             ...(only ? { showing_sheet: only.human } : {}),
           }
         : { page: pageReport(paperOf(project)) }),
-      board_mm: { width: project.board.width, height: project.board.height, thickness: project.board.thickness, center_x: project.board.x, center_y: project.board.y, ...outlineReport(project.board), ...layersReport(project) },
+      board_mm: { width: project.board.width, height: project.board.height, thickness: project.board.thickness, center_x: project.board.x, center_y: project.board.y, ...outlineReport(project.board), ...layersReport(project), ...fabReport(project) },
       design_rules_mm: ruleSummary(project.rules, project),
       components,
       power_symbols: powerSymbols,
@@ -1771,6 +1772,19 @@ function shapeBoard(project: Project, input: Record<string, unknown>): { project
   return { project: next, changed }
 }
 
+/** The fab the board is made for, its stackup, the others it has for the board's layers, and what the board no longer matches: nothing for a board with none. */
+function fabReport(project: Project) {
+  const f = boardFab(project.board)
+  if (!f) return {}
+  const issues = fabIssues(project)
+  return {
+    fab: f.fab.id,
+    fab_stackup: f.stackup?.id ?? project.board.fab?.stackup ?? null,
+    fab_stackups: f.fab.stackups(copperLayers(project.board).length).map((s) => s.id),
+    ...(issues.length ? { fab_issues: issues } : {}),
+  }
+}
+
 /** Copper layers beyond the two, and the via kinds in use: nothing for a plain two-layer board. */
 function layersReport(project: Project) {
   const stack = copperLayers(project.board)
@@ -1786,7 +1800,7 @@ function layersReport(project: Project) {
 const setBoardTool: ToolSpec = {
   name: "set_board",
   description:
-    "Set the board: size in mm (width and height together), thickness, corner radius, copper weight, surface finish, mask and silkscreen colours, corner mounting holes. Only the fields given change. Any shape: outline and add_cutouts are text of shapes in mm, y up: M x y (start), L x y, A mx my x y (arc through mx my to the end), O cx cy r (circle), S x1 y1 x2 y2 width (slot), Z (close); a shape inside another is a cutout. outline \"rect\" restores the rectangle; remove_cutouts counts from 0 as get_design lists them.",
+    "Set the board: size in mm (width and height together), thickness, corner radius, copper weight, surface finish, mask and silkscreen colours, corner mounting holes, and the fab it is made for (its stackup, and its limits in the design rules). Only the fields given change. Any shape: outline and add_cutouts are text of shapes in mm, y up: M x y (start), L x y, A mx my x y (arc through mx my to the end), O cx cy r (circle), S x1 y1 x2 y2 width (slot), Z (close); a shape inside another is a cutout. outline \"rect\" restores the rectangle; remove_cutouts counts from 0 as get_design lists them.",
   input_schema: {
     type: "object",
     properties: {
@@ -1803,10 +1817,14 @@ const setBoardTool: ToolSpec = {
       outline: { type: "string", description: "The board's shape as text, or \"rect\"" },
       add_cutouts: { type: "string", description: "Cutouts to add, inside the board" },
       remove_cutouts: { type: "array", items: { type: "integer" }, description: "Cutouts to remove, by number" },
+      fab: { type: "string", enum: ["none", ...FABS.map((f) => f.id)], description: "The manufacturer: writes its stackup and its limits into the board and rules; none forgets it, keeping both" },
+      fab_stackup: { type: "string", description: "One of its stackups for the board's layers (get_design lists them); its default if left out" },
     },
   },
   run: (project, input) => {
     const b = { ...project.board }
+    // The fields given, which win over what a fab's profile sets.
+    const given = new Set<keyof Project["board"]>()
     const changed: string[] = []
     const shaped = input.outline !== undefined || input.add_cutouts !== undefined || input.remove_cutouts !== undefined
     const ownOutline = !!project.board.outline?.paths.length
@@ -1822,16 +1840,19 @@ const setBoardTool: ToolSpec = {
       }
       b.width = round(width, 2)
       b.height = round(height, 2)
+      given.add("width").add("height")
       changed.push(`${b.width}x${b.height} mm`)
     }
     if (input.thickness !== undefined) {
       b.thickness = Number(input.thickness)
+      given.add("thickness")
       changed.push(`${b.thickness} mm thick`)
     }
     if (input.corner_radius !== undefined) {
       const r = Number(input.corner_radius)
       if (!(r >= 0 && r <= Math.min(b.width, b.height) / 2)) return fail(project, "corner_radius must be between 0 and half the board's shorter side")
       b.cornerRadius = round(r, 2)
+      given.add("cornerRadius")
       changed.push(`${b.cornerRadius} mm corners`)
     }
     let layered: Project | null = null
@@ -1846,10 +1867,12 @@ const setBoardTool: ToolSpec = {
     }
     if (input.copper_oz !== undefined) {
       b.copperWeight = input.copper_oz === 2 ? 2 : 1
+      given.add("copperWeight")
       changed.push(`${b.copperWeight} oz copper`)
     }
     if (input.finish !== undefined) {
       b.finish = input.finish as SurfaceFinish
+      given.add("finish")
       changed.push(SURFACE_FINISHES.find((f) => f.value === b.finish)!.label)
     }
     for (const [key, field, what] of [["mask_color", "maskColor", "mask"], ["silk_color", "silkColor", "silkscreen"]] as const) {
@@ -1857,21 +1880,42 @@ const setBoardTool: ToolSpec = {
       if (v === undefined) continue
       if (typeof v !== "string" || !HEX_COLOR.test(v)) return fail(project, `${key} must be a #rrggbb colour`)
       b[field] = v.toLowerCase()
+      given.add(field)
       changed.push(`${what} ${b[field]}`)
     }
     if (input.mounting_holes !== undefined) {
       const preset = MOUNTING_HOLE_PRESETS.find((h) => h.id === input.mounting_holes)
       b.mountingHoles = preset?.holes ?? null
+      given.add("mountingHoles")
       changed.push(preset ? `${preset.label} mounting holes` : "no mounting holes")
     }
-    // Holes set, or corners rounded under them: in far enough that their rings keep the edge clearance from the edge and the corner's arc.
-    const held = b.mountingHoles
-    if (held && (input.mounting_holes !== undefined || input.corner_radius !== undefined)) {
-      b.mountingHoles = holesClearOfEdge(held, b, project.rules.edgeClearance)
-      if (b.mountingHoles.inset !== held.inset) changed.push(`mounting holes ${round(b.mountingHoles.inset, 3)} mm in from the edges to keep the ${round(project.rules.edgeClearance, 3)} mm edge clearance${b.cornerRadius ? ` round the ${b.cornerRadius} mm corners` : ""}`)
+    // The fab decides the stackup, the thickness and the rules first; the fields given with it then win, and get_design's fab_issues says what no longer matches.
+    let base = layered ?? project
+    if (input.fab === "none") {
+      base = forgetFab(base)
+      changed.push("no manufacturer (its stackup and rules stay)")
+    } else if (input.fab !== undefined || input.fab_stackup !== undefined) {
+      const id = input.fab === undefined ? base.board.fab?.id : String(input.fab)
+      if (!id) return fail(project, "fab_stackup is a stackup of the board's fab: give fab too")
+      const res = applyFab(base, id, { stackup: input.fab_stackup === undefined ? undefined : String(input.fab_stackup) })
+      if ("error" in res) return fail(project, res.error)
+      base = res.project
+      changed.push(...res.changed)
+    } else if (layered && base.board.fab) {
+      const refit = refitFab(base, copperLayers(project.board).length)
+      if (refit !== base) changed.push(`${boardFab(refit.board)?.fab.name}'s ${refit.board.fab?.stackup} stackup`)
+      base = refit
     }
-    let next: Project = { ...project, updatedAt: Date.now(), board: b }
-    if (layered) next = { ...layered, board: { ...layered.board, ...b, stack: layered.board.stack }, updatedAt: Date.now() }
+    const board = { ...base.board }
+    for (const k of given) (board as Record<string, unknown>)[k] = b[k]
+    // Holes set, or corners rounded under them: in far enough that their rings keep the edge clearance from the edge and the corner's arc.
+    const held = board.mountingHoles
+    const edgeRule = base.rules.edgeClearance
+    if (held && (input.mounting_holes !== undefined || input.corner_radius !== undefined)) {
+      board.mountingHoles = holesClearOfEdge(held, board, edgeRule)
+      if (board.mountingHoles.inset !== held.inset) changed.push(`mounting holes ${round(board.mountingHoles.inset, 3)} mm in from the edges to keep the ${round(edgeRule, 3)} mm edge clearance${board.cornerRadius ? ` round the ${board.cornerRadius} mm corners` : ""}`)
+    }
+    let next: Project = { ...base, board, updatedAt: Date.now() }
     if (shaped) {
       const shapedTo = shapeBoard(next, input)
       if (typeof shapedTo === "string") return fail(project, shapedTo)
@@ -1899,7 +1943,10 @@ const setBoardTool: ToolSpec = {
     const tight = input.mounting_holes !== undefined || input.corner_radius !== undefined || input.width !== undefined || input.height !== undefined || shaped
     const nearest = tight ? Math.min(...mountingHoles(next.board).map((h) => edgeDistance(next.board, h) - h.diameter / 2)) : Infinity
     const edgeNote = nearest < edge - 1e-6 ? ` The mounting holes ${nearest < 0 ? "cross the board edge" : `are ${round(nearest, 3)} mm from the board edge, closer than the ${round(edge, 3)} mm edge clearance`}: run_checks warns about them.` : ""
-    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}${stitchNote}`, `Board set: ${changed.join(", ")}`)
+    // What the board made for a fab no longer matches of it, said where it was changed; a fab's rules can leave copper drawn under the old ones too narrow or too close.
+    const issues = fabIssues(next)
+    const fabNote = (issues.length ? ` It no longer matches its fab: ${issues.join("; ")}.` : "") + (next.rules !== project.rules ? " The design rules changed: run_checks to see what the board's copper breaks." : "")
+    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}${stitchNote}${fabNote}`, `Board set: ${changed.join(", ")}`)
   },
 }
 
@@ -1986,7 +2033,7 @@ const LENGTH_RULES: [string, keyof DesignRules, number, number][] = [
 const setRulesTool: ToolSpec = {
   name: "set_design_rules",
   description:
-    "Set the board's design rules, lengths in millimetres. fab_capability applies a fab's limits (min trace width, clearance, drill, annular ring, edge and hole clearance) first; the other fields then override single rules. New traces and vias, the autorouter, pours, checks and the Gerbers all follow them. Per-net trace widths stay as they are.",
+    "Set the board's design rules, lengths in millimetres. fab_capability applies a class of fab limits (min trace width, clearance, drill, annular ring, edge and hole clearance) first (for a named fab, set_board fab, which sets its stackup too); the other fields then override single rules. New traces and vias, the autorouter, pours, checks and the Gerbers all follow them. Per-net trace widths stay as they are.",
   input_schema: {
     type: "object",
     properties: {

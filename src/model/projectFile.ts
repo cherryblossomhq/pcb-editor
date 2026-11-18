@@ -458,9 +458,11 @@ function normalizeFields(raw: unknown): ComponentInstance["fields"] {
 
 /** The board: its stored fields over the defaults, its outline unpacked (or read from a hand-written file's plain objects), and its box following the outline. */
 function normalizeBoard(raw: unknown): Project["board"] {
-  const { ol, outline: plain, stack: rawStack, ...rest } = (isObject(raw) ? raw : {}) as Json & { ol?: unknown; outline?: unknown; stack?: unknown }
+  const { ol, outline: plain, stack: rawStack, fab: rawFab, ...rest } = (isObject(raw) ? raw : {}) as Json & { ol?: unknown; outline?: unknown; stack?: unknown; fab?: unknown }
   const stack = normalizeStack(rawStack)
-  const merged = { width: 50, height: 40, x: 0, y: 0, thickness: 1.6, cornerRadius: 1, ...rest, ...(stack ? { stack } : {}) } as Project["board"]
+  // The manufacturer it is made for: an id, and the name of a stackup of its; anything else is none.
+  const fab = isObject(rawFab) && typeof rawFab.id === "string" && rawFab.id ? { id: rawFab.id, ...(typeof rawFab.stackup === "string" && rawFab.stackup ? { stackup: rawFab.stackup } : {}) } : undefined
+  const merged = { width: 50, height: 40, x: 0, y: 0, thickness: 1.6, cornerRadius: 1, ...rest, ...(stack ? { stack } : {}), ...(fab ? { fab } : {}) } as Project["board"]
   // The outline as an object; or compact (`ol`), as it was written before, which an edit since (as an object) replaces.
   const outline = plain !== undefined ? normalizeOutline(plain) : ol !== undefined ? unpackOutline(ol) : null
   return outline ? syncOutlineBox({ ...merged, outline }) : merged

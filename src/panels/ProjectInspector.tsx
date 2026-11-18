@@ -39,6 +39,8 @@ import { ClearanceRulesSection, NetClassesSection, NetClassField } from "./NetCl
 import { ColorField, CommitInput, Group, LengthInput, Row, RuleGroup, RuleRow, Section, Switch, useLengthUnit } from "../ui/form"
 import { onBoard } from "../model/partFlags"
 import { LayersSection } from "./LayersSection"
+import { FabSection } from "./FabSection"
+import { boardFab, rulesMatchFab } from "../model/fabs"
 import { VariantsSection } from "./VariantPanels"
 import { ViaProtectRules } from "./MachiningPanels"
 import { NetChainsSection } from "./GeneratorPanels"
@@ -70,6 +72,7 @@ export function ProjectInspector({ project }: { project: Project }) {
       <PropertiesSection project={project} />
       <VariantsSection project={project} />
       <KicadReportSection projectId={project.id} file={project.kicad?.report} />
+      <FabSection project={project} />
       <BoardSection project={project} />
       <LayersSection project={project} />
       <RulesSection project={project} />
@@ -477,6 +480,10 @@ function ViaSizesInput({ rules }: { rules: DesignRules }) {
 function RulesSection({ project }: { project: Project }) {
   const r = project.rules
   const cap = matchCapability(r)
+  // The rules a manufacturer's profile set, shown as its own choice: picking a class instead keeps the fab, whose section then says what falls below it.
+  const fab = boardFab(project.board)?.fab
+  const layers = copperLayers(project.board).length
+  const fabRules = !cap && fab && rulesMatchFab(r, fab, layers) ? fab : null
   const unit = useLengthUnit()
   const len = (key: keyof DesignRules, min = 0, label?: string) => (
     <LengthInput ariaLabel={label} min={min} value={r[key] as number} onCommit={(v) => v !== null && setRules({ [key]: v })} />
@@ -498,10 +505,10 @@ function RulesSection({ project }: { project: Project }) {
         />
       }
     >
-      <Field label="Fab capability" hint={cap?.description ?? "Set by hand. Pick a class to reset the limits the fab sets."}>
+      <Field label="Fab capability" hint={cap?.description ?? (fabRules ? `${fabRules.name}'s limits for ${layers} layers, from the Manufacturer section.` : "Set by hand. Pick a class to reset the limits the fab sets.")}>
         <select
           className="field h-8"
-          value={cap?.id ?? "custom"}
+          value={cap?.id ?? (fabRules ? "fab" : "custom")}
           onChange={(e) => {
             const next = FAB_CAPABILITIES.find((f) => f.id === e.target.value)
             if (next) commitProject((p) => ({ ...p, rules: applyCapability(p.rules, next) }))
@@ -512,7 +519,8 @@ function RulesSection({ project }: { project: Project }) {
               {f.name}
             </option>
           ))}
-          {!cap && <option value="custom">Custom</option>}
+          {fabRules && <option value="fab">{fabRules.name}</option>}
+          {!cap && !fabRules && <option value="custom">Custom</option>}
         </select>
       </Field>
 
