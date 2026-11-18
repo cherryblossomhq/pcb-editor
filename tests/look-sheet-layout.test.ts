@@ -105,6 +105,18 @@ describe("look's numbers on a sheet's layout", () => {
       expect(m.labelsOnTitles).toEqual([])
     })
 
+    it("rises off its own sheet's wiring only, when the whole project with sheets is read (get_design)", () => {
+      const p0 = step(phase(), "add_sheet", { name: "POWER" })
+      const f = frameOf(p0, "PHASE U")
+      const y = Math.round((f.box.maxY - 0.3) * 10) / 10
+      const across = (sheet?: string) => ({ ...wire("across", [[f.box.minX - 1, y], [f.box.maxX + 1, y]]), ...(sheet && { sheet }) })
+      // The same wire on the other sheet is drawn elsewhere; on this one it raises the title.
+      const there: Project = { ...p0, wires: [...p0.wires, across(p0.sheetSymbols![0].child)] }
+      expect(frameOf(there, "PHASE U").box).toEqual(f.box)
+      const here: Project = { ...p0, wires: [...p0.wires, across()] }
+      expect(frameOf(here, "PHASE U").box.maxY).toBeGreaterThan(f.box.maxY)
+    })
+
     it("keeps the frame where it was when rising would put it over another block, and says so", () => {
       let p0 = phase()
       p0 = step(p0, "group_parts", { block: "ABOVE", refs: ["R2"] })

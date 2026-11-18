@@ -5,6 +5,7 @@ import { drawnInside } from "./drawings"
 import { findPart } from "./library"
 import { powerNetName, schematicBounds, schematicPins, valueText } from "./instances"
 import { labelBox } from "./labels"
+import { isHierarchical, ROOT_SHEET, useAt } from "./sheets"
 import { componentFields, fieldBox, hasFieldPlaces } from "./symbolDrawing"
 import { anchorToExtent, rotateExtent, SCH_GRID, SCH_TEXT } from "./symbols"
 import type { ComponentInstance, Project, SchematicBlock, Vec2 } from "./types"
@@ -309,6 +310,10 @@ export function blockFrames(project: Project): BlockFrame[] {
   const frames: BlockFrame[] = []
   /** The frame each block would have had, for those that rose off wiring through their title. */
   const unrisen = new Map<string, BlockFrame>()
+  // A whole project with sheets (get_design reads one) has every sheet's drawing at the same coordinates: a frame rises off the
+  // wiring of its own sheet only, and stays clear of that sheet's frames only.
+  const whole = project.scope === undefined && isHierarchical(project)
+  const sheetOf = new Map<string, string>()
   for (const block of project.blocks) {
     const holds = contents.get(block.id)!
     const content = emptyBox()
@@ -350,7 +355,9 @@ export function blockFrames(project: Project): BlockFrame[] {
     // rises a grid step at a time until the title is clear, when that is near; a wire up through
     // the title can't be cleared that way, and `look` names it instead.
     let frame = fitted
-    const held = { wires: new Set(holds.wires), labels: new Set(holds.labels) }
+    const sheet = whole ? useAt(project, block.inst ?? "").sheet : null
+    if (sheet) sheetOf.set(block.id, sheet)
+    const held = { wires: new Set(holds.wires), labels: new Set(holds.labels), sheet }
     if (wiringOnTitle(project, fitted.titleBox, held)) {
       for (let step = 1; step * SCH_GRID <= TITLE_RISE + 1e-6; step++) {
         const risen = frameAt(round(fitted.box.maxY + step * SCH_GRID))
@@ -367,7 +374,7 @@ export function blockFrames(project: Project): BlockFrame[] {
   const fittedBoxes = frames.map((f) => (unrisen.get(f.id) ?? f).box)
   const placed = frames.map((f, i) => {
     const fitted = unrisen.get(f.id)
-    const crowds = fitted && fittedBoxes.some((o, j) => j !== i && overlapsInside(f.box, o) && !overlapsInside(fitted.box, o))
+    const crowds = fitted && fittedBoxes.some((o, j) => j !== i && sheetOf.get(frames[j].id) === sheetOf.get(f.id) && overlapsInside(f.box, o) && !overlapsInside(fitted.box, o))
     const out = crowds ? fitted : f
     out.contents.drawings = (project.drawings ?? []).filter((d) => drawnInside(d, out.box)).map((d) => d.id)
     return out
@@ -381,13 +388,15 @@ const insideOf = (b: Box): Box => ({ minX: b.minX + 0.01, minY: b.minY + 0.01, m
 const overlapsInside = (a: Box, b: Box) => boxesOverlap(insideOf(a), insideOf(b))
 
 /** Does a wire or net label the block doesn't hold run through its title, or sit on it? */
-function wiringOnTitle(project: Project, title: Box, held: { wires: Set<string>; labels: Set<string> }): boolean {
+function wiringOnTitle(project: Project, title: Box, held: { wires: Set<string>; labels: Set<string>; sheet: string | null }): boolean {
   const inner = insideOf(title)
+  // `sheet` is the block's in a whole project with sheets, whose other sheets' wiring is drawn elsewhere.
+  const elsewhere = (item: { sheet?: string }) => held.sheet !== null && (item.sheet ?? ROOT_SHEET) !== held.sheet
   for (const w of project.wires) {
-    if (held.wires.has(w.id)) continue
+    if (held.wires.has(w.id) || elsewhere(w)) continue
     for (let i = 0; i + 1 < w.points.length; i++) if (segmentCrossesBox(w.points[i], w.points[i + 1], inner)) return true
   }
-  for (const l of project.labels) if (!held.labels.has(l.id) && boxesOverlap(insideOf(labelBox(l)), inner)) return true
+  for (const l of project.labels) if (!held.labels.has(l.id) && !elsewhere(l) && boxesOverlap(insideOf(labelBox(l)), inner)) return true
   return false
 }
 
