@@ -272,7 +272,16 @@ function BoardSection({ project }: { project: Project }) {
         </Field>
         {!b.outline && (
           <Field label="Corner radius">
-            <LengthInput value={b.cornerRadius} onCommit={(v) => v !== null && setBoard({ cornerRadius: Math.min(v, b.width / 2, b.height / 2) })} />
+            <LengthInput
+              ariaLabel="Corner radius"
+              value={b.cornerRadius}
+              onCommit={(v) => {
+                if (v === null) return
+                // Corners rounded under the mounting holes move them in, as set_board does, so their rings keep the edge clearance from the arc.
+                const cornerRadius = Math.min(v, b.width / 2, b.height / 2)
+                setBoard({ cornerRadius, ...(b.mountingHoles && { mountingHoles: holesClearOfEdge(b.mountingHoles, { cornerRadius }, project.rules.edgeClearance) }) })
+              }}
+            />
           </Field>
         )}
         <Group label="Copper">
