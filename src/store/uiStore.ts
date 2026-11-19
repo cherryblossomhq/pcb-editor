@@ -99,7 +99,7 @@ interface UiState {
   /** The kind of dimension the dimension tool places. */
   dimensionKind: DimensionKind
   sidePanel: SidePanel
-  /** Parts library on the left, closed by default (Sakura is the way in), and the inspector column on the right, closed by default in narrow windows. */
+  /** Parts library on the left, closed by default (Sakura is the way in), and the inspector column on the right, closed by default too (a double click on an object opens it). */
   libraryOpen: boolean
   panelOpen: boolean
   /** The copilot (Sakura), a column of its own between the parts library and the canvas; open by default except in narrow windows. */
@@ -197,7 +197,7 @@ export const useUi = create<UiState>((set, get) => ({
   dimensionKind: "aligned",
   sidePanel: "inspector",
   libraryOpen: false,
-  panelOpen: wide(),
+  panelOpen: false,
   copilotOpen: wide(),
   copilotAsked: false,
   sheetMenuOpen: false,
