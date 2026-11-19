@@ -279,7 +279,7 @@ export function Editor() {
             <ImportedNote />
             <PreviewBanner />
             {!libraryOpen && (
-              <div className={`pointer-events-none absolute left-0 z-10 flex flex-col gap-2 ${EDGE_TABS_TOP}`}>
+              <div className={`pointer-events-none absolute left-0 z-10 ${EDGE_TABS_TOP}`}>
                 <EdgeTab
                   side="left"
                   label="Parts"
