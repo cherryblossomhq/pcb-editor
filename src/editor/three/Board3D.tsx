@@ -242,7 +242,7 @@ export function Board3D() {
           )}
 
           {showParts && modelStatus && (modelStatus.loading > 0 || modelStatus.failed.length > 0 || modelStatus.missing.length > 0) && (
-            <div className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
+            <div className="absolute bottom-3 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
               {modelStatus.loading > 0 ? (
                 <>
                   <LoaderCircle size={13} className="animate-spin" />

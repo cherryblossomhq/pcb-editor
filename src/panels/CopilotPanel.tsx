@@ -60,11 +60,11 @@ export function CopilotPanel() {
   const viewer = useProjectStore((s) => s.role === "viewer")
   const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
 
-  // The panel mounts when it opens, from its tab or ⌘L: either way the next thing is to type. The
-  // account may have been asked before the session was there (Clean up asks it too), so a composer
-  // that opens disabled takes the focus once it is enabled, unless the user has put it elsewhere.
-  // Open from the start, it leaves the focus alone, so the canvas's shortcuts work as the editor loads.
-  const focus = useRef<"mount" | "waiting" | "done">(useUi.getState().copilotAsked ? "mount" : "done")
+  // The panel mounts only when it is asked for (its pill, ⌘L, a hand-off, Clean up with AI), so the
+  // next thing is to type. The account may have been asked before the session was there (Clean up
+  // asks it too), so a composer that opens disabled takes the focus once it is enabled, unless the
+  // user has put it elsewhere.
+  const focus = useRef<"mount" | "waiting" | "done">("mount")
   useEffect(() => {
     if (focus.current === "done") return
     if (gate) {

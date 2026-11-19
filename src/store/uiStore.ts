@@ -99,13 +99,11 @@ interface UiState {
   /** The kind of dimension the dimension tool places. */
   dimensionKind: DimensionKind
   sidePanel: SidePanel
-  /** Parts library on the left, closed by default (Sakura is the way in), and the inspector column on the right, closed by default too (a double click on an object opens it). */
+  /** Parts library on the left and the inspector column on the right, both closed by default (a double click on an object opens the inspector). */
   libraryOpen: boolean
   panelOpen: boolean
-  /** The copilot (Sakura), a column of its own between the parts library and the canvas; open by default except in narrow windows. */
+  /** The copilot (Sakura), a column of its own between the parts library and the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌘L or a hand-off. */
   copilotOpen: boolean
-  /** The copilot was opened by asking for it (its tab, ⌘L, a hand-off), so its composer takes the focus; open from the start, it leaves the focus to the canvas's shortcuts. */
-  copilotAsked: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
   /** The use of a sheet whose tab is being renamed (a new sheet's starts so), or null. */
@@ -174,8 +172,6 @@ interface UiState {
   setDrawDefaults: (kind: keyof DrawDefaults, patch: Partial<DrawDefaults["text"]>) => void
 }
 
-const wide = () => typeof window === "undefined" || window.innerWidth >= 1180
-
 export const useUi = create<UiState>((set, get) => ({
   view: "schematic",
   sheet: "",
@@ -198,8 +194,7 @@ export const useUi = create<UiState>((set, get) => ({
   sidePanel: "inspector",
   libraryOpen: false,
   panelOpen: false,
-  copilotOpen: wide(),
-  copilotAsked: false,
+  copilotOpen: false,
   sheetMenuOpen: false,
   renamingSheet: null,
   historyOpen: false,
@@ -260,8 +255,8 @@ export const useUi = create<UiState>((set, get) => ({
   setSidePanel: (sidePanel) => set({ sidePanel, panelOpen: true }),
   toggleLibrary: () => set({ libraryOpen: !get().libraryOpen }),
   togglePanel: () => set({ panelOpen: !get().panelOpen }),
-  setCopilotOpen: (copilotOpen) => set({ copilotOpen, ...(copilotOpen && { copilotAsked: true }) }),
-  toggleCopilot: () => set({ copilotOpen: !get().copilotOpen, copilotAsked: true }),
+  setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
+  toggleCopilot: () => set({ copilotOpen: !get().copilotOpen }),
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
   toggleHistory: () => set({ historyOpen: !get().historyOpen }),

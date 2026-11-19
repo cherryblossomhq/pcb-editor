@@ -1,4 +1,4 @@
-import { ListChecks, Package, PanelRightClose, SlidersHorizontal, Sparkles } from "lucide-react"
+import { ListChecks, Package, PanelRightClose, SlidersHorizontal } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react"
 import { PcbEditor } from "../editor/pcb/PcbEditor"
 import { SchematicEditor } from "../editor/schematic/SchematicEditor"
@@ -17,6 +17,7 @@ import { HistoryPanel } from "../panels/HistoryPanel"
 import { LibraryPanel } from "../panels/LibraryPanel"
 import { PartEditor } from "../panels/PartEditor"
 import { PreviewBanner } from "../panels/PreviewBanner"
+import { SakuraPill } from "../panels/SakuraPill"
 import { SaveNotice } from "../panels/SaveNotice"
 import { SheetTabs } from "../panels/SheetTabs"
 import { TopBar } from "../panels/TopBar"
@@ -276,28 +277,21 @@ export function Editor() {
             <CanvasNotice />
             <ImportedNote />
             <PreviewBanner />
-            {(!libraryOpen || !copilotOpen) && (
+            {!libraryOpen && (
               <div className={`pointer-events-none absolute left-0 z-10 flex flex-col gap-2 ${EDGE_TABS_TOP}`}>
-                {!libraryOpen && (
-                  <EdgeTab
-                    side="left"
-                    label="Parts"
-                    icon={<Package size={16} />}
-                    title="Show parts library"
-                    shortcut="["
-                    onClick={() => useUi.getState().toggleLibrary()}
-                  />
-                )}
-                {!copilotOpen && (
-                  <EdgeTab
-                    side="left"
-                    label="Ask AI"
-                    icon={<Sparkles size={16} className="text-brand" />}
-                    title="Ask Sakura"
-                    shortcut="⌘L"
-                    onClick={() => useUi.getState().toggleCopilot()}
-                  />
-                )}
+                <EdgeTab
+                  side="left"
+                  label="Parts"
+                  icon={<Package size={16} />}
+                  title="Show parts library"
+                  shortcut="["
+                  onClick={() => useUi.getState().toggleLibrary()}
+                />
+              </div>
+            )}
+            {!copilotOpen && (
+              <div className="pointer-events-none absolute bottom-3 left-3 z-10">
+                <SakuraPill />
               </div>
             )}
             {!panelOpen && (
