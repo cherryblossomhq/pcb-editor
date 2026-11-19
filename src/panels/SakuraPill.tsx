@@ -15,7 +15,6 @@ export function SakuraPill() {
     >
       <Sparkles size={16} className="shrink-0 text-brand" />
       <span className="pr-3 text-[13px] text-ink-3 group-hover:text-ink-2">Ask Sakura</span>
-      <span className="mono shrink-0 text-[11px] text-ink-3">⌃L</span>
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-white">
         <ArrowUp size={16} />
       </span>
