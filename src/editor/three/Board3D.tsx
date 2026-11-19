@@ -35,6 +35,8 @@ export function Board3D() {
   const project = useProjectStore((s) => s.project)
   const fillTick = useFillTick((s) => s.tick)
   const selection = useUi((s) => s.selection)
+  // Sakura's pill sits at the canvas's bottom-left while its panel is closed: the model status keeps clear of it.
+  const pillShown = useUi((s) => !s.copilotOpen)
   const hostRef = useRef<HTMLDivElement>(null)
   const cubeRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<BoardScene | null>(null)
@@ -242,7 +244,7 @@ export function Board3D() {
           )}
 
           {showParts && modelStatus && (modelStatus.loading > 0 || modelStatus.failed.length > 0 || modelStatus.missing.length > 0) && (
-            <div className="absolute bottom-3 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
+            <div className={`absolute bottom-3 right-3 z-10 flex ${pillShown ? "max-w-[calc(100%-13rem)]" : "max-w-[calc(100%-1.5rem)]"} items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
               {modelStatus.loading > 0 ? (
                 <>
                   <LoaderCircle size={13} className="animate-spin" />
