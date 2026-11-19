@@ -102,7 +102,7 @@ interface UiState {
   /** Parts library on the left and the inspector column on the right, both closed by default (a double click on an object opens the inspector). */
   libraryOpen: boolean
   panelOpen: boolean
-  /** The copilot (Sakura), a column of its own between the parts library and the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌘L or a hand-off. */
+  /** The copilot (Sakura), a column of its own between the parts library and the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L or a hand-off. */
   copilotOpen: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean

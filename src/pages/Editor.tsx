@@ -155,8 +155,9 @@ export function Editor() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey
-      // ⌘L opens and closes Sakura from anywhere, its own composer included.
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
+      // ⌃L (Control, on a Mac too) opens and closes Sakura from anywhere, its own composer included.
+      // Not ⌘L: Safari keeps that for its address bar and never hands it to the page.
+      if (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
         e.preventDefault()
         useUi.getState().toggleCopilot()
         return

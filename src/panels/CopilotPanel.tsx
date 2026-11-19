@@ -60,7 +60,7 @@ export function CopilotPanel() {
   const viewer = useProjectStore((s) => s.role === "viewer")
   const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
 
-  // The panel mounts only when it is asked for (its pill, ⌘L, a hand-off, Clean up with AI), so the
+  // The panel mounts only when it is asked for (its pill, ⌃L, a hand-off, Clean up with AI), so the
   // next thing is to type. The account may have been asked before the session was there (Clean up
   // asks it too), so a composer that opens disabled takes the focus once it is enabled, unless the
   // user has put it elsewhere.
@@ -158,7 +158,7 @@ export function CopilotPanel() {
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
           {account && model && <UsageMenu account={account} />}
-          <IconButton label="Hide Sakura" shortcut="⌘L" onClick={() => useUi.getState().setCopilotOpen(false)}>
+          <IconButton label="Hide Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
             <PanelLeftClose size={16} />
           </IconButton>
         </div>

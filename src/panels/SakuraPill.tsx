@@ -11,11 +11,11 @@ export function SakuraPill() {
     <button
       onClick={() => useUi.getState().setCopilotOpen(true)}
       aria-label="Ask Sakura"
-      className="group pointer-events-auto flex h-11 w-[300px] items-center gap-2.5 rounded-full border border-line bg-surface pl-3.5 pr-1.5 text-left shadow-float transition hover:-translate-y-px hover:border-ink-3"
+      className="group pointer-events-auto flex h-11 items-center gap-2.5 rounded-full border border-line bg-surface pl-3.5 pr-1.5 text-left shadow-float transition hover:-translate-y-px hover:border-ink-3"
     >
       <Sparkles size={16} className="shrink-0 text-brand" />
-      <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3 group-hover:text-ink-2">Ask Sakura to build or route…</span>
-      <span className="mono shrink-0 text-[11px] text-ink-3">⌘L</span>
+      <span className="pr-3 text-[13px] text-ink-3 group-hover:text-ink-2">Ask Sakura</span>
+      <span className="mono shrink-0 text-[11px] text-ink-3">⌃L</span>
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-white">
         <ArrowUp size={16} />
       </span>
