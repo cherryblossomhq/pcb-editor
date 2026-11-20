@@ -12,7 +12,12 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
-export type SidePanel = "inspector" | "checks"
+/** The panels the top bar's Tools menu opens, each a column of its own at the right of the canvas. */
+export type ToolPanel = "parts" | "inspect" | "checks" | "history"
+/** Left to right, as the open ones stand beside the canvas: the parts library nearest it, the Inspector at the window's edge. */
+export const TOOL_PANELS: ToolPanel[] = ["parts", "checks", "history", "inspect"]
+/** How many tool panels are open at once; opening another closes the one opened longest ago, so the canvas keeps its room. */
+export const MAX_OPEN_PANELS = 2
 
 /** Properties and footprint a placed part starts with, e.g. from a "10k 0603" search. */
 export interface PartPreset {
@@ -98,18 +103,17 @@ interface UiState {
   slotWidth: number
   /** The kind of dimension the dimension tool places. */
   dimensionKind: DimensionKind
-  sidePanel: SidePanel
-  /** Parts library on the left and the inspector column on the right, both closed by default (a double click on an object opens the inspector). */
-  libraryOpen: boolean
-  panelOpen: boolean
+  /**
+   * The tool panels open at the right of the canvas (parts library, Inspect, Checks, version history), oldest first,
+   * at most `MAX_OPEN_PANELS`. All closed when a project opens; a double click on an object opens Inspect.
+   */
+  panels: ToolPanel[]
   /** The copilot (Sakura), a column of its own between the parts library and the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L or a hand-off. */
   copilotOpen: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
   /** The use of a sheet whose tab is being renamed (a new sheet's starts so), or null. */
   renamingSheet: string | null
-  /** Version history (`panels/HistoryPanel.tsx`), a column on the left. Starts closed, and is not remembered. */
-  historyOpen: boolean
   cursor: { x: number; y: number } | null
   /**
    * Where a view should go when it next draws: a point at the current zoom, or a box to frame with
@@ -156,14 +160,14 @@ interface UiState {
   setDrawWidth: (w: number | null) => void
   setSlotWidth: (width: number) => void
   setDimensionKind: (k: DimensionKind) => void
-  setSidePanel: (p: SidePanel) => void
-  toggleLibrary: () => void
-  togglePanel: () => void
+  /** Open a tool panel (or keep it open), closing the one opened longest ago past `MAX_OPEN_PANELS`. */
+  openPanel: (p: ToolPanel) => void
+  closePanel: (p: ToolPanel) => void
+  togglePanel: (p: ToolPanel) => void
   setCopilotOpen: (open: boolean) => void
   toggleCopilot: () => void
   setSheetMenu: (open: boolean) => void
   setRenamingSheet: (path: string | null) => void
-  toggleHistory: () => void
   setCursor: (c: { x: number; y: number } | null) => void
   focus: (view: View, x: number, y: number, box?: Box, fit?: boolean) => void
   updateSettings: (s: Partial<Settings>) => void
@@ -191,13 +195,10 @@ export const useUi = create<UiState>((set, get) => ({
   drawWidth: null,
   slotWidth: 2,
   dimensionKind: "aligned",
-  sidePanel: "inspector",
-  libraryOpen: false,
-  panelOpen: false,
+  panels: [],
   copilotOpen: false,
   sheetMenuOpen: false,
   renamingSheet: null,
-  historyOpen: false,
   cursor: null,
   focusRequest: null,
   settings: loadSettings(),
@@ -252,14 +253,17 @@ export const useUi = create<UiState>((set, get) => ({
   setDrawWidth: (drawWidth) => set({ drawWidth }),
   setSlotWidth: (slotWidth) => set({ slotWidth }),
   setDimensionKind: (dimensionKind) => set({ dimensionKind }),
-  setSidePanel: (sidePanel) => set({ sidePanel, panelOpen: true }),
-  toggleLibrary: () => set({ libraryOpen: !get().libraryOpen }),
-  togglePanel: () => set({ panelOpen: !get().panelOpen }),
+  openPanel: (p) => {
+    const open = get().panels
+    if (open.includes(p)) return
+    set({ panels: [...open, p].slice(-MAX_OPEN_PANELS) })
+  },
+  closePanel: (p) => set({ panels: get().panels.filter((x) => x !== p) }),
+  togglePanel: (p) => (get().panels.includes(p) ? get().closePanel(p) : get().openPanel(p)),
   setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
   toggleCopilot: () => set({ copilotOpen: !get().copilotOpen }),
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
-  toggleHistory: () => set({ historyOpen: !get().historyOpen }),
   setCursor: (cursor) => set({ cursor }),
   focus: (view, x, y, box, fit) =>
     set({ view, ...(view !== get().view && { selection: [] }), focusRequest: { view, x, y, box, ...(fit && { fit }), n: (get().focusRequest?.n ?? 0) + 1 } }),

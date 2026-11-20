@@ -1,4 +1,4 @@
-import { ChevronRight, PanelLeftClose, Pencil, Search, Sparkles, Trash2, Upload, X } from "lucide-react"
+import { ChevronRight, Pencil, Search, Sparkles, Trash2, Upload, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import { SymbolPreview } from "../editor/schematic/SymbolView"
 import { projectPartDefs } from "../model/customParts"
@@ -17,6 +17,7 @@ import { KICAD_IMPORT_ACCEPT } from "./kicadImport"
 import { removeProjectParts } from "./partActions"
 import { usePartPlace, wantsSupplier } from "./partSearch"
 import { SupplierResults, supplierPicker, useSupplierSearch } from "./SupplierResults"
+import { PanelHeader } from "./ToolsMenu"
 
 export function LibraryPanel() {
   const [query, setQuery] = useState("")
@@ -121,7 +122,7 @@ export function LibraryPanel() {
   return (
     <aside
       aria-label="Parts library"
-      className={`relative flex w-[252px] shrink-0 flex-col border-r border-line bg-chrome ${dropping ? "shadow-[inset_0_0_0_2px_var(--color-select)]" : ""}`}
+      className={`relative flex w-[252px] shrink-0 flex-col border-l border-line bg-chrome ${dropping ? "shadow-[inset_0_0_0_2px_var(--color-select)]" : ""}`}
       // KiCad files dropped on the panel are imported as the button's are; a viewer adds nothing.
       onDragEnter={(e) => {
         if (viewer || !hasFiles(e)) return
@@ -140,34 +141,28 @@ export function LibraryPanel() {
         void kicad.run([...e.dataTransfer.files])
       }}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between pl-3.5 pr-1.5">
-        <h2 className="text-[13px] font-[650] text-ink">Parts</h2>
-        <span className="flex items-center">
-          <IconButton
-            label="Import KiCad part"
-            hint="Symbol, footprint and 3D model files, or a zip of them"
-            disabled={kicad.busy || viewer}
-            onClick={() => importInput.current?.click()}
-          >
-            <Upload size={15} />
-          </IconButton>
-          <IconButton label="Hide parts library" shortcut="[" onClick={() => useUi.getState().toggleLibrary()}>
-            <PanelLeftClose size={16} />
-          </IconButton>
-        </span>
-        <input
-          ref={importInput}
-          type="file"
-          multiple
-          accept={KICAD_IMPORT_ACCEPT}
-          className="hidden"
-          aria-label="KiCad files to import"
-          onChange={(e) => {
-            void kicad.run([...(e.target.files ?? [])])
-            e.target.value = ""
-          }}
-        />
-      </div>
+      <PanelHeader panel="parts">
+        <IconButton
+          label="Import KiCad part"
+          hint="Symbol, footprint and 3D model files, or a zip of them"
+          disabled={kicad.busy || viewer}
+          onClick={() => importInput.current?.click()}
+        >
+          <Upload size={15} />
+        </IconButton>
+      </PanelHeader>
+      <input
+        ref={importInput}
+        type="file"
+        multiple
+        accept={KICAD_IMPORT_ACCEPT}
+        className="hidden"
+        aria-label="KiCad files to import"
+        onChange={(e) => {
+          void kicad.run([...(e.target.files ?? [])])
+          e.target.value = ""
+        }}
+      />
       <div className="px-3 pb-2">
         <label className="relative block">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />

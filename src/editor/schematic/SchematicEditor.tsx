@@ -868,7 +868,7 @@ export function SchematicEditor() {
       if (d?.type === "text") editText(d)
       else {
         uiApi().select([`d:${h.id}`])
-        uiApi().setSidePanel("inspector")
+        uiApi().openPanel("inspect")
       }
     } else if (h?.type === "entry") {
       // An entry leads to its port inside the sheet.
@@ -885,7 +885,7 @@ export function SchematicEditor() {
     } else if (h?.type === "component" || h?.type === "block" || h?.type === "field") {
       // A part, its designator or value, or a block opens in the Inspector.
       uiApi().select([hitId(h)!])
-      uiApi().setSidePanel("inspector")
+      uiApi().openPanel("inspect")
     }
   }
 

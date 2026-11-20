@@ -1,13 +1,13 @@
-import { EllipsisVertical, ExternalLink, PanelLeftClose, Pencil, Split, Tag, Trash2 } from "lucide-react"
+import { EllipsisVertical, ExternalLink, Pencil, Split, Tag, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { projectLink } from "../App"
 import { useEditorAccount } from "../store/account"
 import { changeLines, versionLabel, versionTime, type HistoryState, type VersionInfo, type VersionPerson } from "../store/history"
 import { deleteVersion, forkVersion, leavePreview, previewVersion } from "../store/historyActions"
 import { projectStorage, useProjectStore } from "../store/projectStore"
-import { uiApi } from "../store/uiStore"
 import { Avatar } from "../ui/Avatar"
 import { Button, IconButton, MenuItem, useDismiss } from "../ui/controls"
+import { PanelHeader } from "./ToolsMenu"
 
 // Version history as a column on the left, like the sheet tree: the project as it is now, then the copies kept as it was edited, newest first, each with
 // when, who and what changed since the one before. A click shows a version in the canvas, read-only (`PreviewBanner` is the way back, and the restore).
@@ -250,13 +250,8 @@ export function HistoryPanel() {
   })
 
   return (
-    <aside aria-label="Version history" className="flex w-[300px] shrink-0 flex-col border-r border-line bg-chrome">
-      <div className="flex h-11 shrink-0 items-center justify-between pl-3.5 pr-1.5">
-        <h2 className="text-[13px] font-[650] text-ink">Version history</h2>
-        <IconButton label="Hide version history" onClick={() => uiApi().toggleHistory()}>
-          <PanelLeftClose size={16} />
-        </IconButton>
-      </div>
+    <aside aria-label="Version history" className="flex w-[300px] shrink-0 flex-col border-l border-line bg-chrome">
+      <PanelHeader panel="history" />
       {canName && (
         <form
           className="flex shrink-0 gap-1.5 px-2.5 pb-2"

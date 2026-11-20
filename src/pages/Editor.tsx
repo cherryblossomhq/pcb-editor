@@ -1,5 +1,4 @@
-import { ListChecks, Package, PanelRightClose, SlidersHorizontal } from "lucide-react"
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { PcbEditor } from "../editor/pcb/PcbEditor"
 import { SchematicEditor } from "../editor/schematic/SchematicEditor"
 import { stopCleanup } from "../editor/schematic/cleanupAction"
@@ -20,6 +19,7 @@ import { PreviewBanner } from "../panels/PreviewBanner"
 import { SakuraPill } from "../panels/SakuraPill"
 import { SaveNotice } from "../panels/SaveNotice"
 import { SheetTabs } from "../panels/SheetTabs"
+import { PanelHeader } from "../panels/ToolsMenu"
 import { TopBar } from "../panels/TopBar"
 import { useEditorAccount } from "../store/account"
 import { startBoardLease } from "../store/boardLease"
@@ -29,11 +29,9 @@ import { projectApi, projectStorage, useProjectStore } from "../store/projectSto
 import { sheetUses } from "../model/sheets"
 import { clampLayer } from "../model/stack"
 import { COPILOT_WIDTH } from "../store/settings"
-import { uiApi, useUi, type SidePanel } from "../store/uiStore"
-import { IconButton, Segmented } from "../ui/controls"
+import { TOOL_PANELS, uiApi, useUi, type ToolPanel } from "../store/uiStore"
 import { ReadOnly } from "../ui/form"
 import { PanelResizer } from "../ui/PanelResizer"
-import { Tooltip } from "../ui/Tooltip"
 
 // three.js is large, and the copilot is only needed once its panel opens; load each when it does.
 const Board3D = lazy(() => import("../editor/three/Board3D").then((m) => ({ default: m.Board3D })))
@@ -56,41 +54,6 @@ function StatusBar() {
       </span>
       <span>{view === "pcb" ? `grid 0.25 mm, ${layer} layer` : "grid 0.1"}</span>
     </div>
-  )
-}
-
-/**
- * A closed panel's way back: a tab hanging off the canvas edge the panel opens from, with its
- * icon and its name written down the tab. Its outer border sits one pixel past the edge, where
- * the canvas clips it, so the tab reads as attached.
- */
-function EdgeTab({
-  side,
-  label,
-  icon,
-  title,
-  shortcut,
-  onClick,
-}: {
-  side: "left" | "right"
-  label: string
-  icon: ReactNode
-  title: string
-  shortcut: string
-  onClick: () => void
-}) {
-  return (
-    <Tooltip label={title} shortcut={shortcut}>
-      <button
-        onClick={onClick}
-        className={`pointer-events-auto flex w-8 flex-col items-center gap-2 border border-line bg-surface pb-3 pt-2.5 text-[12px] font-[600] text-ink-2 shadow-float transition-colors hover:bg-hover hover:text-ink ${
-          side === "left" ? "-ml-px rounded-r-[10px]" : "-mr-px rounded-l-[10px]"
-        }`}
-      >
-        {icon}
-        <span className="leading-none [writing-mode:vertical-rl]">{label}</span>
-      </button>
-    </Tooltip>
   )
 }
 
@@ -130,22 +93,39 @@ function useCollaboration() {
   }, [])
 }
 
+/** One tool panel at the right of the canvas, opened from the top bar's Tools menu. */
+function ToolPanelColumn({ panel, viewer }: { panel: ToolPanel; viewer: boolean }) {
+  if (panel === "parts") return <LibraryPanel />
+  if (panel === "history") return <HistoryPanel />
+  return (
+    <aside aria-label={panel === "inspect" ? "Inspect" : "Checks"} className="flex w-[340px] shrink-0 flex-col border-l border-line bg-surface">
+      <PanelHeader panel={panel} divider />
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        {/* A viewer reads every value and changes none: each section disables its controls. */}
+        {panel === "inspect" ? (
+          <ReadOnly.Provider value={viewer}>
+            <Inspector />
+          </ReadOnly.Provider>
+        ) : (
+          <ChecksPanel />
+        )}
+      </div>
+    </aside>
+  )
+}
+
 /** The canvas keeps at least this much room when Sakura's panel is dragged wider. */
 const MIN_CANVAS = 360
-
-/** Below the canvas toolbars and the 3D view cube, in the upper half of the edge. */
-const EDGE_TABS_TOP = "top-[max(128px,22%)]"
 
 export function Editor() {
   useCollaboration()
   const view = useUi((s) => s.view)
-  const sidePanel = useUi((s) => s.sidePanel)
-  const setSidePanel = useUi((s) => s.setSidePanel)
-  const libraryOpen = useUi((s) => s.libraryOpen)
-  const panelOpen = useUi((s) => s.panelOpen)
+  const openPanels = useUi((s) => s.panels)
   const copilotOpen = useUi((s) => s.copilotOpen)
   const viewer = useProjectStore((s) => s.role === "viewer")
-  const historyOpen = useUi((s) => s.historyOpen) && !!projectStorage()?.history
+  const hasHistory = !!projectStorage()?.history
+  // The open tool panels in their places beside the canvas; version history only where storage keeps one.
+  const panels = TOOL_PANELS.filter((p) => openPanels.includes(p) && (p !== "history" || hasHistory))
   // Sakura's width: the saved one, or where the pointer has it while its edge is dragged.
   const savedWidth = useUi((s) => s.settings.copilotWidth)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
@@ -183,8 +163,7 @@ export function Editor() {
         projectApi().redo()
       } else if (!mod && !e.altKey && (e.key === "[" || e.key === "]")) {
         e.preventDefault()
-        if (e.key === "[") useUi.getState().toggleLibrary()
-        else useUi.getState().togglePanel()
+        useUi.getState().togglePanel(e.key === "[" ? "parts" : "inspect")
       }
     }
     window.addEventListener("keydown", onKey)
@@ -230,8 +209,6 @@ export function Editor() {
       <TopBar />
       <SaveNotice />
       <div className="flex min-h-0 flex-1">
-        {historyOpen && <HistoryPanel />}
-        {libraryOpen && <LibraryPanel />}
         {copilotOpen && (
           <aside aria-label="Sakura" className="relative flex max-w-[60vw] shrink-0 flex-col border-r border-line bg-surface" style={{ width: copilotWidth }}>
             <Suspense fallback={<Loading />}>
@@ -278,60 +255,18 @@ export function Editor() {
             <CanvasNotice />
             <ImportedNote />
             <PreviewBanner />
-            {!libraryOpen && (
-              <div className={`pointer-events-none absolute left-0 z-10 ${EDGE_TABS_TOP}`}>
-                <EdgeTab
-                  side="left"
-                  label="Parts"
-                  icon={<Package size={16} />}
-                  title="Show parts library"
-                  shortcut="["
-                  onClick={() => useUi.getState().toggleLibrary()}
-                />
-              </div>
-            )}
             {!copilotOpen && (
               <div className="pointer-events-none absolute bottom-3 left-3 z-10">
                 <SakuraPill />
-              </div>
-            )}
-            {!panelOpen && (
-              <div className={`pointer-events-none absolute right-0 z-10 ${EDGE_TABS_TOP}`}>
-                <EdgeTab
-                  side="right"
-                  label={sidePanel === "checks" ? "Checks" : "Inspect"}
-                  icon={sidePanel === "checks" ? <ListChecks size={16} /> : <SlidersHorizontal size={16} />}
-                  title="Show side panel"
-                  shortcut="]"
-                  onClick={() => useUi.getState().togglePanel()}
-                />
               </div>
             )}
           </div>
           {/* A project with sheets below Main: the sheets as tabs under the schematic, which open and close the tree (⌘B) too. */}
           {view === "schematic" && <SheetTabs />}
         </main>
-        <aside className={`w-[340px] shrink-0 flex-col border-l border-line bg-surface ${panelOpen ? "flex" : "hidden"}`}>
-          <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-1.5">
-            <IconButton label="Hide side panel" shortcut="]" onClick={() => useUi.getState().togglePanel()}>
-              <PanelRightClose size={16} />
-            </IconButton>
-            <Segmented<SidePanel>
-              size="sm"
-              value={sidePanel}
-              onChange={setSidePanel}
-              options={[
-                { value: "inspector", label: "Inspect" },
-                { value: "checks", label: "Checks" },
-              ]}
-            />
-          </div>
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-            {/* A viewer reads every value and changes none: each section disables its controls. */}
-            <ReadOnly.Provider value={viewer}>{sidePanel === "inspector" && <Inspector />}</ReadOnly.Provider>
-            {sidePanel === "checks" && <ChecksPanel />}
-          </div>
-        </aside>
+        {panels.map((p) => (
+          <ToolPanelColumn key={p} panel={p} viewer={viewer} />
+        ))}
       </div>
       <PartEditor />
     </div>

@@ -1,4 +1,4 @@
-import { ChevronLeft, Eye, History, Redo2, Undo2 } from "lucide-react"
+import { Eye, Redo2, Undo2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
@@ -14,22 +14,31 @@ import { FeedbackButton } from "./FeedbackButton"
 import { ThemeButton } from "./ThemeButton"
 import { checkTotals, useChecks } from "./ChecksPanel"
 import { ShareButton, ShareDialog } from "./ShareDialog"
+import { ToolsMenu } from "./ToolsMenu"
+
+/** The logo and the name at the top bar's left end, where a click leads back to every project. */
+const BRAND = "flex h-8 shrink-0 items-center gap-1.5 px-1.5 text-[15px] font-[750] tracking-[-0.01em] text-ink"
+
+function BrandMark() {
+  return (
+    <>
+      <img src="/logo.svg" alt="" className="size-5" />
+      <span className="hidden lg:inline">Cherry Blossom</span>
+    </>
+  )
+}
 
 export function TopBar() {
   const name = useProjectStore((s) => s.project?.name ?? "")
-  const panelOpen = useUi((s) => s.panelOpen)
   const canUndo = useProjectStore((s) => s.past.length > 0)
   const canRedo = useProjectStore((s) => s.future.length > 0)
   const view = useUi((s) => s.view)
   const setView = useUi((s) => s.setView)
-  const sidePanel = useUi((s) => s.sidePanel)
-  const setSidePanel = useUi((s) => s.setSidePanel)
-  const checksShown = panelOpen && sidePanel === "checks"
+  const checksShown = useUi((s) => s.panels.includes("checks"))
   const { errors, warnings } = checkTotals(useChecks())
   const viewer = useProjectStore((s) => s.role === "viewer")
   // Looking at an older version reads as a viewer, but the banner says so, and the project is not view only.
   const previewing = useProjectStore((s) => !!s.preview)
-  const historyOpen = useUi((s) => s.historyOpen)
   const together = usePresence((s) => s.peers.length > 0)
   const [draft, setDraft] = useState(name)
   // Someone else's rename shows at once, except over a name the user is typing: theirs lands, then
@@ -43,27 +52,28 @@ export function TopBar() {
   }, [name])
   const [sharing, setSharing] = useState(false)
   const canShare = !!projectStorage()?.sharing
-  const canSeeHistory = !!projectStorage()?.history
   // Someone signed out, on a project open to anyone with its link, has no projects to go back to.
   const signedOut = !!useEditorAccount()?.signIn
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        {!signedOut && (
-          <IconButton label="All projects" onClick={goHome}>
-            <ChevronLeft size={18} />
-          </IconButton>
+        {signedOut ? (
+          <span className={BRAND}>
+            <BrandMark />
+          </span>
+        ) : (
+          <Tooltip label="All projects">
+            <button aria-label="All projects" onClick={goHome} className={`${BRAND} rounded-[6px] hover:bg-chrome`}>
+              <BrandMark />
+            </button>
+          </Tooltip>
         )}
-        <span className="hidden items-center gap-1.5 text-[15px] font-[750] tracking-[-0.01em] text-ink lg:flex">
-          <img src="/logo.svg" alt="" className="size-5" />
-          Cherry Blossom
-        </span>
-        <span className="mx-1 hidden h-4 w-px bg-line lg:inline" />
+        <span className="mx-1 h-4 w-px shrink-0 bg-line" />
         <input
           aria-label="Project name"
           readOnly={viewer}
-          className={`h-8 min-w-0 max-w-[260px] flex-1 truncate rounded-[6px] border border-transparent bg-transparent px-2 font-[600] text-ink outline-none ${viewer ? "" : "hover:border-line focus:border-select focus:bg-surface"}`}
+          className={`h-8 min-w-[6ch] max-w-[260px] truncate rounded-[6px] [field-sizing:content] border border-transparent bg-transparent px-2 font-[600] text-ink outline-none ${viewer ? "" : "hover:border-line focus:border-select focus:bg-surface"}`}
           value={draft}
           onChange={(e) => {
             typed.current = true
@@ -89,6 +99,7 @@ export function TopBar() {
             </span>
           </Tooltip>
         )}
+        <ToolsMenu />
       </div>
 
       <Segmented<View>
@@ -108,11 +119,6 @@ export function TopBar() {
       <div className="flex flex-1 items-center justify-end gap-1.5">
         <OfflinePill />
         <Collaborators />
-        {canSeeHistory && (
-          <IconButton label="Version history" active={historyOpen} onClick={() => useUi.getState().toggleHistory()}>
-            <History size={17} />
-          </IconButton>
-        )}
         {canShare && <ShareButton onClick={() => setSharing(true)} />}
         {(canShare || viewer) && <span className="mx-1 h-4 w-px bg-line" />}
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
@@ -124,7 +130,7 @@ export function TopBar() {
         <span className="mx-1 h-4 w-px bg-line" />
         <Tooltip label="Design checks" hint="Problems found on the board">
           <button
-            onClick={() => setSidePanel(checksShown ? "inspector" : "checks")}
+            onClick={() => useUi.getState().togglePanel("checks")}
             aria-pressed={checksShown}
             className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12.5px] font-[600] ${checksShown ? "bg-chrome-2" : "hover:bg-chrome"}`}
           >

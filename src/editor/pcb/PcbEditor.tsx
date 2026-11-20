@@ -1050,7 +1050,7 @@ export function PcbEditor() {
   /** Opens a thing in the Inspector. The clicks before a double click picked it (with its group, or the other corner holes), and that selection stays. */
   const inspect = (id: string) => {
     if (!uiApi().selection.includes(id)) uiApi().select([id])
-    uiApi().setSidePanel("inspector")
+    uiApi().openPanel("inspect")
   }
   const closePicker = useCallback(() => setPicker(null), [])
   const previewPick = useCallback((id: string | null) => setPicker((x) => (x && x.preview !== id ? { ...x, preview: id } : x)), [])
