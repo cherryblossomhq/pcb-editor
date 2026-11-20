@@ -367,7 +367,7 @@ describe("a group of board items", () => {
     const gone = pruneGroups({ ...nested.project, traces: [], vias: [], graphics: [] })
     expect(gone.groups).toBeUndefined()
   })
-  it("moves as one: every kind of object goes, a locked group stays, and a locked item stays within a free group", () => {
+  it("moves as one: every kind of object goes, a locked group stays, and a locked drawing stays within a free group while a locked part goes", () => {
     const { p, ids } = scene()
     const { project, group } = createGroup(p, [`t:${ids.t}`, `v:${ids.v}`, `g:${ids.g}`, `m:${ids.m}`, `c:${ids.c}`])!
     const sel = groupSelection(project, group)
@@ -378,9 +378,11 @@ describe("a group of board items", () => {
     expect(moved.dimensions![0].a).toEqual({ x: 2, y: 13 })
     expect((moved.graphics![0] as { a: { x: number } }).a.x).toBe(3)
     expect(moveObjects(setGroupLocked(project, group.id, true), sel, 2, 3).traces[0].points[0]).toEqual({ x: 0, y: 0 })
-    const withLock = { ...project, components: [{ ...project.components[0], pcb: { ...project.components[0].pcb, locked: true } }] }
+    const withLock = { ...project, components: [{ ...project.components[0], pcb: { ...project.components[0].pcb, locked: true as const } }], graphics: project.graphics!.map((g) => ({ ...g, locked: true as const })) }
     const part = moveObjects(withLock, sel, 1, 1)
-    expect(part.components[0].pcb.x).toBe(20)
+    // A part's lock keeps it out of automatic layout only, so it goes with its group, still locked; a drawing's lock holds it.
+    expect(part.components[0].pcb).toMatchObject({ x: 21, locked: true })
+    expect((part.graphics![0] as { a: { x: number } }).a.x).toBe(1)
     expect(part.vias[0].x).toBe(6)
     expect(moveObjects(project, sel, 0, 0)).toBe(project)
   })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { type Box } from "../src/lib/geometry"
-import { splitLocked } from "../src/editor/pcb/PcbEditor"
+import { lockedInSelection, moveObjects } from "../src/model/groupMoves"
 import { pasteItems } from "../src/model/schematicEdit"
 import { autoroute } from "../src/model/autoroute"
 import { exitCorridors } from "../src/model/autoplace"
@@ -9,7 +9,7 @@ import { computeConnectivity, pinKey } from "../src/model/connectivity"
 import { decouplingGaps, decouplingPairs } from "../src/model/decoupling"
 import { EXAMPLES } from "../src/model/examples"
 import { pcbCourtyard, pcbPads } from "../src/model/instances"
-import { addComponent, addTrace, addVia, autoPlacePcb, createProject, labelPin, repackCopper, repackPcb, resolvePinSpec } from "../src/model/ops"
+import { addComponent, addTrace, addVia, autoPlacePcb, createProject, labelPin, repackCopper, repackKeeps, repackPcb, resolvePinSpec } from "../src/model/ops"
 import { analyzePcb } from "../src/model/pcb"
 import { parseProjectFile, serializeProject } from "../src/model/projectFile"
 import { routeAroundStitching } from "../src/model/stitch"
@@ -106,6 +106,11 @@ describe("re-packing the examples", () => {
     expect(p.traces.length).toBeGreaterThan(0)
     for (const ref of ["U1", "U2"]) expect(byRef(p, ref).pcb).toEqual(byRef(before, ref).pcb)
     expect(byRef(p, "C4").pcb).not.toEqual(byRef(before, "C4").pcb)
+    // layout_pcb relayout_all names them as kept, and why.
+    const keeps = repackKeeps(before)
+    expect(keeps.locked).toEqual([])
+    expect(keeps.held).toEqual(expect.arrayContaining(["U1", "U2"]))
+    expect(keeps.held).not.toContain("C4")
   })
 
   // The ESP32 robot routes fully too (see tests/placement.measure.test.ts), in longer than a unit test should take.
@@ -367,14 +372,17 @@ describe("speed", () => {
 })
 
 describe("the locked flag", () => {
-  it("keeps locked parts out of a drag, a rotation and a flip in the PCB editor", () => {
+  it("keeps a part out of a re-pack, never out of a hand move", () => {
     let p = autoPlacePcb(mcuSheet())
     p = { ...p, components: p.components.map((c) => (c.ref === "U1" ? { ...c, pcb: { ...c.pcb, locked: true } } : c)) }
-    const ids = p.components.map((c) => c.id)
-    const split = splitLocked(p, ids)
-    expect(split.locked).toEqual(["U1"])
-    expect(split.free).toEqual(p.components.filter((c) => c.ref !== "U1").map((c) => c.id))
-    expect(splitLocked(p, [byRef(p, "U1").id])).toEqual({ free: [], locked: ["U1"] })
+    const u1 = byRef(p, "U1")
+    // A hand moves it: its own lock holds nothing in a selection (only a locked group does).
+    expect(lockedInSelection(p, [`c:${u1.id}`])).toEqual([])
+    const moved = moveObjects(p, [`c:${u1.id}`], 2, 0)
+    expect(byRef(moved, "U1").pcb).toMatchObject({ x: u1.pcb.x + 2, locked: true })
+    // A re-pack leaves it where it is, and says so.
+    expect(byRef(repackPcb(p), "U1").pcb).toEqual(u1.pcb)
+    expect(repackKeeps(p)).toEqual({ locked: ["U1"], held: [] })
   })
 
   it("survives a save and a load", () => {

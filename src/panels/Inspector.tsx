@@ -332,7 +332,7 @@ function TraceInspector({ trace: t, net, project }: { trace: Trace; net: string;
         </select>
       </Field>
       <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-ink-2" title="A locked trace is kept when the board is routed again">
+        <span className="text-[12.5px] text-ink-2" title="Re-pack and routing from scratch keep a locked trace, and the parts it reaches stay where they are">
           Locked
         </span>
         <Switch label="Lock trace" checked={!!t.locked} onChange={(locked) => setTrace(t.id, { locked: locked || undefined })} />
@@ -474,7 +474,7 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
       {v.drill < minDrill - 1e-6 && <p className="text-[12px] text-danger">Drill is under the design rules' minimum{micro ? " for a micro via" : ""}.</p>}
       {ring < minAnnularRing - 1e-6 && <p className="text-[12px] text-danger">The copper ring is under the design rules' minimum.</p>}
       <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-ink-2" title="A locked via is kept when the board is routed again">
+        <span className="text-[12.5px] text-ink-2" title="Re-pack and routing from scratch keep a locked via, and the parts it reaches stay where they are">
           Locked
         </span>
         <Switch label="Lock via" checked={!!v.locked} onChange={(locked) => setVia(v.id, { locked: locked || undefined })} />
@@ -836,10 +836,10 @@ function ComponentInspector({ c, project }: { c: ComponentInstance; project: Pro
               </Field>
             </div>
             <div className="flex gap-1.5">
-              <Button disabled={!!c.pcb.locked} title={c.pcb.locked ? "Locked: turn off Locked below to rotate" : undefined} onClick={() => update({ pcb: { rot: normalizeAngle(c.pcb.rot + 90) } })}>
+              <Button onClick={() => update({ pcb: { rot: normalizeAngle(c.pcb.rot + 90) } })}>
                 <RotateCw size={14} /> {Number(c.pcb.rot.toFixed(4))}°
               </Button>
-              <Button disabled={!!c.pcb.locked} title={c.pcb.locked ? "Locked: turn off Locked below to flip" : undefined} onClick={() => update({ pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } })}>
+              <Button onClick={() => update({ pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } })}>
                 <FlipHorizontal2 size={14} /> {c.pcb.side === "top" ? "Top side" : "Bottom side"}
               </Button>
             </div>
@@ -850,18 +850,18 @@ function ComponentInspector({ c, project }: { c: ComponentInstance; project: Pro
                 className="field mono h-8"
                 aria-label="Part angle"
                 step={1}
-                disabled={!!c.pcb.locked}
                 defaultValue={Number(c.pcb.rot.toFixed(4))}
                 onBlur={(e) => e.target.value !== "" && Number.isFinite(Number(e.target.value)) && Number(e.target.value) !== c.pcb.rot && update({ pcb: { rot: normalizeAngle(Number(e.target.value)) } })}
                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
               />
             </Field>
             <div className="flex items-center justify-between">
-              <span className="text-[12.5px] text-ink-2" title="A locked part stays where it is when parts are placed automatically or the board is re-packed">
+              <span className="text-[12.5px] text-ink-2" title="Re-pack and Sakura's layout leave a locked part where it is and place the rest around it. You can still move it yourself">
                 Locked
               </span>
               <Switch label="Lock position" checked={!!c.pcb.locked} onChange={(locked) => update({ pcb: { locked: locked || undefined } })} />
             </div>
+            {c.pcb.locked && <p className="text-[12px] text-ink-3">Re-pack and layout leave it here; you can still move it.</p>}
           </>
         )}
       </Section>

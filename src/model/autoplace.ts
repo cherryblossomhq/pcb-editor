@@ -995,6 +995,17 @@ export function repackPcb(project: Project): Project {
   return restitch(placed, restitchableNets(project))
 }
 
+/**
+ * The placed parts a re-pack leaves where they are, by reference: the ones locked, and the ones locked copper reaches
+ * (which stays, and would no longer reach them if they moved). Every other placed part is laid out again.
+ */
+export function repackKeeps(project: Project): { locked: string[]; held: string[] } {
+  const physical = resolvedComponents(project).filter((c) => onBoard(c) && !!c.footprint && c.pcb.placed)
+  const locked = physical.filter((c) => c.pcb.locked)
+  const held = heldByLockedCopper(project, physical.filter((c) => !c.pcb.locked))
+  return { locked: locked.map((c) => c.ref), held: physical.filter((c) => held.has(c.id)).map((c) => c.ref) }
+}
+
 /** What a re-pack did to the copper: what it cleared, and the stitching vias before and after. */
 export function repackCopper(before: Project, after: Project) {
   const stitching = (p: Project) => p.vias.filter((v) => v.net).length

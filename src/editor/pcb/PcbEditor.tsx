@@ -352,14 +352,8 @@ function hitSelectionId(h: Hit | null): string | null {
   return null
 }
 
-/** Of the selected parts, which can move and the references of the locked ones, which stay. */
-export function splitLocked(project: Project, ids: string[]): { free: string[]; locked: string[] } {
-  const parts = ids.map((id) => project.components.find((c) => c.id === id)).filter((c): c is ComponentInstance => !!c)
-  return { free: parts.filter((c) => !c.pcb.locked).map((c) => c.id), locked: parts.filter((c) => c.pcb.locked).map((c) => c.ref) }
-}
-
-const lockedNote = (refs: string[]) =>
-  `${refs.join(", ")} ${refs.length > 1 ? "are" : "is"} locked; turn off Locked in the Inspector to move ${refs.length > 1 ? "them" : "it"}`
+/** The selected parts that are on the project: a hand moves, turns and flips each, locked or not (a part's lock keeps it out of automatic layout only). */
+const partsOf = (project: Project, ids: string[]) => ids.filter((id) => project.components.some((c) => c.id === id))
 
 const reportPcbPointer = (p: Vec2 | null) => reportPointer("pcb", p)
 const reportPcbViewport = (b: Box) => reportViewport("pcb", b)
@@ -522,8 +516,8 @@ export function PcbEditor() {
   const commitRoute = useCallback((m: Extract<Mode, { kind: "route" }>, extra: Vec2[] = []) => {
     const points = [...m.points, ...extra]
     if (points.length >= 2) {
-      // Hand-routed copper is locked: a re-pack would clear it and move the parts it reaches.
-      projectApi().commit((p) => addTrace(p, { layer: m.layer, width: m.width ?? netTraceWidth(p.rules, netNameOf(p, m.netId)), points, locked: true }).project)
+      // Copper drawn by hand is not locked: a lock is asked for (the Inspector, Sakura), never put on by an edit.
+      projectApi().commit((p) => addTrace(p, { layer: m.layer, width: m.width ?? netTraceWidth(p.rules, netNameOf(p, m.netId)), points }).project)
     }
   }, [])
 
@@ -588,7 +582,7 @@ export function PcbEditor() {
     const adjacent = nextCopperLayer(p0, m.layer, m.layer === "bottom" ? -1 : 1)
     const target = ui.viaTo && ui.viaTo !== m.layer && copperLayers(p0.board).includes(ui.viaTo) ? ui.viaTo : adjacent
     const kind = ui.viaKind
-    projectApi().commit((p) => (p.vias.some((v) => samePoint(v, at)) ? p : makeVia(p, at, { locked: true, net: netNameOf(p, m.netId), kind: kind === "blind" ? "blind" : kind === "micro" ? "micro" : "through", between: [m.layer, target] }).project))
+    projectApi().commit((p) => (p.vias.some((v) => samePoint(v, at)) ? p : makeVia(p, at, { net: netNameOf(p, m.netId), kind: kind === "blind" ? "blind" : kind === "micro" ? "micro" : "through", between: [m.layer, target] }).project))
     uiApi().setActiveLayer(target)
     setMode({ ...m, layer: target, points: [at], arc: m.arc ? { mid: null } : undefined })
   }, [commitRoute])
@@ -614,7 +608,7 @@ export function PcbEditor() {
       let made = false
       if (m.points.length > 1) commitRoute(m)
       projectApi().commit((x) => {
-        const res = makeArcTrace(x, { layer: m.layer, start, mid, end: at, width, net: undefined, locked: true })
+        const res = makeArcTrace(x, { layer: m.layer, start, mid, end: at, width, net: undefined })
         made = res.trace !== null
         return res.project
       })
@@ -736,7 +730,7 @@ export function PcbEditor() {
       const here = activeLayerNow()
       const adjacent = nextCopperLayer(p, here, here === "bottom" ? -1 : 1)
       const target = ui.viaTo && ui.viaTo !== here && copperLayers(p.board).includes(ui.viaTo) ? ui.viaTo : adjacent
-      projectApi().commit((x) => makeVia(x, at, { locked: true, kind: ui.viaKind === "blind" ? "blind" : ui.viaKind === "micro" ? "micro" : "through", between: [here, target] }).project)
+      projectApi().commit((x) => makeVia(x, at, { kind: ui.viaKind === "blind" ? "blind" : ui.viaKind === "micro" ? "micro" : "through", between: [here, target] }).project)
       return
     }
 
@@ -864,14 +858,14 @@ export function PcbEditor() {
       }
       return
     }
-    const { free, locked } = splitLocked(p, selectionIds(sel, "c"))
+    const free = partsOf(p, selectionIds(sel, "c"))
     const gSel = new Set(graphicIds(sel))
     const drawings = (p.graphics ?? []).filter((g) => gSel.has(g.id))
     const freeDrawings = drawings.filter((g) => !g.locked).map((g) => g.id)
     const lockedDrawings = drawings.length - freeDrawings.length
     const movable = movableTexts(p, sel)
     const lockedTexts = movable.locked
-    const notes = [locked.length ? lockedNote(locked) : "", lockedDrawings ? lockedShapeNote(lockedDrawings) : "", lockedTexts ? `${lockedTexts > 1 ? `${lockedTexts} texts are` : "A text is"} locked; turn off Locked in the Inspector to move ${lockedTexts > 1 ? "them" : "it"}` : ""].filter(Boolean)
+    const notes = [lockedDrawings ? lockedShapeNote(lockedDrawings) : "", lockedTexts ? `${lockedTexts > 1 ? `${lockedTexts} texts are` : "A text is"} locked; turn off Locked in the Inspector to move ${lockedTexts > 1 ? "them" : "it"}` : ""].filter(Boolean)
     if (notes.length) setNote(notes.join(". "))
     const freeTexts = textIds(sel).filter((tid) => {
       const parsed = parseTextId(tid)
@@ -1170,8 +1164,7 @@ export function PcbEditor() {
       else if (key === "s") uiApi().setPcbTool("select")
       else if (key === "l") uiApi().setActiveLayer(nextCopperLayer(projectApi().project!, activeLayerNow(), e.shiftKey ? -1 : 1))
       else if (key === "f" && !e.shiftKey) {
-        const { free: comps, locked } = splitLocked(projectApi().project!, selectionIds(sel, "c"))
-        if (locked.length) setNote(lockedNote(locked))
+        const comps = partsOf(projectApi().project!, selectionIds(sel, "c"))
         if (comps.length) {
           projectApi().commit((p) =>
             comps.reduce((acc, id) => {
@@ -1179,7 +1172,7 @@ export function PcbEditor() {
               return c ? updateComponent(acc, id, { pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } }) : acc
             }, p),
           )
-        } else if (!locked.length) vpRef.current?.fit(boardBox(projectApi().project!))
+        } else vpRef.current?.fit(boardBox(projectApi().project!))
       } else if (key === "r" && touchesGroup(projectApi().project!, sel)) {
         // A selection with a group in it turns as one body about the middle of its box.
         const turned = rotateObjects(projectApi().project!, sel)
@@ -1200,8 +1193,7 @@ export function PcbEditor() {
           }, p)
         })
       } else if (key === "r") {
-        const { free: comps, locked } = splitLocked(projectApi().project!, selectionIds(sel, "c"))
-        if (locked.length) setNote(lockedNote(locked))
+        const comps = partsOf(projectApi().project!, selectionIds(sel, "c"))
         if (!comps.length) return
         projectApi().commit((p) =>
           comps.reduce((acc, id) => {
@@ -2215,7 +2207,7 @@ function DesignatorText({ d }: { d: Designator }) {
 
 const fmtMm = (v: number) => v.toFixed(2)
 
-/** Floating bar above a selected part: where it is, and quick rotate and flip. */
+/** Floating bar above a selected part: where it is, quick rotate and flip, and its lock (which only keeps it out of automatic layout) to take off. */
 function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
   const cy = pcbCourtyard(c)
   if (!cy) return null
@@ -2225,6 +2217,7 @@ function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
   const locked = !!c.pcb.locked
   const rotate = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { rot: normalizeAngle(c.pcb.rot + 90) } }))
   const flip = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } }))
+  const unlock = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { locked: undefined } }))
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40"
   return (
     <div
@@ -2238,19 +2231,21 @@ function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
         {fmtMm(c.pcb.x)}, {fmtMm(c.pcb.y)} mm
       </span>
       {locked && (
-        <span className="flex items-center gap-1 text-white/60" title="Locked: turn off Locked in the Inspector to move, rotate or flip this part">
-          <Lock size={12} />
-          Locked
-        </span>
+        <Tooltip label="Locked: Re-pack and layout leave it here. Click to unlock">
+          <button type="button" className={btn} onClick={unlock}>
+            <Lock size={12} />
+            Locked
+          </button>
+        </Tooltip>
       )}
-      <Tooltip label={locked ? "Locked" : "Rotate 90°"} shortcut={locked ? undefined : "R"}>
-        <button type="button" className={btn} disabled={locked} onClick={rotate}>
+      <Tooltip label="Rotate 90°" shortcut="R">
+        <button type="button" className={btn} onClick={rotate}>
           <RotateCw size={13} />
           <span className="mono">{Number(c.pcb.rot.toFixed(2))}°</span>
         </button>
       </Tooltip>
-      <Tooltip label={locked ? "Locked" : "Flip to the other side"} shortcut={locked ? undefined : "F"}>
-        <button type="button" className={btn} disabled={locked} onClick={flip}>
+      <Tooltip label="Flip to the other side" shortcut="F">
+        <button type="button" className={btn} onClick={flip}>
           <FlipHorizontal2 size={13} />
           {c.pcb.side === "top" ? "Top" : "Bottom"}
         </button>

@@ -44,6 +44,7 @@ import {
   removeItems,
   rotateComponent,
   repackCopper,
+  repackKeeps,
   repackPcb,
   resolvePinSpec,
   updateComponent,
@@ -1623,12 +1624,25 @@ export function noneOnBoardAdvice(project: Project): string | null {
   return `No part is on the board: all ${footprinted.length} part${footprinted.length > 1 ? "s" : ""} with a footprint are marked not on the board (on_board false). Set on_board true with update_component for the parts that belong on it.`
 }
 
+/**
+ * What layout_pcb relayout_all says it kept: the locked parts and the ones locked copper holds, or, with neither, that every part
+ * moved and how to get the old placement back. A model placed parts with place_parts, re-laid out the board and lost them all.
+ */
+function relayoutKept(project: Project, standalone: boolean): string {
+  const { locked, held } = repackKeeps(project)
+  const list = (refs: string[]) => (refs.length > 12 ? `${refs.slice(0, 12).join(", ")} and ${refs.length - 12} more` : refs.join(", "))
+  const kept = [locked.length ? `${list(locked)} (locked)` : "", held.length ? `${list(held)} (on locked copper)` : ""].filter(Boolean)
+  if (kept.length) return ` Kept where they were: ${kept.join("; ")}.`
+  if (!project.components.some((c) => c.pcb.placed)) return ""
+  return ` No part was locked, so every placed part was laid out again: if some were placed on purpose, ${standalone ? "restore_version an earlier version" : "undo"}, lock them (place_parts lock: true) and lay out again.`
+}
+
 const layoutPcbTool: ToolSpec = {
   name: "layout_pcb",
   description:
-    "Place components on the PCB, decoupling capacitors beside the supply pins they serve and a switching regulator's or LDO's input, output, inductor, bootstrap and feedback parts at its pins. By default only parts not yet placed; relayout_all re-packs every part that isn't locked, clears unlocked traces and vias, and stitches the copper pours again.",
+    "Place components on the PCB, decoupling capacitors beside the supply pins they serve and a switching regulator's or LDO's input, output, inductor, bootstrap and feedback parts at its pins. By default only parts not yet placed. relayout_all lays out again every placed part that isn't locked, around the locked ones (and the parts locked copper reaches), clears unlocked traces and vias, and stitches the copper pours again: to keep parts you or the user placed, lock them first (place_parts lock: true), or they move too.",
   input_schema: { type: "object", properties: { relayout_all: { type: "boolean" } } },
-  run: (project, input) => {
+  run: (project, input, _prepared, ctx) => {
     const all = input.relayout_all === true
     const next = all ? repackPcb(project) : autoPlacePcb(project)
     const old = new Map(project.components.map((c) => [c.id, c.pcb]))
@@ -1653,7 +1667,8 @@ const layoutPcbTool: ToolSpec = {
     const copper = repackCopper(project, next)
     const clearNote = copper.traces || copper.vias ? " Unlocked traces and vias were cleared; route again with route_pcb." : ""
     const stitchNote = copper.stitchedBefore || copper.stitchedAfter ? ` Pour stitching vias were placed again on the new layout (${copper.stitchedBefore} before, ${copper.stitchedAfter} now).` : ""
-    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${capNote}${stageNote}${hint}${areaHint}${clearNote}${stitchNote}`, `Placed ${moved.size} part(s) on the PCB`)
+    const keptNote = all ? relayoutKept(project, ctx?.standalone === true) : ""
+    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${keptNote}${capNote}${stageNote}${hint}${areaHint}${clearNote}${stitchNote}`, `Placed ${moved.size} part(s) on the PCB`)
   },
 }
 

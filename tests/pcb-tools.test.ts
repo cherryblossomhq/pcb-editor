@@ -112,42 +112,45 @@ describe("place_parts", () => {
     expect(out.result).toMatch(/NOT within the 0\.001 mm asked; the closest clear spot is \d/)
   })
 
-  it("refuses a locked part unless the entry unlocks it, and applies the rest", () => {
+  it("moves a locked part when asked, and keeps it locked unless the entry says lock: false", () => {
+    // A lock keeps a part out of automatic layout only: place_parts, like the user's hand, still moves it.
     const locked = place(placed, [{ ref: "C1", lock: true }]).project
     expect(comp(locked, "C1").pcb.locked).toBe(true)
-    const refused = place(locked, [{ ref: "C1", x: 1, y: 1 }])
-    expect(refused.isError).toBe(true)
-    expect(refused.result).toContain("C1: locked")
-    expect(refused.project).toBe(locked)
-
-    const mixed = place(locked, [{ ref: "C1", x: 1, y: 1 }, { ref: "C2", x: 2, y: 2 }])
-    expect(mixed.isError).toBe(false)
-    expect(comp(mixed.project, "C1").pcb).toMatchObject({ x: comp(locked, "C1").pcb.x, locked: true })
-    expect(comp(mixed.project, "C2").pcb).toMatchObject({ x: 2, y: 2 })
-    expect(mixed.result).toContain("Not changed: C1: locked")
+    const moved = place(locked, [{ ref: "C1", x: 1, y: 1 }])
+    expect(moved.isError).toBe(false)
+    expect(comp(moved.project, "C1").pcb).toMatchObject({ x: 1, y: 1, locked: true })
+    expect(moved.result).toContain("C1: (1.00, 1.00) rot")
+    expect(moved.result).toContain(", locked")
+    expect(moved.result).not.toContain("Not locked")
+    const turned = place(locked, [{ ref: "C1", rotation: 90 }])
+    expect(comp(turned.project, "C1").pcb).toMatchObject({ rot: 90, locked: true })
 
     const released = place(locked, [{ ref: "C1", x: 1, y: 1, lock: false }])
     expect(comp(released.project, "C1").pcb).toMatchObject({ x: 1, y: 1 })
     expect(comp(released.project, "C1").pcb.locked).toBeUndefined()
-    // A lock-only entry on a locked part is allowed: it is not a move.
     expect(place(locked, [{ ref: "C1", lock: true }]).isError).toBe(false)
   })
 
-  it("moves a locked part and keeps it locked when the entry says lock: true", () => {
-    const locked = place(placed, [{ ref: "C1", lock: true }]).project
-    const out = place(locked, [{ ref: "C1", x: 1, y: 1, lock: true }])
-    expect(out.isError).toBe(false)
-    expect(comp(out.project, "C1").pcb).toMatchObject({ x: 1, y: 1, locked: true })
-    expect(out.result).toContain("C1: (1.00, 1.00) rot")
-    expect(out.result).toContain(", locked")
-    const turned = place(locked, [{ ref: "C1", rotation: 90, lock: true }])
-    expect(comp(turned.project, "C1").pcb).toMatchObject({ rot: 90, locked: true })
+  it("says which parts it moved are not locked, so a relayout would move them", () => {
+    const out = place(placed, [{ ref: "C1", x: 1, y: 1 }, { ref: "C2", x: 4, y: 4, lock: true }])
+    expect(out.result).toContain("Not locked: C1; layout_pcb relayout_all and Re-pack would move it. lock: true keeps the ones whose place matters.")
+    // A lock-only entry moves nothing, so it is not named.
+    expect(place(placed, [{ ref: "C1", lock: false }]).result).not.toContain("Not locked")
   })
 
-  it("keeps a part it locked where it is through layout_pcb with relayout_all", () => {
+  it("keeps a part it locked where it is through layout_pcb with relayout_all, and says so", () => {
     const pinned = place(placed, [{ ref: "L1", x: 14, y: 9, lock: true }]).project
-    const again = runTool(pinned, "layout_pcb", { relayout_all: true }).project
-    expect(comp(again, "L1").pcb).toMatchObject({ x: 14, y: 9, locked: true })
+    const again = runTool(pinned, "layout_pcb", { relayout_all: true })
+    expect(comp(again.project, "L1").pcb).toMatchObject({ x: 14, y: 9, locked: true })
+    expect(again.result).toContain("Kept where they were: L1 (locked).")
+  })
+
+  it("says a relayout with nothing locked moved every placed part, and how to get them back", () => {
+    const hand = place(placed, [{ ref: "L1", x: 14, y: 9 }]).project
+    const again = runTool(hand, "layout_pcb", { relayout_all: true })
+    expect(comp(again.project, "L1").pcb).not.toMatchObject({ x: 14, y: 9 })
+    expect(again.result).toContain("No part was locked, so every placed part was laid out again: if some were placed on purpose, undo, lock them (place_parts lock: true) and lay out again.")
+    expect(runTool(hand, "layout_pcb", { relayout_all: true }, { standalone: true }).result).toContain("restore_version an earlier version")
   })
 
   it("moves a part off another when asked to put it beside a pin, however close it already is", () => {

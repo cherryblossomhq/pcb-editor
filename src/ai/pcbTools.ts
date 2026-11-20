@@ -202,7 +202,7 @@ Per part, give one of:
 - dx and dy: move by that much from where it is.
 - or none of those, with rotation (degrees counter-clockwise, any angle), side (top, bottom) or lock alone.
 
-lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked part is refused unless the same entry says lock: false (release and move) or lock: true (move and keep locked). A part a placement area holds is kept inside it (moved to the nearest spot, and said). List parts others are placed near first: each entry sees the ones before it. Existing traces are kept as they are, like dragging a part in the editor, and the result says how many ended on the old pad positions; clear_traces: true removes those unlocked ones, and route_pcb routes them again. The result gives where each part landed and the pad gap to the pin it was put beside.`,
+lock: true keeps a part where it is when layout_pcb relayout_all or the user's Re-pack lays out the other parts: lock the parts whose place you or the user chose (a connector on an edge, a chip, a power stage) before either. false releases it. A lock binds automatic layout only: this tool and the user's hand still move a locked part, and it stays locked. A part a placement area holds is kept inside it (moved to the nearest spot, and said). List parts others are placed near first: each entry sees the ones before it. Existing traces are kept as they are, like dragging a part in the editor, and the result says how many ended on the old pad positions; clear_traces: true removes those unlocked ones, and route_pcb routes them again. The result gives where each part landed and the pad gap to the pin it was put beside.`,
   input_schema: {
     type: "object",
     properties: {
@@ -223,7 +223,7 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
             dy: { type: "number", description: "Move up by this many mm" },
             rotation: { type: "number", description: "Degrees counter-clockwise, any angle" },
             side: { type: "string", enum: ["top", "bottom"] },
-            lock: { type: "boolean", description: "true pins the part, false releases it; either lets a locked part move in this entry" },
+            lock: { type: "boolean", description: "true keeps the part where it is through layout_pcb relayout_all and Re-pack, false releases it" },
           },
           required: ["ref"],
         },
@@ -239,6 +239,8 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
     const lines: string[] = []
     const refused: string[] = []
     const moved: string[] = []
+    /** Parts this call moved that are not locked, which a relayout would move again. */
+    const unlocked: string[] = []
     const stale = { lockedTraces: 0, lockedVias: 0 }
     const staleTraces = new Set<string>()
     const staleVias = new Set<string>()
@@ -269,12 +271,8 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
         refused.push(`${c.ref}: give one of near, x and y, or dx and dy`)
         continue
       }
+      // A lock keeps a part out of automatic layout only: a move asked for here moves it, and it stays locked unless the entry says lock: false.
       const wantsMove = modes > 0 || (item.rotation !== undefined && item.rotation !== c.pcb.rot) || (item.side !== undefined && item.side !== c.pcb.side)
-      // A locked part moves only when the entry says what becomes of the lock: false releases it, true moves it and keeps it pinned.
-      if (c.pcb.locked && item.lock === undefined && wantsMove) {
-        refused.push(`${c.ref}: locked, so it stays at (${mm(c.pcb.x)}, ${mm(c.pcb.y)}); pass lock: false to release and move it, or lock: true to move it and keep it locked`)
-        continue
-      }
       if (!wantsMove && item.lock === undefined) {
         refused.push(`${c.ref}: nothing to change; give near, x and y, dx and dy, rotation, side or lock`)
         continue
@@ -322,6 +320,7 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
       next = updateComponent(next, c.id, { pcb: { x: round(pos.x, 2), y: round(pos.y, 2), rot: pos.rot, side: pos.side, placed: true, locked: lock } })
       const now = next.components.find((x) => x.id === c.id)!
       moved.push(c.ref)
+      if (wantsMove && !lock) unlocked.push(c.ref)
 
       const movedAway = pos.x !== c.pcb.x || pos.y !== c.pcb.y || pos.rot !== c.pcb.rot || pos.side !== c.pcb.side || !c.pcb.placed
       if (movedAway) {
@@ -389,6 +388,11 @@ lock: true pins a part so layout_pcb, dragging and re-packing leave it. A locked
     )
     const reported = [...new Set([...fresh, ...after.map((v) => v.message)])]
     if (reported.length) tail.push(`Checks now report: ${reported.slice(0, 6).join("; ")}.`)
+    // A model that placed parts by hand and then re-laid out the board lost them all: say, where it is decided, what a relayout would move.
+    if (unlocked.length) {
+      const list = unlocked.length > 8 ? `${unlocked.slice(0, 8).join(", ")} and ${unlocked.length - 8} more` : unlocked.join(", ")
+      tail.push(`Not locked: ${list}; layout_pcb relayout_all and Re-pack would move ${unlocked.length === 1 ? "it" : "them"}. lock: true keeps the ones whose place matters.`)
+    }
     const refusedText = refused.length ? `\nNot changed: ${refused.join("; ")}` : ""
     return ok(next, `${lines.join("\n")}${tail.length ? `\n${tail.join(" ")}` : ""}${refusedText}`, `Placed ${moved.join(", ")} on the PCB${refused.length ? ` (${refused.length} refused)` : ""}`)
   },
@@ -604,7 +608,7 @@ const setNetWidthTool: PcbToolSpec = {
 const clearRoutingTool: PcbToolSpec = {
   name: "clear_routing",
   description:
-    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper (drawn by hand) stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only).",
+    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only).",
   input_schema: {
     type: "object",
     properties: {
@@ -946,7 +950,7 @@ function aroundIt(obstacles: string[], net: string) {
 const drawTraceTool: PcbToolSpec = {
   name: "draw_trace",
   description:
-    "Draw a trace by hand on one copper layer, at the net's width unless width is given, locked so routing keeps it: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, necked to a pad's width where the pad is narrower, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. via_at_end ends it on a via, to go on on another layer.",
+    "Draw a trace by hand on one copper layer, at the net's width unless width is given: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, necked to a pad's width where the pad is narrower, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. via_at_end ends it on a via, to go on on another layer. route_pcb clear, clear_routing and layout_pcb relayout_all take up unlocked traces like routed ones: lock: true keeps this one (and its pins' parts where they are) through them.",
   input_schema: {
     type: "object",
     properties: {
@@ -957,9 +961,11 @@ const drawTraceTool: PcbToolSpec = {
       layer: { type: "string", description: "top, bottom, in1, ...; default the layer of a surface-mount pin's pad, else top" },
       width: { type: "number" },
       via_at_end: { type: "boolean" },
+      lock: { type: "boolean" },
     },
   },
   run: (project, input) => {
+    const lock = input.lock === true
     const ends: { spec: string; pads: WorldPad[]; net: string | undefined }[] = []
     const from = input.from === undefined ? null : traceEnd(project, input.from, "from")
     const to = input.to === undefined ? null : traceEnd(project, input.to, "to")
@@ -1016,7 +1022,7 @@ const drawTraceTool: PcbToolSpec = {
     let next = project
     const drawnPieces: { id: string; width: number; points: Vec2[]; neck: string | null }[] = []
     for (const piece of neckDown(points, width, startNeck, endNeck)) {
-      const added = addTrace(next, { layer, width: piece.width, points: piece.points, locked: true })
+      const added = addTrace(next, { layer, width: piece.width, points: piece.points, ...(lock ? { locked: true as const } : {}) })
       if (!added.trace) continue
       next = added.project
       // Which pin a narrower piece necks into: the one whose pad's centre it starts or ends on.
@@ -1028,7 +1034,7 @@ const drawTraceTool: PcbToolSpec = {
     const drawnPoints = drawnPieces.flatMap((t, i) => (i ? t.points.slice(1) : t.points))
     const asPieces = drawnPieces.map((t) => ({ points: t.points, width: t.width, layer }))
     const end = drawnPoints[drawnPoints.length - 1]
-    if (input.via_at_end === true) next = { ...addVia(next, end, { locked: true, net }).project }
+    if (input.via_at_end === true) next = { ...addVia(next, end, { locked: lock, net }).project }
     const after = getPcbAnalysis(next)
     const netId = named.find((n) => n.name === net)!.id
     const on = drawnPieces.map((t) => after.traceNet.get(t.id))
@@ -1055,7 +1061,7 @@ const drawTraceTool: PcbToolSpec = {
       : ""
     return ok(
       next,
-      `Drew a ${len(width)} mm trace of ${net} on ${layer}${route ? ` ${route}` : ""}, ${mm(length)} mm long (${ids}), locked${input.via_at_end === true ? `, with a via at (${end.x}, ${end.y})` : ""}.${necked} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
+      `Drew a ${len(width)} mm trace of ${net} on ${layer}${route ? ` ${route}` : ""}, ${mm(length)} mm long (${ids})${lock ? ", locked" : ""}${input.via_at_end === true ? `, with a via at (${end.x}, ${end.y})` : ""}.${necked} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
       `Drew a ${len(width)} mm trace of ${net}`,
     )
   },

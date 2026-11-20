@@ -9,8 +9,9 @@ import { layerText, worldTexts } from "./texts"
 import type { BoardGraphic, BoardText, Project, Rotation, Vec2 } from "./types"
 
 // Moving and turning a selection that holds a group: everything in it goes as one, whatever it is (a part, a trace, a via, a drawing, a text, a dimension, an
-// image). A selection with no group is moved and turned by the PCB view's own rules, part by part, as before. What is locked stays where it is: a part,
-// a drawing, a text, a dimension or an image with its lock on, and everything under a locked group (`BOARD_ITEM::IsLocked` asks the parent group).
+// image). A selection with no group is moved and turned by the PCB view's own rules, part by part, as before. What is locked stays where it is: a drawing,
+// a text, a dimension or an image with its lock on, and everything under a locked group (`BOARD_ITEM::IsLocked` asks the parent group). A part's own lock
+// is not one of them: it keeps the part out of automatic layout (layout_pcb relayout_all, Re-pack), and a hand moves it.
 
 const touch = (p: Project): Project => ({ ...p, updatedAt: Date.now() })
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6 || 0
@@ -30,7 +31,7 @@ export function lockedInSelection(project: Project, selection: string[]): string
   const group = lockedByGroup(project)
   const by = split(selection)
   const out: string[] = []
-  for (const id of by.c) if (group.has(id) || project.components.find((c) => c.id === id)?.pcb.locked) out.push(`c:${id}`)
+  for (const id of by.c) if (group.has(id)) out.push(`c:${id}`)
   for (const id of by.t) if (group.has(id)) out.push(`t:${id}`)
   for (const id of by.v) if (group.has(id)) out.push(`v:${id}`)
   for (const id of by.g) if (group.has(id) || project.graphics?.find((g) => g.id === id)?.locked) out.push(`g:${id}`)
