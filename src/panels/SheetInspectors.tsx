@@ -8,7 +8,7 @@ import { setDirectiveClass, setDirectiveLength, setDirectiveShape, isNetclassFie
 import { applyStyle, drawingKind, LINE_DASHES, LINE_WEIGHTS, removeDrawings, reorderDrawings, rotateDrawing, updateDrawings } from "../model/drawings"
 import { aliasLookup } from "../model/busConnectivity"
 import { BusTooLarge, parseBusName, typedLabelName } from "../model/busNames"
-import { setBlockLocked, setLabelStyle } from "../model/schematicEdit"
+import { setLabelStyle } from "../model/schematicEdit"
 import { BUS_WIDTH, lookOfText, textLines } from "../model/sheetItems"
 import { SCH_TEXT } from "../model/symbols"
 import { isPortrait, ownTitleBlock, PAPER_LABEL, PAPER_SIZES, paperMm, paperOf, titleBlockOf, USER_PAPER_RANGE } from "../model/paper"
@@ -30,7 +30,7 @@ import {
 import { sheetUses, useAt, usesOfSheet } from "../model/sheets"
 import { projectApi } from "../store/projectStore"
 import { uiApi, useUi } from "../store/uiStore"
-import type { DirectiveShape, PaperSize, RuleAreaMark, SheetPin, SheetSymbol, DrawingStyle, DrawingTable, LabelShape, NetLabel, Project, SchematicBlock, SchematicDrawing, SheetStroke, TextLook } from "../model/types"
+import type { DirectiveShape, PaperSize, RuleAreaMark, SheetPin, SheetSymbol, DrawingStyle, DrawingTable, LabelShape, NetLabel, Project, SchematicDrawing, SheetStroke, TextLook } from "../model/types"
 import { getConnectivity } from "../store/analysis"
 import { Button, Field, Segmented } from "../ui/controls"
 import { ColorField, CommitInput, Group, LengthInput, Row, RuleGroup, Section, Switch, useLengthUnit } from "../ui/form"
@@ -38,8 +38,8 @@ import { cap, Swatches } from "./DrawingInspector"
 
 // The Inspector for labels (a net label, a global label or a port, in Altium's words: its text, what it joins, its shape, and
 // where something draws it its text style), sheet symbols and their entries, the sheet shown, what the importer brings (the
-// drawings a KiCad sheet gave: text, text boxes, lines, shapes, pictures, tables, dots, flags, with exact controls) and a
-// locked group. A part's flags are the Flags section of the part's Inspector (`Inspector.tsx`).
+// drawings a KiCad sheet gave: text, text boxes, lines, shapes, pictures, tables, dots, flags, with exact controls). A part's
+// flags are the Flags section of the part's Inspector (`Inspector.tsx`).
 
 const MM = 12.7
 const mm = (units: number | undefined, fallback: number) => String(Math.round((units ?? fallback) * MM * 10000) / 10000)
@@ -465,15 +465,6 @@ function TableCells({ item }: { item: DrawingTable }) {
   )
 }
 
-/** A group's lock. */
-export function BlockLock({ block }: { block: SchematicBlock }) {
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-[13px] text-ink">Locked</span>
-      <Switch label="Locked" checked={!!block.locked} onChange={(v) => commitHere((p) => setBlockLocked(p, block.id, v))} />
-    </div>
-  )
-}
 
 const SIDES: { value: SheetSide; label: string }[] = [
   { value: "left", label: "Left" },

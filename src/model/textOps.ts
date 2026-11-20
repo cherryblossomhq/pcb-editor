@@ -37,7 +37,6 @@ export interface TextPatch {
   /** A part's text only: false lets it turn upside down with the part. */
   upright?: boolean
   hide?: boolean
-  locked?: boolean
   /** `null` draws the text in KiCad's own stroke font: its font's name and the outlines KiCad drew it with are dropped (X19). */
   face?: null
   /** The angle on the board (degrees counter-clockwise). */
@@ -75,7 +74,6 @@ function applyAttrs<T extends BoardText | PartText>(t: T, patch: TextPatch, part
   setFlag(next, "bold", patch.bold)
   setFlag(next, "italic", patch.italic)
   setFlag(next, "knockout", patch.knockout)
-  setFlag(next, "locked", patch.locked)
   if (patch.hj !== undefined) {
     if (patch.hj) next.hj = patch.hj
     else delete next.hj
@@ -131,11 +129,11 @@ export function updateBoardTexts(project: Project, ids: string[], patch: TextPat
   })
 }
 
-/** Moves the board texts that are not locked by (dx, dy). */
+/** Moves the board texts by (dx, dy). A lock KiCad put on one holds nothing here. */
 export function moveBoardTexts(project: Project, ids: string[], dx: number, dy: number): Project {
   const set = new Set(ids)
-  if ((dx === 0 && dy === 0) || !project.texts?.some((t) => set.has(t.id) && !t.locked)) return project
-  return touch({ ...project, texts: project.texts.map((t) => (set.has(t.id) && !t.locked ? { ...t, x: r6(t.x + dx), y: r6(t.y + dy) } : t)) })
+  if ((dx === 0 && dy === 0) || !project.texts?.some((t) => set.has(t.id))) return project
+  return touch({ ...project, texts: project.texts.map((t) => (set.has(t.id) ? { ...t, x: r6(t.x + dx), y: r6(t.y + dy) } : t)) })
 }
 
 export function removeBoardTexts(project: Project, ids: string[]): Project {
@@ -195,7 +193,7 @@ export function updatePartText(project: Project, componentId: string, index: num
   })
 }
 
-/** Moves texts of parts by a displacement on the board; texts that are locked stay. */
+/** Moves texts of parts by a displacement on the board. */
 export function movePartTexts(project: Project, items: { component: string; index: number }[], dx: number, dy: number): Project {
   if (dx === 0 && dy === 0) return project
   let out = project
@@ -203,9 +201,9 @@ export function movePartTexts(project: Project, items: { component: string; inde
   for (const it of items) byComponent.set(it.component, (byComponent.get(it.component) ?? new Set()).add(it.index))
   for (const [id, indices] of byComponent) {
     out = withTexts(out, id, (texts, c) => {
-      if (!texts.some((t, i) => indices.has(i) && !t.locked)) return null
+      if (!texts.some((_, i) => indices.has(i))) return null
       const d = landDelta(c, { x: dx, y: dy })
-      return texts.map((t, i) => (indices.has(i) && !t.locked ? { ...t, x: r6(t.x + d.x), y: r6(t.y + d.y) } : t))
+      return texts.map((t, i) => (indices.has(i) ? { ...t, x: r6(t.x + d.x), y: r6(t.y + d.y) } : t))
     })
   }
   return out

@@ -118,22 +118,17 @@ export function marqueeTexts(project: Project, box: Box, vis: ShapeVisibility): 
 /** The selection ids of texts in a selection. */
 export const textIds = (selection: string[]): string[] => selection.filter((s) => parseTextId(s) !== null)
 
-/** The texts of a selection that are free to move (not locked), as board text ids and part text places. */
-export function movableTexts(project: Project, selection: string[]): { board: string[]; parts: { component: string; index: number }[]; locked: number } {
+/** The texts of a selection, as board text ids and part text places. */
+export function movableTexts(project: Project, selection: string[]): { board: string[]; parts: { component: string; index: number }[] } {
   const board: string[] = []
   const parts: { component: string; index: number }[] = []
-  let locked = 0
   const byId = new Map(worldTexts(project).map((t) => [t.id, t]))
   for (const id of textIds(selection)) {
     const t = byId.get(id)
     const parsed = parseTextId(id)
     if (!t || !parsed) continue
-    if (t.locked) {
-      locked++
-      continue
-    }
     if (parsed.kind === "board") board.push(parsed.text)
     else parts.push({ component: parsed.component, index: parsed.index })
   }
-  return { board, parts, locked }
+  return { board, parts }
 }

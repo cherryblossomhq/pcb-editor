@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { type Box } from "../src/lib/geometry"
-import { lockedInSelection, moveObjects } from "../src/model/groupMoves"
+import { moveObjects } from "../src/model/groupMoves"
 import { pasteItems } from "../src/model/schematicEdit"
 import { autoroute } from "../src/model/autoroute"
 import { exitCorridors } from "../src/model/autoplace"
@@ -376,8 +376,7 @@ describe("the locked flag", () => {
     let p = autoPlacePcb(mcuSheet())
     p = { ...p, components: p.components.map((c) => (c.ref === "U1" ? { ...c, pcb: { ...c.pcb, locked: true } } : c)) }
     const u1 = byRef(p, "U1")
-    // A hand moves it: its own lock holds nothing in a selection (only a locked group does).
-    expect(lockedInSelection(p, [`c:${u1.id}`])).toEqual([])
+    // A hand moves it, and it stays locked: the user never sees the lock, so it may never get in their way.
     const moved = moveObjects(p, [`c:${u1.id}`], 2, 0)
     expect(byRef(moved, "U1").pcb).toMatchObject({ x: u1.pcb.x + 2, locked: true })
     // A re-pack leaves it where it is, and says so.

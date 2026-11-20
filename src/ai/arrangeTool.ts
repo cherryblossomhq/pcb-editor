@@ -1,5 +1,5 @@
 import { boxesOverlap, round, snap } from "../lib/geometry"
-import { blockFrames, contentsOf, findBlock, lockedBlockOf, type BlockFrame } from "../model/blocks"
+import { blockFrames, contentsOf, findBlock, type BlockFrame } from "../model/blocks"
 import { moveDrawing, updateDrawings } from "../model/drawings"
 import { schematicBounds } from "../model/instances"
 import { dragSelection } from "../model/schematicEdit"
@@ -114,9 +114,6 @@ export const arrangeBlocksTool: ToolSpec = {
     })
     const order = layout.flat()
     if (!moving.length) return ok(project, `The blocks are already in those rows. Frames: ${order.map(frameText).join("; ")}.`, "Blocks already arranged")
-
-    const locked = lockedBlockOf(project, moving.flatMap((f) => f.contents.components))
-    if (locked) return fail(project, `${locked} is a locked group, so its parts can't be moved. Unlock it first, or leave it out.`)
 
     // Blocks are moved one at a time, and one dropped on its new place could land on another not
     // moved yet: a pin on its wire, a stray part put in line. So with more than one to move, they

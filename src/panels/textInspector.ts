@@ -15,7 +15,6 @@ export interface TextFacts {
   italic: boolean | typeof MIXED
   mirror: boolean | typeof MIXED
   knockout: boolean | typeof MIXED
-  locked: boolean | typeof MIXED
   hide: boolean | typeof MIXED
   upright: boolean | typeof MIXED
   hj: -1 | 0 | 1 | typeof MIXED
@@ -57,7 +56,6 @@ export function textFacts(texts: WorldText[]): TextFacts {
     italic: common(texts.map((t) => t.italic)) ?? false,
     mirror: common(texts.map((t) => t.mirror)) ?? false,
     knockout: common(texts.map((t) => t.knockout)) ?? false,
-    locked: common(texts.map((t) => t.locked)) ?? false,
     hide: common(texts.map((t) => t.hidden)) ?? false,
     upright: common(texts.map((t) => t.upright)) ?? false,
     hj: common(texts.map((t) => t.hj)) ?? 0,

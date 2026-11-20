@@ -1,9 +1,9 @@
-import { createGroup, expandToGroups, memberOfSelection, setGroupLocked, topGroup, ungroup } from "../../model/boardObjects"
+import { createGroup, expandToGroups, memberOfSelection, topGroup, ungroup } from "../../model/boardObjects"
 import type { PcbGroup, Project } from "../../model/types"
 import { projectApi } from "../../store/projectStore"
 import { uiApi } from "../../store/uiStore"
 
-// What the PCB view does with groups, from the keys, the Inspector and the menus: group the selection, take a group apart, lock it. Each is one undo step.
+// What the PCB view does with groups, from the keys, the Inspector and the menus: group the selection, take a group apart. Each is one undo step.
 
 /** The outermost groups the selection is in, each once. */
 export function selectedGroups(project: Project, selection: string[]): PcbGroup[] {
@@ -37,15 +37,5 @@ export function ungroupSelected(): boolean {
   const tops = selectedGroups(p, uiApi().selection)
   if (!tops.length) return false
   projectApi().commit((x) => tops.reduce((acc, g) => ungroup(acc, g.id), x))
-  return true
-}
-
-/** Locks or unlocks the groups the selection is in: everything in a locked group stays where it is. */
-export function lockSelectedGroups(locked: boolean): boolean {
-  const p = projectApi().project
-  if (!p) return false
-  const tops = selectedGroups(p, uiApi().selection)
-  if (!tops.length) return false
-  projectApi().commit((x) => tops.reduce((acc, g) => setGroupLocked(acc, g.id, locked), x))
   return true
 }

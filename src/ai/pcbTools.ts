@@ -380,7 +380,7 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     if (shorts.length) {
       return fail(
         project,
-        `Nothing was changed: the move would leave ${shorts.slice(0, 4).join("; ")}, from locked copper or the pads themselves. Unlock or clear_routing that copper, pick another spot, or use another rotation. ${refused.length ? `Not changed: ${refused.join("; ")}` : ""}`.trim(),
+        `Nothing was changed: the move would leave ${shorts.slice(0, 4).join("; ")}, from locked copper or the pads themselves. clear_routing that copper (include_locked for locked copper), pick another spot, or use another rotation. ${refused.length ? `Not changed: ${refused.join("; ")}` : ""}`.trim(),
       )
     }
     const after = getPcbAnalysis(next).violations.filter(
@@ -1177,7 +1177,7 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
       return d ? `${c.ref}: designator placed for you on ${d.side === "bottom" ? "B" : "F"}.SilkS at (${len(d.x)}, ${len(d.y)}), ${len(d.size)} mm${d.rot ? `, angle ${d.rot}` : ""}` : `${c.ref} has no designator on the board`
     }
     const t = partTextWorld(now, now.texts![index], index, count())
-    return `${c.ref}: ${what} on ${t.layer} at (${len(round(t.x, 3))}, ${len(round(t.y, 3))}), ${len(round(t.size, 3))} mm${t.drawRot ? `, angle ${len(round(t.drawRot, 2))}` : ""}${t.hidden ? ", hidden" : ""}${t.locked ? ", locked" : ""}`
+    return `${c.ref}: ${what} on ${t.layer} at (${len(round(t.x, 3))}, ${len(round(t.y, 3))}), ${len(round(t.size, 3))} mm${t.drawRot ? `, angle ${len(round(t.drawRot, 2))}` : ""}${t.hidden ? ", hidden" : ""}`
   }
 
   const done: string[] = []
@@ -1223,10 +1223,6 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
       continue
     }
     const text = partTextWorld(now, now.texts![index], index, count())
-    if (text.locked && (x !== undefined || y !== undefined || rot !== undefined)) {
-      refused.push(`${c.ref}'s ${what} is locked; unlock it in the Inspector first`)
-      continue
-    }
     const style = defaultTextStyle(layer ?? text.layer)
     next = updatePartText(next, c.id, index, {
       ...(x !== undefined ? { x } : {}),

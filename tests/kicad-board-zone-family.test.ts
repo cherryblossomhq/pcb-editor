@@ -356,11 +356,11 @@ describe("editing", () => {
     expect(setZoneSurface(rule, "m1", ["bottom"], ["B.Mask"]).zones[0].layers).toBeUndefined()
   })
 
-  it("a locked zone stays where it is, and a zone is removed like any other", () => {
+  it("a zone KiCad locked is changed and removed like any other", () => {
     const p = base()
     const locked = updateZone(p, "m1", { locked: true })
-    expect(setZoneSurface(locked, "m1", [], ["B.Mask"])).toBe(locked)
-    expect(removeZones(p, ["m1"]).zones).toHaveLength(0)
+    expect(setZoneSurface(locked, "m1", [], ["B.Mask"]).zones[0]).toMatchObject({ other: ["B.Mask"], locked: true })
+    expect(removeZones(locked, ["m1"]).zones).toHaveLength(0)
   })
 
   it("changing the number of copper layers keeps it, and so does taking an inner layer away from a rule area that has one", () => {

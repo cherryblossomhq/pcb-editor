@@ -1,5 +1,5 @@
 import { rotate90, round } from "../lib/geometry"
-import { dimensionBox, imageBox, lockedByGroup, memberOfSelection, moveDimension, moveImages, pivotOf, rotateDimension } from "./boardObjects"
+import { dimensionBox, imageBox, memberOfSelection, moveDimension, moveImages, pivotOf, rotateDimension } from "./boardObjects"
 import { carryGenerators } from "./generators"
 import { findPart } from "./library"
 import { isPhysical, pcbCourtyard } from "./instances"
@@ -9,9 +9,9 @@ import { layerText, worldTexts } from "./texts"
 import type { BoardGraphic, BoardText, Project, Rotation, Vec2 } from "./types"
 
 // Moving and turning a selection that holds a group: everything in it goes as one, whatever it is (a part, a trace, a via, a drawing, a text, a dimension, an
-// image). A selection with no group is moved and turned by the PCB view's own rules, part by part, as before. What is locked stays where it is: a drawing,
-// a text, a dimension or an image with its lock on, and everything under a locked group (`BOARD_ITEM::IsLocked` asks the parent group). A part's own lock
-// is not one of them: it keeps the part out of automatic layout (layout_pcb relayout_all, Re-pack), and a hand moves it.
+// image). A selection with no group is moved and turned by the PCB view's own rules, part by part, as before. No lock holds anything here: a lock keeps a
+// part or copper out of automatic layout only (Re-pack, layout_pcb relayout_all, routing from scratch), and the lock a KiCad board brought on a drawing,
+// a text, a dimension, an image, a zone or a group binds nothing in the editor.
 
 const touch = (p: Project): Project => ({ ...p, updatedAt: Date.now() })
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6 || 0
@@ -26,26 +26,10 @@ function split(selection: string[]) {
   return by
 }
 
-/** What of a selection is held in place by a lock, as selection ids. */
-export function lockedInSelection(project: Project, selection: string[]): string[] {
-  const group = lockedByGroup(project)
-  const by = split(selection)
-  const out: string[] = []
-  for (const id of by.c) if (group.has(id)) out.push(`c:${id}`)
-  for (const id of by.t) if (group.has(id)) out.push(`t:${id}`)
-  for (const id of by.v) if (group.has(id)) out.push(`v:${id}`)
-  for (const id of by.g) if (group.has(id) || project.graphics?.find((g) => g.id === id)?.locked) out.push(`g:${id}`)
-  for (const id of by.x) if (group.has(id) || project.texts.find((t) => t.id === id)?.locked) out.push(`x:${id}`)
-  for (const id of by.m) if (group.has(id) || project.dimensions?.find((d) => d.id === id)?.locked) out.push(`m:${id}`)
-  for (const id of by.i) if (group.has(id) || project.images?.find((m) => m.id === id)?.locked) out.push(`i:${id}`)
-  return out
-}
-
-/** Moves everything in a selection that is not locked by (dx, dy). The same project when nothing moves. */
+/** Moves everything in a selection by (dx, dy). The same project when nothing moves. */
 export function moveObjects(project: Project, selection: string[], dx: number, dy: number): Project {
   if (dx === 0 && dy === 0) return project
-  const held = new Set(lockedInSelection(project, selection))
-  const by = split(selection.filter((s) => !held.has(s)))
+  const by = split(selection)
   const c = new Set(by.c)
   const t = new Set(by.t)
   const v = new Set(by.v)
@@ -112,20 +96,19 @@ const turnGraphic = (g: BoardGraphic, turn: (p: Vec2) => Vec2): BoardGraphic => 
 
 export interface TurnResult {
   project: Project
-  /** What was left as it was: locked things, and a picture, which cannot be turned. */
+  /** What was left as it was: a picture, which cannot be turned. */
   notes: string[]
 }
 
 /**
- * Turns everything in a selection a quarter turn counter-clockwise about the middle of its box, as one body. A locked part, drawing, text, dimension or
- * image stays where it is, and an image is moved round the pivot but not turned: the editor holds no angle for a picture.
+ * Turns everything in a selection a quarter turn counter-clockwise about the middle of its box, as one body. An image is moved round the pivot but not
+ * turned: the editor holds no angle for a picture.
  */
 export function rotateObjects(project: Project, selection: string[]): TurnResult | null {
   const box = selectionBounds(project, selection)
   if (!box) return null
   const pivot = pivotOf(box)
-  const held = new Set(lockedInSelection(project, selection))
-  const by = split(selection.filter((s) => !held.has(s)))
+  const by = split(selection)
   const turn = (p: Vec2): Vec2 => {
     const r = rotate90({ x: p.x - pivot.x, y: p.y - pivot.y }, 90)
     return { x: r6(pivot.x + r.x), y: r6(pivot.y + r.y) }
@@ -138,7 +121,6 @@ export function rotateObjects(project: Project, selection: string[]): TurnResult
   const m = new Set(by.m)
   const i = new Set(by.i)
   const notes: string[] = []
-  if (held.size) notes.push(`${held.size} locked ${held.size === 1 ? "object stays" : "objects stay"} where ${held.size === 1 ? "it is" : "they are"}`)
   if (i.size) notes.push(`${i.size === 1 ? "A reference image is" : `${i.size} reference images are`} moved round the pivot, not turned`)
   const next: Project = {
     ...project,

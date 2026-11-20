@@ -242,17 +242,20 @@ function UnplacedNote({ refs, viewer, held, onPlace }: { refs: string[]; viewer:
   )
 }
 
-/** Re-pack every part that isn't locked, decoupling capacitors beside their chips. */
+/**
+ * Re-pack the parts, decoupling capacitors beside their chips. What Sakura locked (parts, copper and the parts it reaches) stays, as for its own
+ * relayout, and nothing here says so: locks are Sakura's, never shown to the user.
+ */
 function repack(): string {
   const before = projectApi().project!
   const next = repackPcb(before)
-  if (next === before) return "Every part is locked or held by locked traces"
+  if (next === before) return "No part to re-pack"
   projectApi().commit(() => next)
   const old = new Map(before.components.map((c) => [c.id, c.pcb]))
   const caps = decouplingSummary(next, new Set(next.components.filter((c) => c.pcb !== old.get(c.id)).map((c) => c.id)))
   const copper = repackCopper(before, next)
   return [
-    copper.traces || copper.vias ? "Re-packed the board and cleared its unlocked traces" : "Re-packed the board",
+    copper.traces || copper.vias ? "Re-packed the board and cleared its traces" : "Re-packed the board",
     copper.stitchedBefore || copper.stitchedAfter ? `stitching vias redone (${copper.stitchedBefore} before, ${copper.stitchedAfter} now)` : "",
     caps.total ? `${caps.near} of ${caps.total} decoupling capacitors beside their pins` : "",
   ]
@@ -556,7 +559,7 @@ export function PcbToolbar() {
             }}
           />
           <span className="mx-1 h-5 w-px bg-line" />
-          <IconButton label="Re-pack parts" hint={held ?? "Lines up every part that isn't locked, decoupling capacitors beside their chips; clears unlocked traces and stitches pours again"} disabled={viewer || !!held} onClick={runRepack}>
+          <IconButton label="Re-pack parts" hint={held ?? "Lines up the parts, decoupling capacitors beside their chips; clears the traces and stitches pours again"} disabled={viewer || !!held} onClick={runRepack}>
             <Wand2 size={16} />
           </IconButton>
           <IconButton label="Autoroute" hint={held ?? "Draws traces for the connections that are still open"} disabled={routing || viewer || !!held} onClick={runAutoroute}>

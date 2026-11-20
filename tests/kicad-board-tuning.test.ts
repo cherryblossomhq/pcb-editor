@@ -219,10 +219,12 @@ describe("X21 edits", () => {
     expect(g.gen).toBeDefined()
   })
 
-  it("a locked pattern does not move, and neither does its layout", () => {
+  it("a pattern KiCad locked moves by hand like any other, its layout with it, and keeps its lock for the export", () => {
     const p = imported(withPattern("(locked yes)"))
     const t = p.traces[0].id
-    expect(moveObjects(p, [`t:${t}`], 2, 3)).toBe(p)
+    const moved = moveObjects(p, [`t:${t}`], 2, 3)
+    expect(moved.groups![0].gen!.props.origin).toEqual({ xy: [12, -2] })
+    expect(moved.groups![0].locked).toBe(true)
   })
 
   it("taking the group apart leaves plain tracks", () => {

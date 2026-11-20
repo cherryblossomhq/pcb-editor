@@ -1,8 +1,8 @@
 import { DEFAULT_PAPER } from "../src/model/paper"
 import { describe, expect, it } from "vitest"
 import { dimensionDrawing, dimensionText, dimensionShapes, valueText, DEFAULT_EXTENSION_HEIGHT_IU } from "../src/model/dimensions"
-import { addDimension, createGroup, expandToGroups, groupSelection, leafMembers, lockedByGroup, moveDimension, newDimension, patchDimension, pruneGroups, remapPartGroups, removeDimensions, rotateDimension, setGroupLocked, topGroup, touchesGroup, ungroup, updateDimensions } from "../src/model/boardObjects"
-import { lockedInSelection, moveObjects, rotateObjects, selectionBounds } from "../src/model/groupMoves"
+import { addDimension, createGroup, expandToGroups, groupSelection, leafMembers, moveDimension, newDimension, pruneGroups, remapPartGroups, removeDimensions, rotateDimension, topGroup, touchesGroup, ungroup, updateDimensions } from "../src/model/boardObjects"
+import { moveObjects, rotateObjects, selectionBounds } from "../src/model/groupMoves"
 import { addTrace, addVia, createProject } from "../src/model/ops"
 import { addGraphic } from "../src/model/shapeOps"
 import { migrateProjectFile, parseProjectFile, PROJECT_FILE_VERSION, serializeProject } from "../src/model/projectFile"
@@ -183,18 +183,17 @@ describe("editing dimensions", () => {
   it("adds one with an id of its own, patches what is valid and ignores what is not", () => {
     const { project, dimension } = addDimension(base(), newDimension("aligned", "F.SilkS", { x: 0, y: 0 }, { x: 10, y: 0 }, { height: 2 }))
     expect(project.dimensions).toHaveLength(1)
-    const p2 = updateDimensions(project, [dimension.id], { precision: 2, units: 1, prefix: "A", layer: "nonsense", thickness: -1, height: 4, locked: true })
+    const p2 = updateDimensions(project, [dimension.id], { precision: 2, units: 1, prefix: "A", layer: "nonsense", thickness: -1, height: 4 })
     const d = p2.dimensions![0]
-    expect(d).toMatchObject({ precision: 2, units: 1, prefix: "A", layer: "F.SilkS", height: 4, locked: true })
+    expect(d).toMatchObject({ precision: 2, units: 1, prefix: "A", layer: "F.SilkS", height: 4 })
     expect(d.thickness).toBe(dimension.thickness)
     expect(updateDimensions(project, ["nope"], { precision: 1 })).toBe(project)
-    // a patch that clears: no prefix, no lock, no height
-    const p3 = updateDimensions(p2, [dimension.id], { prefix: null, locked: false, height: 0 })
+    // a patch that clears: no prefix, no height
+    const p3 = updateDimensions(p2, [dimension.id], { prefix: null, height: 0 })
     expect(p3.dimensions![0]).not.toHaveProperty("prefix")
-    expect(p3.dimensions![0]).not.toHaveProperty("locked")
     expect(p3.dimensions![0]).not.toHaveProperty("height")
   })
-  it("moves with its points and its text, unless locked, and turns a quarter turn with an orthogonal one changing its axis", () => {
+  it("moves with its points and its text, and turns a quarter turn with an orthogonal one changing its axis", () => {
     const d = dim("orthogonal", { x: 0, y: 0 }, { x: 10, y: -5 }, { height: 2, x: 5, y: -1 })
     const m = moveDimension(d, 1, 2)
     expect(m.a).toEqual({ x: 1, y: 2 })
@@ -209,7 +208,8 @@ describe("editing dimensions", () => {
     const again = rotateDimension(turned, { x: 0, y: 0 })
     expect(again.vertical).toBeUndefined()
     expect(again.height).toBe(-2)
-    expect(patchDimension(d, { locked: true }).locked).toBe(true)
+    // A lock KiCad put on it holds nothing in the editor.
+    expect(moveDimension({ ...d, locked: true }, 1, 2).a).toEqual({ x: 1, y: 2 })
   })
   it("deletes", () => {
     const { project, dimension } = addDimension(base(), newDimension("center", "Dwgs.User", { x: 0, y: 0 }, { x: 1, y: 0 }))
@@ -343,17 +343,6 @@ describe("a group of board items", () => {
     expect(ungroup(apart, apart.groups![0].id).groups).toBeUndefined()
     expect(ungroup(apart, "nope")).toBe(apart)
   })
-  it("locks everything in it, at any depth, whatever the items' own flags say", () => {
-    const { p, ids } = scene()
-    const inner = createGroup(p, [`t:${ids.t}`, `v:${ids.v}`])!
-    const outer = createGroup(inner.project, [`t:${ids.t}`, `g:${ids.g}`])!
-    const locked = setGroupLocked(outer.project, outer.group.id, true)
-    expect([...lockedByGroup(locked)].sort()).toEqual([ids.t, ids.v, ids.g].sort())
-    expect(lockedByGroup(setGroupLocked(locked, outer.group.id, false)).size).toBe(0)
-    // locking the inner group alone locks only its members
-    expect([...lockedByGroup(setGroupLocked(outer.project, inner.group.id, true))].sort()).toEqual([ids.t, ids.v].sort())
-    expect(lockedInSelection(locked, [`t:${ids.t}`, `m:${ids.m}`])).toEqual([`t:${ids.t}`])
-  })
   it("loses what is deleted, and goes when nothing is left in it; a project with no group is returned as it is", () => {
     const { p, ids } = scene()
     expect(pruneGroups(p)).toBe(p)
@@ -367,7 +356,7 @@ describe("a group of board items", () => {
     const gone = pruneGroups({ ...nested.project, traces: [], vias: [], graphics: [] })
     expect(gone.groups).toBeUndefined()
   })
-  it("moves as one: every kind of object goes, a locked group stays, and a locked drawing stays within a free group while a locked part goes", () => {
+  it("moves as one: every kind of object goes, locked or not, in a locked group or not", () => {
     const { p, ids } = scene()
     const { project, group } = createGroup(p, [`t:${ids.t}`, `v:${ids.v}`, `g:${ids.g}`, `m:${ids.m}`, `c:${ids.c}`])!
     const sel = groupSelection(project, group)
@@ -377,13 +366,18 @@ describe("a group of board items", () => {
     expect(moved.components[0].pcb).toMatchObject({ x: 22, y: 23 })
     expect(moved.dimensions![0].a).toEqual({ x: 2, y: 13 })
     expect((moved.graphics![0] as { a: { x: number } }).a.x).toBe(3)
-    expect(moveObjects(setGroupLocked(project, group.id, true), sel, 2, 3).traces[0].points[0]).toEqual({ x: 0, y: 0 })
-    const withLock = { ...project, components: [{ ...project.components[0], pcb: { ...project.components[0].pcb, locked: true as const } }], graphics: project.graphics!.map((g) => ({ ...g, locked: true as const })) }
+    // A lock keeps things out of automatic layout only (a part's), or holds nothing at all (KiCad's on a group or a drawing): a hand moves them all.
+    const withLock = {
+      ...project,
+      groups: project.groups!.map((g) => ({ ...g, locked: true as const })),
+      components: [{ ...project.components[0], pcb: { ...project.components[0].pcb, locked: true as const } }],
+      graphics: project.graphics!.map((g) => ({ ...g, locked: true as const })),
+    }
     const part = moveObjects(withLock, sel, 1, 1)
-    // A part's lock keeps it out of automatic layout only, so it goes with its group, still locked; a drawing's lock holds it.
     expect(part.components[0].pcb).toMatchObject({ x: 21, locked: true })
-    expect((part.graphics![0] as { a: { x: number } }).a.x).toBe(1)
+    expect((part.graphics![0] as { a: { x: number } }).a.x).toBe(2)
     expect(part.vias[0].x).toBe(6)
+    expect(part.traces[0].points[0]).toEqual({ x: 1, y: 1 })
     expect(moveObjects(project, sel, 0, 0)).toBe(project)
   })
   it("turns as one body a quarter turn counter-clockwise about the middle of its box", () => {

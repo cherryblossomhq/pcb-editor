@@ -322,19 +322,12 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
       {flat && <p className="text-[12px] text-ink-3">{filledAreaHelp(others)}</p>}
       {!rule && !flat && <p className="text-[12px] text-ink-3">The copper is filled again as soon as the zone or the copper round it changes (as you let go of a drag): gap {fmt(set.clearance)}, thinnest copper {fmt(set.minWidth)}.</p>}
       <p className="text-[12px] text-ink-3">Drag a square to move a corner, a dot on an edge to add one, the zone's edge to move the whole zone, right-click a corner to remove it. Delete removes the zone.</p>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[12.5px] text-ink-2" title="A locked zone stays as it is when it is dragged or edited">
-          Locked
-        </span>
-        <Switch label="Locked" checked={!!zone.locked} onChange={(on) => patch({ locked: on ? true : undefined })} />
-      </div>
       <Button
         variant="danger"
         onClick={() => {
           projectApi().commit((x) => removeZones(x, [zone.id]))
           uiApi().clearSelection()
         }}
-        disabled={zone.locked}
       >
         <Trash2 size={14} /> Delete {rule ? "keepout" : flat ? "area" : "zone"}
       </Button>

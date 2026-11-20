@@ -2228,7 +2228,6 @@ function polygonZone(project: Project, input: Record<string, unknown>): ToolOutc
   if (typeof input.id === "string") {
     const z = project.zones.find((x) => x.id === input.id)
     if (!z) return fail(project, `There is no zone with id ${input.id}`)
-    if (z.locked) return fail(project, "That zone is locked")
     if (input.remove === true) return ok(removeZones(project, [z.id]), "Removed the zone.", "Removed zone")
     let next = project
     if (points) {

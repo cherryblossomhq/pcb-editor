@@ -68,7 +68,7 @@ export function ZoneOutlines({ project, selected, px, active }: { project: Proje
         )
       })}
       {zones
-        .filter((z) => selected.has(`z:${z.id}`) && !z.locked)
+        .filter((z) => selected.has(`z:${z.id}`))
         .flatMap((z) => [
           ...zoneCorners(z).map((c) => <rect key={`${z.id}:${c.ring}:${c.index}`} x={c.at.x - 3.5 * px} y={c.at.y - 3.5 * px} width={7 * px} height={7 * px} fill="#fff" stroke={PCB.select} strokeWidth={px} />),
           ...(z.outline ?? []).flatMap((p, ring) =>

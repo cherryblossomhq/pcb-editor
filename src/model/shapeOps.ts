@@ -13,14 +13,13 @@ import type { BoardGraphic, BoardShape, FootprintDef, Project, ShapeDash, Vec2 }
 const touch = (p: Project): Project => ({ ...p, updatedAt: Date.now() })
 const r6 = (n: number) => Math.round(n * 1e6) / 1e6 || 0
 
-/** What can be changed on a drawing without changing what it is. `null` for dash, net or lock clears it. */
+/** What can be changed on a drawing without changing what it is. `null` for dash or net clears it. */
 export interface ShapePatch {
   layer?: string
   width?: number
   dash?: ShapeDash | null
   fill?: boolean
   net?: string | null
-  locked?: boolean
 }
 
 export function patchShape<T extends BoardShape>(shape: T, patch: ShapePatch): T {
@@ -38,10 +37,6 @@ export function patchShape<T extends BoardShape>(shape: T, patch: ShapePatch): T
   if (patch.net !== undefined) {
     if (patch.net && patch.net.trim()) next.net = patch.net.trim()
     else delete next.net
-  }
-  if (patch.locked !== undefined) {
-    if (patch.locked) next.locked = true
-    else delete next.locked
   }
   return next as T
 }
@@ -65,11 +60,11 @@ export function updateGraphics(project: Project, ids: string[], patch: ShapePatc
   return touch({ ...project, graphics: project.graphics.map((g) => (set.has(g.id) ? patchShape(g, patch) : g)) })
 }
 
-/** Moves the drawings that are not locked; a locked one stays where it is. */
+/** Moves the drawings. A lock KiCad put on one holds nothing here. */
 export function moveGraphics(project: Project, ids: string[], dx: number, dy: number): Project {
   const set = new Set(ids)
-  if (!project.graphics?.some((g) => set.has(g.id) && !g.locked) || (dx === 0 && dy === 0)) return project
-  return touch({ ...project, graphics: project.graphics.map((g) => (set.has(g.id) && !g.locked ? moveShape(g, dx, dy) : g)) })
+  if (!project.graphics?.some((g) => set.has(g.id)) || (dx === 0 && dy === 0)) return project
+  return touch({ ...project, graphics: project.graphics.map((g) => (set.has(g.id) ? moveShape(g, dx, dy) : g)) })
 }
 
 export function removeGraphics(project: Project, ids: string[]): Project {
@@ -109,7 +104,7 @@ export function updateLandShapes(project: Project, land: string, indices: number
 export function moveLandShapes(project: Project, land: string, indices: number[], dx: number, dy: number): Project {
   const set = new Set(indices)
   if (dx === 0 && dy === 0) return project
-  return withLand(project, land, (shapes) => (shapes.some((s, i) => set.has(i) && !s.locked) ? shapes.map((s, i) => (set.has(i) && !s.locked ? moveShape(s, dx, dy) : s)) : shapes))
+  return withLand(project, land, (shapes) => (shapes.some((_, i) => set.has(i)) ? shapes.map((s, i) => (set.has(i) ? moveShape(s, dx, dy) : s)) : shapes))
 }
 
 export function removeLandShapes(project: Project, land: string, indices: number[]): Project {

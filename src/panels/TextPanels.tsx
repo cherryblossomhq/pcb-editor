@@ -123,7 +123,6 @@ function TextFields({ texts, project }: { texts: WorldText[]; project: Project }
       {switchRow("Knockout", "A filled box with the letters cut out of it", f.knockout, (knockout) => edit({ knockout }))}
       {f.allPart && switchRow("Hidden", "A hidden text is neither drawn nor plotted", f.hide, (hide) => edit({ hide }))}
       {f.allPart && switchRow("Keep upright", "Turns upside-down text half a turn so it reads from the bottom or the right", f.upright, (upright) => edit({ upright }))}
-      {switchRow("Locked", "A locked text stays where it is when it is moved", f.locked, (locked) => edit({ locked }))}
       {f.anyBox && <p className="text-[12px] text-ink-2">A text box wraps its text inside its rectangle.</p>}
       {fontNotes(project, texts).map((note) => (
         <p key={note} className="text-[12px] text-ink-2">

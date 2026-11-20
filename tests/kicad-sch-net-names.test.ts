@@ -9,14 +9,13 @@ import { computeConnectivity, pinKey } from "../src/model/connectivity"
 import { EXAMPLES } from "../src/model/examples"
 import { runErc } from "../src/model/erc"
 import { importKicadSchematic } from "../src/model/kicad/schematic"
-import { lockedBlockOf } from "../src/model/blocks"
 import { labelGeometry } from "../src/model/labelShapes"
 import { moveSchematicItems, removeItems } from "../src/model/ops"
 import { partFindings } from "../src/model/partChecks"
 import { parseProjectFile, serializeProject } from "../src/model/projectFile"
 import { drawingBounds, hitDrawing, moveDrawing, updateDrawings } from "../src/model/drawings"
 import { inBom, onBoard, setFlags } from "../src/model/partFlags"
-import { pasteItems, rekeyAutoNets, renameReference, setBlockLocked, setLabelStyle } from "../src/model/schematicEdit"
+import { pasteItems, rekeyAutoNets, renameReference, setLabelStyle } from "../src/model/schematicEdit"
 import { boxTextAt, imageSize } from "../src/model/sheetItems"
 import { decodeBase64, sha256Hex } from "../src/lib/imageFacts"
 import { rememberImage } from "../src/store/imageFiles"
@@ -208,7 +207,6 @@ describe("S4: the sheet's drawings, held at the file's numbers", () => {
     expect(w.look).toMatchObject({ dash: "dash", color: "#ff0000" })
     expect(w.look?.width).toBeCloseTo(0.5 / 12.7, 5)
     expect(project.blocks?.[0]).toMatchObject({ name: "Fixed", locked: true })
-    expect(lockedBlockOf(project, project.components.map((c) => c.id))).toBe("Fixed")
   })
 
   it("counts no S4 node as imported without holding it", () => {
@@ -411,12 +409,13 @@ describe("the carry-overs of the 3b-i review", () => {
 })
 
 describe("locked groups", () => {
-  it("unlock and lock", () => {
+  it("hold nothing: the parts move like any block's, and the lock is kept for the KiCad export", () => {
     const { project } = imp(rich())
-    const b = project.blocks![0]
-    const open = setBlockLocked(project, b.id, false)
-    expect(lockedBlockOf(open, project.components.map((c) => c.id))).toBeNull()
-    expect(lockedBlockOf(setBlockLocked(open, b.id, true), project.components.map((c) => c.id))).toBe("Fixed")
+    const res = runTool(project, "edit_block", { block: "Fixed", move_by: { x: 2, y: 0 } })
+    expect(res.isError, res.result).toBeFalsy()
+    const r1 = (p: Project) => p.components.find((c) => c.ref === "R1")!.sch.x
+    expect(r1(res.project)).toBeCloseTo(r1(project) + 2, 6)
+    expect(res.project.blocks![0].locked).toBe(true)
   })
 })
 

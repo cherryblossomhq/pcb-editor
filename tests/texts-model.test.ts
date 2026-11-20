@@ -121,9 +121,9 @@ describe("editing board text", () => {
     // the editor's own text is not touched by any of it
     expect(updateBoardTexts(p4, p0.texts.map((t) => t.id), { text: "no" }).texts.slice(0, p0.texts.length)).toEqual(p0.texts)
   })
-  it("a locked text stays where it is; an invalid change is refused", () => {
+  it("a text KiCad locked moves all the same; an invalid change is refused", () => {
     const { project, text } = addBoardText(blinker(), { layer: "F.SilkS", text: "x", x: 0, y: 0, rot: 0, size: 1, locked: true })
-    expect(moveBoardTexts(project, [text.id], 3, 3)).toBe(project)
+    expect(moveBoardTexts(project, [text.id], 3, 3).texts.at(-1)).toMatchObject({ x: 3, y: 3, locked: true })
     expect(updateBoardTexts(project, [text.id], { layer: "Nowhere", size: -2, w: 0 }).texts.at(-1)).toMatchObject({ layer: "F.SilkS", size: 1 })
   })
   it("ids stay unique when one was removed", () => {
@@ -167,14 +167,15 @@ describe("editing a part's text", () => {
     // in the land, the layer is the part's own side's
     expect(q.components.find((c) => c.id === id)!.texts![index].layer).toBe("F.Fab")
   })
-  it("a displacement on the board moves the text by the same in the land turned back; a locked text stays", () => {
+  it("a displacement on the board moves the text by the same in the land turned back, locked or not", () => {
     const { p, id, index } = flipped()
     const moved = movePartTexts(p, [{ component: id, index }], 2, 1)
     const a = world(p, id, index)
     const b = world(moved, id, index)
     expect([round(b.x - a.x), round(b.y - a.y)]).toEqual([2, 1])
-    const locked = updatePartText(p, id, index, { locked: true })
-    expect(movePartTexts(locked, [{ component: id, index }], 2, 1)).toBe(locked)
+    const locked = { ...p, components: p.components.map((c) => (c.id === id ? { ...c, texts: c.texts!.map((t, i) => (i === index ? { ...t, locked: true as const } : t)) } : c)) }
+    const b2 = world(movePartTexts(locked, [{ component: id, index }], 2, 1), id, index)
+    expect([round(b2.x - a.x), round(b2.y - a.y)]).toEqual([2, 1])
   })
   it("removes a part's own text and keeps its reference and value", () => {
     const { p, id, index } = flipped()
@@ -294,13 +295,13 @@ describe("the PCB view's rules for text", () => {
     const ids = marqueeTexts(p, { minX: -50, minY: -50, maxX: 12, maxY: 50 }, vis)
     expect(ids.sort()).toEqual(worldTexts(p).slice(0, 2).map((t) => t.id).sort())
   })
-  it("moves what is not locked, and says how many are locked", () => {
+  it("moves every selected text, a locked one too", () => {
     let p = sample()
     const [a, b] = worldTexts(p)
-    p = updateBoardTexts(p, [(b.source as { id: string }).id], { locked: true })
+    const bid = (b.source as { id: string }).id
+    p = { ...p, texts: p.texts.map((t) => (t.id === bid ? { ...t, locked: true as const } : t)) }
     const m = movableTexts(p, [a.id, b.id, "c:x"])
-    expect(m.board).toEqual([(a.source as { id: string }).id])
-    expect(m.locked).toBe(1)
+    expect(m.board).toEqual([(a.source as { id: string }).id, bid])
     expect(textIds([a.id, "c:x", "g:1", partTextId("c", 0)])).toEqual([a.id, partTextId("c", 0)])
   })
   it("a new text starts at 1 mm and 0.15 mm, and on copper at 1.5 mm and 0.3 mm", () => {

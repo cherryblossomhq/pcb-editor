@@ -451,17 +451,3 @@ export function setLabelStyle(project: Project, id: string, change: { name?: str
   if (!next.look) delete next.look
   return { ...project, updatedAt: Date.now(), labels: project.labels.map((x) => (x.id === id ? next : x)) }
 }
-
-/** A group locked or unlocked. */
-export function setBlockLocked(project: Project, id: string, locked: boolean): Project {
-  return {
-    ...project,
-    updatedAt: Date.now(),
-    blocks: project.blocks?.map((b) => {
-      if (b.id !== id) return b
-      const { locked: _was, ...rest } = b
-      void _was
-      return locked ? { ...rest, locked: true as const } : rest
-    }),
-  }
-}

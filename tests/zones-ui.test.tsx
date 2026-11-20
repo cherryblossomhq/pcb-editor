@@ -74,7 +74,7 @@ describe("the zone panel", () => {
     expect(zone("k").keepout).toEqual({ tracks: true, vias: true })
   })
 
-  it("the Inspector shows the selected zone, and Delete takes it away, but not a locked one", () => {
+  it("the Inspector shows the selected zone, and Delete takes it away, locked or not, with no lock shown", () => {
     open()
     uiApi().select(["z:z1"])
     mount(<Inspector />)
@@ -84,7 +84,9 @@ describe("the zone panel", () => {
     uiApi().select(["z:k"])
     projectApi().commit((p) => ({ ...p, zones: p.zones.map((z) => ({ ...z, locked: true as const })) }))
     mount(<Inspector />)
-    expect((button(/Delete keepout/) as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelector('button[aria-label="Locked"]')).toBeNull()
+    act(() => button(/Delete keepout/)!.click())
+    expect(projectApi().project!.zones).toEqual([])
   })
 
   it("says how much copper a pour has, and that a pour with nothing to fill has none", () => {

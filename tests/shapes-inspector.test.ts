@@ -16,7 +16,8 @@ describe("shape facts for the Inspector", () => {
 
   it("one drawing reads as itself", () => {
     const f = shapeFacts([line({ dash: "dot", locked: true })])
-    expect(f).toMatchObject({ count: 1, type: "Line", layer: "F.SilkS", width: 0.15, dash: "dot", fill: false, locked: true, net: "", allClosed: false, anyCopper: false })
+    expect(f).toMatchObject({ count: 1, type: "Line", layer: "F.SilkS", width: 0.15, dash: "dot", fill: false, net: "", allClosed: false, anyCopper: false })
+    expect(f).not.toHaveProperty("locked")
     expect(f.box).toEqual({ minX: 0, minY: 0, maxX: 2, maxY: 1 })
   })
 

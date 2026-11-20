@@ -167,14 +167,15 @@ describe("Sakura and zones", () => {
     expect(runTool(twoResistors(), "set_pour", { net: "GND", layer: "top", remove: true }).result).toBe("Error: There is no GND pour on top")
   })
 
-  it("says why a polygon or a net does not work, and leaves the project alone", () => {
+  it("says why a polygon or a net does not work, and leaves the project alone; a zone KiCad locked goes like any other", () => {
     const p = twoResistors()
     expect(runTool(p, "set_pour", { net: "GND", layer: "top", polygon: [0, 0, 1, 1] })).toMatchObject({ isError: true })
     expect(runTool(p, "set_pour", { net: "GND", layer: "top", polygon: [0, 0, 1, 1, 2, 2] })).toMatchObject({ isError: true })
     expect(runTool(p, "set_pour", { net: "NOPE", layer: "top", polygon: [0, 0, 4, 0, 4, 4] })).toMatchObject({ isError: true })
     expect(runTool(p, "set_pour", { layer: "top", id: "missing" })).toMatchObject({ isError: true })
+    // A lock KiCad put on a zone binds nothing: Sakura removes it like any other.
     const locked = { ...board(), zones: board().zones.map((z) => ({ ...z, locked: true as const })) }
-    expect(runTool(locked, "set_pour", { layer: "top", id: "g", remove: true })).toMatchObject({ isError: true })
+    expect(runTool(locked, "set_pour", { layer: "top", id: "g", remove: true })).toMatchObject({ isError: false })
   })
 })
 

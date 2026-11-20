@@ -3,7 +3,7 @@ import { act, type ReactElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { buildDimension, dimensionClicks, hitImage, marqueeBoardObjects } from "../src/editor/pcb/boardObjectEditing"
-import { groupSelected, lockSelectedGroups, ungroupSelected } from "../src/editor/pcb/groupActions"
+import { groupSelected, ungroupSelected } from "../src/editor/pcb/groupActions"
 import { addDimension, newDimension } from "../src/model/boardObjects"
 import { dimensionDrawing } from "../src/model/dimensions"
 import { addVia, createProject } from "../src/model/ops"
@@ -83,14 +83,12 @@ describe("the group actions and panels", () => {
     projectApi().open(p)
     return { v: v.via.id, w: w.via.id, m: p.dimensions![0].id }
   }
-  it("groups the selection, selects it whole, locks it, and takes it apart", () => {
+  it("groups the selection, selects it whole, and takes it apart", () => {
     const { v, w } = open()
     uiApi().select([`v:${v}`, `v:${w}`])
     expect(groupSelected("pair")).toBe(true)
     expect(projectApi().project!.groups).toHaveLength(1)
     expect(projectApi().project!.groups![0]).toMatchObject({ name: "pair", members: [v, w] })
-    expect(lockSelectedGroups(true)).toBe(true)
-    expect(projectApi().project!.groups![0].locked).toBe(true)
     expect(ungroupSelected()).toBe(true)
     expect(projectApi().project!.groups).toBeUndefined()
     // each of these is one undo step
@@ -103,15 +101,14 @@ describe("the group actions and panels", () => {
     expect(groupSelected()).toBe(false)
     expect(uiApi().notice?.text).toMatch(/Select something/)
   })
-  it("the group section groups, locks and ungroups a selection from its buttons", () => {
+  it("the group section groups and ungroups a selection from its buttons, and offers no lock", () => {
     const { v, w } = open()
     uiApi().select([`v:${v}`, `v:${w}`])
     mount(<GroupSection project={projectApi().project!} />)
     click(button(/^\s*Group\s*$/))
     expect(projectApi().project!.groups).toHaveLength(1)
     mount(<GroupSection project={projectApi().project!} />)
-    click(button(/Lock group/))
-    expect(projectApi().project!.groups![0].locked).toBe(true)
+    expect([...document.querySelectorAll("button")].some((b) => /lock/i.test(b.textContent ?? ""))).toBe(false)
     mount(<GroupSection project={projectApi().project!} />)
     click(button(/Ungroup/))
     expect(projectApi().project!.groups).toBeUndefined()
@@ -120,9 +117,8 @@ describe("the group actions and panels", () => {
     const { m } = open()
     const dims = () => projectApi().project!.dimensions!
     mount(<DimensionInspector dims={dims()} project={projectApi().project!} />)
-    const lock = document.querySelector('button[aria-label="Locked"]')!
-    click(lock)
-    expect(dims()[0].locked).toBe(true)
+    // Locks are Sakura's: the panel shows none.
+    expect(document.querySelector('button[aria-label="Locked"]')).toBeNull()
     click(button(/Delete dimension/))
     expect(projectApi().project!.dimensions).toBeUndefined()
     projectApi().undo()

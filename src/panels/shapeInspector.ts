@@ -61,7 +61,6 @@ export interface ShapeFacts {
   width: number | typeof MIXED
   dash: ShapeDash | "" | typeof MIXED
   fill: boolean | typeof MIXED
-  locked: boolean | typeof MIXED
   net: string | typeof MIXED
   /** The fill switch only applies when every drawing can be filled. */
   allClosed: boolean
@@ -84,7 +83,6 @@ export function shapeFacts(shapes: BoardShape[]): ShapeFacts {
     width: (common(shapes.map((s) => s.width)) ?? 0) as number,
     dash: (common(shapes.map((s) => s.dash ?? "")) ?? "") as ShapeFacts["dash"],
     fill: (common(shapes.map((s) => !!s.fill)) ?? false) as boolean | typeof MIXED,
-    locked: (common(shapes.map((s) => !!s.locked)) ?? false) as boolean | typeof MIXED,
     net: (common(shapes.map((s) => s.net ?? "")) ?? "") as string,
     allClosed: shapes.length > 0 && shapes.every(isClosedShape),
     anyCopper: shapes.some((s) => isCopperLayer(s.layer)),

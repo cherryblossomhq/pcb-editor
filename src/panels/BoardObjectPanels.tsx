@@ -1,5 +1,5 @@
-import { Group, Lock, LockOpen, Trash2, Ungroup } from "lucide-react"
-import { groupSelected, lockSelectedGroups, selectedGroups, ungroupSelected } from "../editor/pcb/groupActions"
+import { Group, Trash2, Ungroup } from "lucide-react"
+import { groupSelected, selectedGroups, ungroupSelected } from "../editor/pcb/groupActions"
 import { DIMENSION_NAMES } from "../editor/pcb/boardObjectEditing"
 import { imageSize, removeDimensions, removeImages, renameGroup, updateDimensions, updateImages, type DimensionPatch, type ImagePatch, leafMembers } from "../model/boardObjects"
 import { dimensionDrawing } from "../model/dimensions"
@@ -161,7 +161,6 @@ export function DimensionInspector({ dims, project }: { dims: BoardDimension[]; 
         </Field>
       </div>
       {aligned && switchRow("Arrows point inwards", "From outside the crossbar, with a tail", common(dims, (d) => d.inward === true), (inward) => edit(ids, { inward }))}
-      {switchRow("Locked", "A locked dimension stays where it is when it is moved", common(dims, (d) => d.locked === true), (locked) => edit(ids, { locked }))}
       <GroupSection project={project} />
       <Button
         variant="danger"
@@ -212,7 +211,6 @@ export function ImageInspector({ images, project }: { images: ReferenceImage[]; 
       <Field label="Scale">
         <CommitInput type="number" min={0.001} step={0.05} mono ariaLabel="Scale" value={common(images, (m) => m.scale) === MIXED ? "" : images[0].scale} onCommit={(v) => Number(v) > 0 && editImage(ids, { scale: Number(v) })} />
       </Field>
-      {switchRow("Locked", "A locked image stays where it is when it is moved", common(images, (m) => m.locked === true), (locked) => editImage(ids, { locked }))}
       {missing.length > 0 && <p className="text-[12px] text-danger">{missingWhy(missing[0])} It is drawn as a frame, and kept in the project.</p>}
       <p className="text-[12px] text-ink-2">Reference images are for tracing: they are never in the Gerber files.</p>
       <GroupSection project={project} />
@@ -229,13 +227,12 @@ export function ImageInspector({ images, project }: { images: ReferenceImage[]; 
   )
 }
 
-/** The groups a selection is in, and what can be done to them: group, take apart, lock, name. Nothing for a selection that is in no group and cannot be grouped. */
+/** The groups a selection is in, and what can be done to them: group, take apart, name. Nothing for a selection that is in no group and cannot be grouped. */
 export function GroupSection({ project }: { project: Project }) {
   const selection = useUi((s) => s.selection)
   const groups = selectedGroups(project, selection)
   const groupable = selection.some((s) => "ctvgxmi".includes(s[0]) && s[1] === ":")
   if (!groups.length && selection.length < 2 && !groupable) return null
-  const locked = groups.length > 0 && groups.every((g) => g.locked)
   const one = groups.length === 1 ? groups[0] : null
   // A generated item (a tuning pattern, a via stack, via stitching) is taken apart rather than ungrouped.
   const generated = groups.length > 0 && groups.every((g) => g.gen)
@@ -254,18 +251,13 @@ export function GroupSection({ project }: { project: Project }) {
       )}
       <div className="flex flex-wrap gap-1.5">
         {selection.length > 1 && (
-          <Button onClick={() => groupSelected()} title="Move, turn and lock the selection together (Ctrl or Cmd G)">
+          <Button onClick={() => groupSelected()} title="Move and turn the selection together (Ctrl or Cmd G)">
             <Group size={14} /> Group
           </Button>
         )}
         {groups.length > 0 && (
           <Button onClick={() => ungroupSelected()} title={generated ? `The ${keeps} stay as plain ${keeps}` : "Take the group apart; what was in it stays (Ctrl or Cmd Shift G)"}>
             <Ungroup size={14} /> {generated ? "Take apart" : "Ungroup"}
-          </Button>
-        )}
-        {groups.length > 0 && (
-          <Button onClick={() => lockSelectedGroups(!locked)} title={locked ? "Let the group be moved again" : "Keep everything in the group where it is"}>
-            {locked ? <LockOpen size={14} /> : <Lock size={14} />} {locked ? "Unlock group" : "Lock group"}
           </Button>
         )}
       </div>

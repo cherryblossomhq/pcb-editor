@@ -1,4 +1,4 @@
-import { FlipHorizontal2, Lock, RotateCw } from "lucide-react"
+import { FlipHorizontal2, RotateCw } from "lucide-react"
 import { resolvedComponents } from "../../model/ruleAreas"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
@@ -23,7 +23,7 @@ import { pathsSvgPath, segEnd, segStart, type ShapePath } from "../../model/shap
 import { outlineGeometry, pointInRing } from "../../model/outline"
 import { BOARD_OWNER, pointPadDistance, segmentPadDistance, type CopperItem, type PcbAnalysis } from "../../model/pcb"
 import { addDimension, expandToGroups, groupSelection, removeDimensions, removeImages, topGroup, touchesGroup } from "../../model/boardObjects"
-import { lockedInSelection, moveObjects, rotateObjects, selectionBounds } from "../../model/groupMoves"
+import { moveObjects, rotateObjects, selectionBounds } from "../../model/groupMoves"
 import { BOARD_SHAPE_OWNER, worldShapes, type WorldShape } from "../../model/shapeItems"
 import { shapeLayerInfo } from "../../model/shapeLayers"
 import { textLayerKind } from "../../model/texts"
@@ -352,13 +352,11 @@ function hitSelectionId(h: Hit | null): string | null {
   return null
 }
 
-/** The selected parts that are on the project: a hand moves, turns and flips each, locked or not (a part's lock keeps it out of automatic layout only). */
+/** The selected parts that are on the project: a hand moves, turns and flips each (a lock keeps a part out of automatic layout only, and is never shown). */
 const partsOf = (project: Project, ids: string[]) => ids.filter((id) => project.components.some((c) => c.id === id))
 
 const reportPcbPointer = (p: Vec2 | null) => reportPointer("pcb", p)
 const reportPcbViewport = (b: Box) => reportViewport("pcb", b)
-
-const lockedShapeNote = (n: number) => `${n > 1 ? `${n} drawings are` : "A drawing is"} locked; turn off Locked in the Inspector to move ${n > 1 ? "them" : "it"}`
 
 /** The active layer as the board has it: the stored one can name a layer the board no longer has. */
 const activeLayerNow = () => clampLayer(projectApi().project!.board, uiApi().activeLayer)
@@ -516,7 +514,7 @@ export function PcbEditor() {
   const commitRoute = useCallback((m: Extract<Mode, { kind: "route" }>, extra: Vec2[] = []) => {
     const points = [...m.points, ...extra]
     if (points.length >= 2) {
-      // Copper drawn by hand is not locked: a lock is asked for (the Inspector, Sakura), never put on by an edit.
+      // Copper drawn by hand is not locked: only Sakura locks, and an edit never does.
       projectApi().commit((p) => addTrace(p, { layer: m.layer, width: m.width ?? netTraceWidth(p.rules, netNameOf(p, m.netId)), points }).project)
     }
   }, [])
@@ -749,7 +747,7 @@ export function PcbEditor() {
     }
     // The corners of a selected straight track are handles too: a corner goes where it is dragged, the tracks that end there with it.
     const line0 = tsel.length === 1 && !native.shiftKey ? p.traces.find((t) => t.id === tsel[0] && !isArcTrace(t)) : undefined
-    if (line0 && !lockedInSelection(p, [`t:${line0.id}`]).length) {
+    if (line0) {
       const reach = tol() * 1.3
       const k = line0.points.findIndex((pt) => Math.hypot(pt.x - e.world.x, pt.y - e.world.y) <= reach)
       const plan = k >= 0 ? planVertexDrag(p, line0.id, k) : null
@@ -776,7 +774,7 @@ export function PcbEditor() {
     // The corners and edge middles of a selected zone are handles that win over what lies under them.
     const zsel = selectedZoneIds(uiApi().selection)
     const zone0 = zsel.length === 1 ? p.zones.find((z) => z.id === zsel[0]) : undefined
-    if (zone0?.outline && !zone0.locked && !native.shiftKey) {
+    if (zone0?.outline && !native.shiftKey) {
       const reach = tol() * 1.3
       const c = cornerAt(zone0, e.world, reach)
       if (c) {
@@ -795,12 +793,8 @@ export function PcbEditor() {
     const h = hitTest(p, e.world, tol(), activeLayerNow(), pcb.items, pcb.zoneFills)
     if (h?.type === "zone" && !native.shiftKey) {
       uiApi().select([zoneSelectionId(h.id)])
-      const z = p.zones.find((x) => x.id === h.id)
-      if (z?.locked) setNote("That zone is locked; turn off Locked in the Inspector to move it")
-      else {
-        projectApi().beginTransient()
-        setMode({ kind: "zoneEdit", what: "move", id: h.id, ring: 0, index: 0, start: e.world, moved: false })
-      }
+      projectApi().beginTransient()
+      setMode({ kind: "zoneEdit", what: "move", id: h.id, ring: 0, index: 0, start: e.world, moved: false })
       return
     }
     if (h?.type === "outline" && !native.shiftKey) {
@@ -849,10 +843,8 @@ export function PcbEditor() {
     // A selection with a group in it moves as one, whatever it holds; the dimensions and images of one with none move with it.
     const grouped = touchesGroup(p, sel)
     const more = grouped ? sel : sel.filter((s) => s.startsWith("m:") || s.startsWith("i:"))
-    const heldMore = lockedInSelection(p, more)
-    if (heldMore.length) setNote(`${heldMore.length} locked ${heldMore.length === 1 ? "object stays" : "objects stay"} where ${heldMore.length === 1 ? "it is" : "they are"}; unlock ${heldMore.length === 1 ? "it" : "them"} (or the group) to move ${heldMore.length === 1 ? "it" : "them"}`)
     if (grouped) {
-      if (more.length > heldMore.length) {
+      if (more.length) {
         projectApi().beginTransient()
         setMode({ kind: "drag", start: e.world, ids: [], gids: [], texts: [], more, moved: false })
       }
@@ -860,18 +852,13 @@ export function PcbEditor() {
     }
     const free = partsOf(p, selectionIds(sel, "c"))
     const gSel = new Set(graphicIds(sel))
-    const drawings = (p.graphics ?? []).filter((g) => gSel.has(g.id))
-    const freeDrawings = drawings.filter((g) => !g.locked).map((g) => g.id)
-    const lockedDrawings = drawings.length - freeDrawings.length
+    const freeDrawings = (p.graphics ?? []).filter((g) => gSel.has(g.id)).map((g) => g.id)
     const movable = movableTexts(p, sel)
-    const lockedTexts = movable.locked
-    const notes = [lockedDrawings ? lockedShapeNote(lockedDrawings) : "", lockedTexts ? `${lockedTexts > 1 ? `${lockedTexts} texts are` : "A text is"} locked; turn off Locked in the Inspector to move ${lockedTexts > 1 ? "them" : "it"}` : ""].filter(Boolean)
-    if (notes.length) setNote(notes.join(". "))
     const freeTexts = textIds(sel).filter((tid) => {
       const parsed = parseTextId(tid)
       return parsed?.kind === "board" ? movable.board.includes(parsed.text) : !!parsed && movable.parts.some((q) => q.component === parsed.component && q.index === parsed.index)
     })
-    if (free.length || freeDrawings.length || freeTexts.length || more.length > heldMore.length) {
+    if (free.length || freeDrawings.length || freeTexts.length || more.length) {
       projectApi().beginTransient()
       setMode({ kind: "drag", start: e.world, ids: free, gids: freeDrawings, texts: freeTexts, more, moved: false })
     }
@@ -1066,7 +1053,7 @@ export function PcbEditor() {
       // A right click on a corner of the selected zone takes the corner away (the polygon keeps three).
       const zsel = selectedZoneIds(uiApi().selection)
       const z = zsel.length === 1 ? projectApi().project!.zones.find((x) => x.id === zsel[0]) : undefined
-      const c = z && !z.locked ? cornerAt(z, cursor, tol() * 1.3) : null
+      const c = z ? cornerAt(z, cursor, tol() * 1.3) : null
       if (z && c) projectApi().commit((x) => ({ ...x, zones: x.zones.map((q) => (q.id === z.id ? deleteZoneCorner(q, c.ring, c.index) : q)) }))
     }
   }
@@ -1188,7 +1175,7 @@ export function PcbEditor() {
           return ids.reduce((acc, id) => {
             const t = byId.get(id)
             const parsed = parseTextId(id)
-            if (!t || !parsed || t.locked) return acc
+            if (!t || !parsed) return acc
             return parsed.kind === "board" ? updateBoardTexts(acc, [parsed.text], { rot: t.rot + 90 }) : updatePartText(acc, parsed.component, parsed.index, { rot: t.rot + 90 })
           }, p)
         })
@@ -1202,21 +1189,13 @@ export function PcbEditor() {
           }, p),
         )
       } else if (key === "delete" || key === "backspace") {
-        // What a locked group (or its own lock) holds stays, as KiCad keeps it.
-        const current = projectApi().project
-        const held = new Set(current ? lockedInSelection(current, sel) : [])
-        const free = (prefix: string, ids: string[]) => ids.filter((id) => !held.has(`${prefix}:${id}`))
-        const traces = free("t", selectionIds(sel, "t"))
-        const vias = free("v", selectionIds(sel, "v"))
-        const drawings = free("g", graphicIds(sel))
-        const texts = textIds(sel).filter((id) => {
-          const q = parseTextId(id)
-          return q?.kind !== "board" || !held.has(`x:${q.text}`)
-        })
-        const dims = free("m", selectionIds(sel, "m"))
-        const images = free("i", selectionIds(sel, "i"))
+        const traces = selectionIds(sel, "t")
+        const vias = selectionIds(sel, "v")
+        const drawings = graphicIds(sel)
+        const texts = textIds(sel)
+        const dims = selectionIds(sel, "m")
+        const images = selectionIds(sel, "i")
         const outlinePieces = sel.map(parseOutlineSelectionId).filter((x): x is { path: number; seg: number } => x !== null)
-        if (held.size) setNote(`${held.size} locked ${held.size === 1 ? "object stays" : "objects stay"}; unlock ${held.size === 1 ? "it" : "them"} (or the group) to delete ${held.size === 1 ? "it" : "them"}`)
         const zoneIds = selectedZoneIds(sel)
         // The corner holes go together: they are one setting of the board (the Board section's Mounting holes brings them back).
         const holes = selectedMountingHoles(sel).length > 0
@@ -1227,7 +1206,7 @@ export function PcbEditor() {
         e.preventDefault()
         projectApi().commit((current) => {
           const p0 = holes ? { ...current, board: { ...current.board, mountingHoles: null } } : current
-          const p = zoneIds.length ? removeZones(p0, zoneIds.filter((id) => !p0.zones.find((z) => z.id === id)?.locked)) : p0
+          const p = zoneIds.length ? removeZones(p0, zoneIds) : p0
           // Shapes of the outline go last index first, so the others keep their numbers.
           const shapesOut = [...new Set(outlinePieces.map((x) => x.path))].sort((a, b) => b - a).reduce((acc, idx) => removeOutlinePath(acc, idx), p)
           const rest = traces.length || vias.length ? removeItems(shapesOut, { traces, vias }) : shapesOut
@@ -1988,7 +1967,7 @@ export function PcbEditor() {
       ) : (mode.kind === "segmentDrag" || mode.kind === "vertexDrag") && mode.moved ? (
         <CanvasHint dark items={[["Alt", "off the grid"], ["Esc", "cancel"]]} />
       ) : note ? (
-        <CanvasHint dark items={[[isDrawTool(tool) ? "Not drawn" : "Locked", note]]} />
+        <CanvasHint dark items={[[isDrawTool(tool) ? "Not drawn" : "Note", note]]} />
       ) : info ? (
         <CanvasHint dark items={[["Outline", info]]} />
       ) : tool === "slot" ? (
@@ -2207,17 +2186,15 @@ function DesignatorText({ d }: { d: Designator }) {
 
 const fmtMm = (v: number) => v.toFixed(2)
 
-/** Floating bar above a selected part: where it is, quick rotate and flip, and its lock (which only keeps it out of automatic layout) to take off. */
+/** Floating bar above a selected part: where it is, quick rotate and flip. */
 function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
   const cy = pcbCourtyard(c)
   if (!cy) return null
   const left = cy.minX * t.scale + t.tx
   const above = -cy.maxY * t.scale + t.ty - 38
   const top = above < 8 ? -cy.minY * t.scale + t.ty + 8 : above
-  const locked = !!c.pcb.locked
   const rotate = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { rot: normalizeAngle(c.pcb.rot + 90) } }))
   const flip = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } }))
-  const unlock = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { locked: undefined } }))
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40"
   return (
     <div
@@ -2230,14 +2207,6 @@ function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
       <span className="mono px-1.5 text-white/60">
         {fmtMm(c.pcb.x)}, {fmtMm(c.pcb.y)} mm
       </span>
-      {locked && (
-        <Tooltip label="Locked: Re-pack and layout leave it here. Click to unlock">
-          <button type="button" className={btn} onClick={unlock}>
-            <Lock size={12} />
-            Locked
-          </button>
-        </Tooltip>
-      )}
       <Tooltip label="Rotate 90°" shortcut="R">
         <button type="button" className={btn} onClick={rotate}>
           <RotateCw size={13} />

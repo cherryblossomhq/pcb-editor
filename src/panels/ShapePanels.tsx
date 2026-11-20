@@ -51,7 +51,6 @@ function ShapeFields({ shapes, edits, frameNote }: { shapes: BoardShape[]; edits
         </Field>
       </div>
       {f.allClosed && switchRow("Filled", "Filled solid, as well as outlined by the stroke", f.fill, (fill) => edits.patch({ fill }))}
-      {switchRow("Locked", "A locked drawing stays where it is when it is moved", f.locked, (locked) => edits.patch({ locked }))}
       {f.anyCopper && (
         <Field label="Net">
           <input
@@ -81,7 +80,7 @@ function ShapeFields({ shapes, edits, frameNote }: { shapes: BoardShape[]; edits
             setDx(0)
             setDy(0)
           }}
-          title="Move by this much; a locked drawing stays"
+          title="Move by this much"
         >
           <MoveRight size={14} /> Apply
         </Button>

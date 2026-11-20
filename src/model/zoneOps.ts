@@ -64,13 +64,12 @@ export function refillZones(project: Project, ids?: Iterable<string>): Project {
   return next === project ? project : stamp(next)
 }
 
-/** Fields a patch may set: `undefined` clears one. A locked zone refuses every change but the lock's own. */
+/** Fields a patch may set: `undefined` clears one. */
 export type ZonePatch = Partial<Omit<Zone, "id" | "outline">>
 
 export function updateZone(project: Project, id: string, patch: ZonePatch): Project {
   const z = project.zones.find((x) => x.id === id)
   if (!z) return project
-  if (z.locked && !("locked" in patch)) return project
   const next: Zone = { ...z }
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined) delete (next as unknown as Record<string, unknown>)[k]
@@ -92,11 +91,11 @@ export function updateZone(project: Project, id: string, patch: ZonePatch): Proj
 
 /**
  * Where a zone is: the copper layers it is on and the layers that are not copper (X29). A pour is on one kind or the other (a rule area may be on both); a zone with no layer at all is
- * refused, and so is a locked one. The zone's `layer` follows its first copper layer, or the side of its first other layer.
+ * refused. The zone's `layer` follows its first copper layer, or the side of its first other layer.
  */
 export function setZoneSurface(project: Project, id: string, copper: readonly CopperLayer[], other: readonly string[]): Project {
   const z = project.zones.find((x) => x.id === id)
-  if (!z || z.locked) return project
+  if (!z) return project
   const cu = [...new Set(copper)]
   const ot = orderedOtherLayers(other)
   if (!cu.length && !ot.length) return project
@@ -167,15 +166,15 @@ export function moveCorner(path: ShapePath, index: number, to: Vec2): ShapePath 
   return { ...path, segs }
 }
 
-/** The zone with a corner of one of its rings moved. A locked zone, or a corner that is not there, is returned as it is. */
+/** The zone with a corner of one of its rings moved. A corner that is not there leaves the zone as it is. */
 export function setZoneCorner(z: Zone, ring: number, index: number, to: Vec2): Zone {
-  if (z.locked || !z.outline?.[ring] || index < 0 || index >= z.outline[ring].segs.length) return z
+  if (!z.outline?.[ring] || index < 0 || index >= z.outline[ring].segs.length) return z
   return { ...z, outline: z.outline.map((p, i) => (i === ring ? moveCorner(p, index, to) : p)) }
 }
 
 /** The zone moved by a distance, everything in it. */
 export function moveZone(z: Zone, dx: number, dy: number): Zone {
-  if (z.locked || !z.outline) return z
+  if (!z.outline) return z
   const m = (p: Vec2): Vec2 => ({ x: p.x + dx, y: p.y + dy })
   const seg = (s: PathSeg): PathSeg => {
     switch (s.kind) {
@@ -196,7 +195,7 @@ export function moveZone(z: Zone, dx: number, dy: number): Zone {
 export function insertZoneCorner(z: Zone, ring: number, index: number, at: Vec2): Zone {
   const path = z.outline?.[ring]
   const s = path?.segs[index]
-  if (z.locked || !path || !s || s.kind !== "line") return z
+  if (!path || !s || s.kind !== "line") return z
   const segs: PathSeg[] = [...path.segs.slice(0, index), { kind: "line", a: s.a, b: at }, { kind: "line", a: at, b: s.b }, ...path.segs.slice(index + 1)]
   return { ...z, outline: z.outline!.map((p, i) => (i === ring ? { ...p, segs } : p)) }
 }
@@ -207,7 +206,7 @@ export function insertZoneCorner(z: Zone, ring: number, index: number, at: Vec2)
  */
 export function deleteZoneCorner(z: Zone, ring: number, index: number): Zone {
   const path = z.outline?.[ring]
-  if (z.locked || !path || path.segs.length <= MIN_CORNERS || index < 0 || index >= path.segs.length) return z
+  if (!path || path.segs.length <= MIN_CORNERS || index < 0 || index >= path.segs.length) return z
   const n = path.segs.length
   const prev = (index + n - 1) % n
   const joined: PathSeg = { kind: "line", a: segEnd(path.segs[prev]), b: segEnd(path.segs[index]) }

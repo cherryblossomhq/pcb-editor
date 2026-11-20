@@ -73,14 +73,14 @@ describe("editing a zone's polygon", () => {
     expect(deleteZoneCorner(tri, 0, 1)).toBe(tri)
   })
 
-  it("moves a whole zone, arcs and all, and a locked zone does not move or change", () => {
+  it("moves a whole zone, arcs and all, and a zone KiCad locked all the same", () => {
     const arc: Zone = { ...z0, outline: [{ closed: true, segs: [{ kind: "line", a: { x: 0, y: 0 }, b: { x: 4, y: 0 } }, { kind: "arc", start: { x: 4, y: 0 }, mid: { x: 5, y: 2 }, end: { x: 4, y: 4 } }, { kind: "line", a: { x: 4, y: 4 }, b: { x: 0, y: 4 } }, { kind: "line", a: { x: 0, y: 4 }, b: { x: 0, y: 0 } }] }] }
     const shifted = moveZone(arc, 1, -1)
     expect(shifted.outline![0].segs[1]).toEqual({ kind: "arc", start: { x: 5, y: -1 }, mid: { x: 6, y: 1 }, end: { x: 5, y: 3 } })
-    const locked = { ...z0, locked: true as const }
-    expect(moveZone(locked, 1, 1)).toBe(locked)
-    expect(setZoneCorner(locked, 0, 0, { x: 3, y: 3 })).toBe(locked)
-    expect(insertZoneCorner(locked, 0, 0, { x: 5, y: 0 })).toBe(locked)
+    const locked = { ...arc, locked: true as const }
+    expect(moveZone(locked, 1, -1)).toEqual({ ...shifted, locked: true })
+    expect(setZoneCorner(locked, 0, 0, { x: 3, y: 3 })).not.toBe(locked)
+    expect(insertZoneCorner(locked, 0, 0, { x: 2, y: 0 })).not.toBe(locked)
     expect(moveCorner(arc.outline![0], 1, { x: 4, y: 1 }).segs[0]).toMatchObject({ b: { x: 4, y: 1 } })
     expect(zoneCorners(arc)).toHaveLength(4)
   })
@@ -97,7 +97,7 @@ describe("editing a zone's polygon", () => {
     p = updateZone(p, z0.id, { keepout: { pour: true } })
     expect(p.zones[0].net).toBe("")
     p = updateZone(p, z0.id, { locked: true })
-    expect(updateZone(p, z0.id, { priority: 5 })).toBe(p)
+    expect(updateZone(p, z0.id, { priority: 5 }).zones[0]).toMatchObject({ priority: 5, locked: true })
     expect(removeZones(p, ["nothing"])).toBe(p)
     expect(removeZones(p, [z0.id]).zones).toEqual([])
     expect(zoneLayers(p.zones[0])).toEqual(["bottom"])

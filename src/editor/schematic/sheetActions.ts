@@ -1,15 +1,13 @@
 import { labelBox } from "../../model/labels"
 import { sheetPinGeometry } from "../../model/labelShapes"
-import { lockedBlockOf } from "../../model/blocks"
 import { removeItems } from "../../model/ops"
 import { addSheetInFreeSpace, addSheetPin, addSheetUse, removalNote, removeSheetPin, removeSheetSymbols, syncSheetEntry, type SheetSide } from "../../model/sheetOps"
 import { moveToNewSheet, type MoveToSheetResult } from "../../model/sheetRefactor"
 import { commitOnUse, hasUse, sheetIdOf, useAt, usesOfSheet } from "../../model/sheets"
 import type { LabelShape, Project, Vec2 } from "../../model/types"
 import { projectApi } from "../../store/projectStore"
-import { onShownSheet, shownPath, shownProject } from "../../store/sheetScope"
+import { onShownSheet, shownPath } from "../../store/sheetScope"
 import { selectionIds, uiApi } from "../../store/uiStore"
-import { selectedItems } from "./clipboard"
 
 // Making sheets by hand: a new empty one from the tabs' +, the selection moved onto one of its own (the Inspector's button), another use of one, deleting
 // one, and entries and ports kept in step. Each is one undo step. And the ways between a sheet entry and its port, and between global labels.
@@ -99,16 +97,11 @@ export function deleteSheetSymbols(ids: string[], onShown?: (view: Project) => P
 
 /**
  * What is selected on the sheet shown deleted, as one undo step: parts, wires, labels, blocks' frames, drawings, sheet entries, and sheet symbols with what
- * `deleteSheetSymbols` says went with them. The `Del` key and the Inspector's Delete selection both run it. Parts of a locked block are refused, with a note.
+ * `deleteSheetSymbols` says went with them. The `Del` key and the Inspector's Delete selection both run it.
  */
 export function deleteSelectedHere() {
   const sel = uiApi().selection
   if (!sel.length) return
-  const locked = lockedBlockOf(shownProject(), selectedItems(shownProject(), sel).components)
-  if (locked) {
-    uiApi().showNotice(`${locked} is locked: unlock the group to delete its parts.`)
-    return
-  }
   const entries = selectionIds(sel, "e").map((key) => key.split(":"))
   deleteSheetSymbols(selectionIds(sel, "h"), (v) =>
     entries.reduce(

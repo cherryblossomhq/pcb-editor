@@ -70,7 +70,6 @@ export interface DimensionPatch {
   keep?: boolean
   frame?: 0 | 1 | 2 | 3
   size?: number
-  locked?: boolean
   vertical?: boolean
   a?: Vec2
   b?: Vec2
@@ -122,7 +121,6 @@ export function patchDimension(d: BoardDimension, patch: DimensionPatch): BoardD
     else delete n.frame
   }
   if (finite(patch.size) && patch.size > 0) n.size = r6(patch.size)
-  flag(n, "locked", patch.locked)
   if (d.kind === "orthogonal") flag(n, "vertical", patch.vertical)
   if (patch.a && finite(patch.a.x) && finite(patch.a.y)) n.a = { x: r6(patch.a.x), y: r6(patch.a.y) }
   if (patch.b && finite(patch.b.x) && finite(patch.b.y)) n.b = { x: r6(patch.b.x), y: r6(patch.b.y) }
@@ -189,7 +187,6 @@ export function dimensionBox(d: BoardDimension): { minX: number; minY: number; m
 export interface ImagePatch {
   layer?: string
   scale?: number
-  locked?: boolean
   x?: number
   y?: number
 }
@@ -198,7 +195,6 @@ export function patchImage(m: ReferenceImage, patch: ImagePatch): ReferenceImage
   const n = { ...m } as ReferenceImage & Record<string, unknown>
   if (patch.layer !== undefined && isTextLayer(patch.layer)) n.layer = patch.layer
   if (finite(patch.scale) && patch.scale > 0) n.scale = patch.scale
-  flag(n, "locked", patch.locked)
   if (finite(patch.x)) n.x = r6(patch.x)
   if (finite(patch.y)) n.y = r6(patch.y)
   return n
@@ -217,8 +213,8 @@ export function updateImages(project: Project, ids: string[], patch: ImagePatch)
 
 export function moveImages(project: Project, ids: string[], dx: number, dy: number): Project {
   const set = new Set(ids)
-  if (!project.images?.some((m) => set.has(m.id) && !m.locked) || (dx === 0 && dy === 0)) return project
-  return touch({ ...project, images: project.images.map((m) => (set.has(m.id) && !m.locked ? patchImage(m, { x: m.x + dx, y: m.y + dy }) : m)) })
+  if (!project.images?.some((m) => set.has(m.id)) || (dx === 0 && dy === 0)) return project
+  return touch({ ...project, images: project.images.map((m) => (set.has(m.id) ? patchImage(m, { x: m.x + dx, y: m.y + dy }) : m)) })
 }
 
 export function removeImages(project: Project, ids: string[]): Project {
@@ -363,14 +359,6 @@ export const touchesGroup = (project: Project, selection: string[]): boolean =>
     return !!m && !!indexOf(project)?.parent.has(m)
   })
 
-/** The ids under a locked group, at any depth: they are locked while the group is (`BOARD_ITEM::IsLocked` asks the parent group), whatever their own flag says. */
-export function lockedByGroup(project: Project): Set<string> {
-  const out = new Set<string>()
-  if (!project.groups?.length) return out
-  for (const g of project.groups) if (g.locked) for (const m of leafMembers(project, g)) out.add(m)
-  return out
-}
-
 /**
  * A group of the objects selected. An object already in a group brings its outermost group in whole, so groups nest as KiCad nests them (`PCB_GROUP_TOOL::Group`).
  * Null when nothing in the selection can be in a group.
@@ -403,12 +391,6 @@ export function ungroup(project: Project, groupId: string): Project {
   })
   const { groups: _old, ...rest } = project
   return touch({ ...rest, ...(groups.length ? { groups } : {}) })
-}
-
-export function setGroupLocked(project: Project, groupId: string, locked: boolean): Project {
-  const g = project.groups?.find((x) => x.id === groupId)
-  if (!g || (g.locked === true) === locked) return project
-  return touch({ ...project, groups: project.groups!.map((x) => (x.id === groupId ? (locked ? { ...x, locked: true as const } : (({ locked: _l, ...rest }) => rest)(x)) : x)) })
 }
 
 export function renameGroup(project: Project, groupId: string, name: string): Project {

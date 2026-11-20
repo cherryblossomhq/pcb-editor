@@ -52,7 +52,7 @@ import { PartTextsSection, TextInspector } from "./TextPanels"
 import { removeBoardTexts, removePartText } from "../model/textOps"
 import { parseTextId, worldTexts } from "../model/texts"
 import { landSelectionOwner, selectedGraphicIds } from "./shapeInspector"
-import { BlockLock, ExactDrawingInspector, ExactDrawingsInspector, LabelInspector, SheetEntryInspector, SheetSymbolInspector, ShownSheetInspector } from "./SheetInspectors"
+import { ExactDrawingInspector, ExactDrawingsInspector, LabelInspector, SheetEntryInspector, SheetSymbolInspector, ShownSheetInspector } from "./SheetInspectors"
 
 /** How many zones are drawn inside a part's footprint, in words. */
 const zonesInPart = (c: ComponentInstance): string => {
@@ -266,8 +266,7 @@ function BlockInspector({ block, project }: { block: SchematicBlock; project: Pr
         </Button>
         <MoveToSheetButton />
       </div>
-      <BlockLock block={block} />
-      <p className="text-[12px] text-ink-2">Drag the title to move the block. Its frame follows its parts.{block.locked ? " Its parts cannot be moved, turned or deleted while it is locked." : ""}</p>
+      <p className="text-[12px] text-ink-2">Drag the title to move the block. Its frame follows its parts.</p>
     </Section>
   )
 }
@@ -331,12 +330,6 @@ function TraceInspector({ trace: t, net, project }: { trace: Trace; net: string;
           ))}
         </select>
       </Field>
-      <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-ink-2" title="Re-pack and routing from scratch keep a locked trace, and the parts it reaches stay where they are">
-          Locked
-        </span>
-        <Switch label="Lock trace" checked={!!t.locked} onChange={(locked) => setTrace(t.id, { locked: locked || undefined })} />
-      </div>
       {t.net && <ForgetNet project={project} from={{ trace: t.id }} />}
     </Section>
   )
@@ -473,12 +466,6 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
       <ViaMachiningSection vias={[v]} project={project} />
       {v.drill < minDrill - 1e-6 && <p className="text-[12px] text-danger">Drill is under the design rules' minimum{micro ? " for a micro via" : ""}.</p>}
       {ring < minAnnularRing - 1e-6 && <p className="text-[12px] text-danger">The copper ring is under the design rules' minimum.</p>}
-      <div className="flex items-center justify-between">
-        <span className="text-[12.5px] text-ink-2" title="Re-pack and routing from scratch keep a locked via, and the parts it reaches stay where they are">
-          Locked
-        </span>
-        <Switch label="Lock via" checked={!!v.locked} onChange={(locked) => setVia(v.id, { locked: locked || undefined })} />
-      </div>
       <div className="flex flex-wrap gap-1.5">
         {v.routedNet && <ForgetNet project={project} from={{ via: v.id }} />}
         <Button
@@ -500,7 +487,7 @@ const FLAG_SWITCHES: { key: Exclude<keyof PartFlags, "mount" | "netTies" | "jump
   { key: "dnp", label: "Do not populate", hint: "Drawn, wired and on the board (its solder paste is still plotted), but left out of the BOM and the position file" },
   { key: "excludeFromBom", label: "Not in the BOM", hint: "Left out of the bill of materials" },
   { key: "excludeFromPos", label: "Not in the position file", hint: "Left out of the pick and place file" },
-  { key: "notOnBoard", label: "Not on the board", hint: "The symbol has no footprint on the board. Taking a part off the board also removes the unlocked traces and vias that touch its pads", footprint: true },
+  { key: "notOnBoard", label: "Not on the board", hint: "The symbol has no footprint on the board. Taking a part off the board also removes the traces and vias that touch its pads", footprint: true },
   { key: "excludeFromSim", label: "Left out of simulation", hint: "A simulation leaves the part out" },
   { key: "boardOnly", label: "Board only", hint: "Has no schematic symbol in KiCad; it stays in the BOM unless it is also not in the BOM", footprint: true },
   { key: "virtual", label: "Virtual", hint: "A board feature, not a part to buy or place: left out of the BOM and the position file", footprint: true },
@@ -855,13 +842,6 @@ function ComponentInspector({ c, project }: { c: ComponentInstance; project: Pro
                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
               />
             </Field>
-            <div className="flex items-center justify-between">
-              <span className="text-[12.5px] text-ink-2" title="Re-pack and Sakura's layout leave a locked part where it is and place the rest around it. You can still move it yourself">
-                Locked
-              </span>
-              <Switch label="Lock position" checked={!!c.pcb.locked} onChange={(locked) => update({ pcb: { locked: locked || undefined } })} />
-            </div>
-            {c.pcb.locked && <p className="text-[12px] text-ink-3">Re-pack and layout leave it here; you can still move it.</p>}
           </>
         )}
       </Section>

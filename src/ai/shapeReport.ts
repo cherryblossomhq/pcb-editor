@@ -144,9 +144,8 @@ export const GROUP_LIST_CAP = 20
 
 export interface GroupsReport {
   count: number
-  locked: number
-  /** The first groups: name (or id when it has none), how many things are in it, and whether it is locked. */
-  list: { name: string; members: number; locked?: true }[]
+  /** The first groups: name (or id when it has none) and how many things are in it. */
+  list: { name: string; members: number }[]
   more?: string
 }
 
@@ -156,8 +155,7 @@ export function groupsReport(project: Project): GroupsReport | null {
   if (!groups?.length) return null
   return {
     count: groups.length,
-    locked: groups.filter((g) => g.locked).length,
-    list: groups.slice(0, GROUP_LIST_CAP).map((g) => ({ name: g.name || g.id, members: g.members.length, ...(g.locked ? { locked: true as const } : {}) })),
+    list: groups.slice(0, GROUP_LIST_CAP).map((g) => ({ name: g.name || g.id, members: g.members.length })),
     ...(groups.length > GROUP_LIST_CAP && { more: `and ${groups.length - GROUP_LIST_CAP} more groups` }),
   }
 }
@@ -165,7 +163,7 @@ export function groupsReport(project: Project): GroupsReport | null {
 export interface ImagesReport {
   count: number
   /** Each image: its layer, where its centre is (mm), and its size on the board (mm). */
-  list: { layer: string; x: number; y: number; width_mm: number; height_mm: number; locked?: true }[]
+  list: { layer: string; x: number; y: number; width_mm: number; height_mm: number }[]
 }
 
 /** What get_design says about reference images, or null when the board has none. */
@@ -174,6 +172,6 @@ export function imagesReport(project: Project): ImagesReport | null {
   if (!images?.length) return null
   return {
     count: images.length,
-    list: images.map((m) => ({ layer: m.layer, x: round(m.x, 3), y: round(m.y, 3), width_mm: round(((m.px / m.ppi) * 25.4) * m.scale, 2), height_mm: round(((m.py / m.ppi) * 25.4) * m.scale, 2), ...(m.locked ? { locked: true as const } : {}) })),
+    list: images.map((m) => ({ layer: m.layer, x: round(m.x, 3), y: round(m.y, 3), width_mm: round(((m.px / m.ppi) * 25.4) * m.scale, 2), height_mm: round(((m.py / m.ppi) * 25.4) * m.scale, 2) })),
   }
 }

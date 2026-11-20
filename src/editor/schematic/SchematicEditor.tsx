@@ -14,7 +14,7 @@ import {
   snapPoint,
   type Box,
 } from "../../lib/geometry"
-import { BLOCK_TITLE, blockFrames, createBlock, framesDuringDrag, lockedBlockOf, nextBlockName, renameBlock, type BlockFrame } from "../../model/blocks"
+import { BLOCK_TITLE, blockFrames, createBlock, framesDuringDrag, nextBlockName, renameBlock, type BlockFrame } from "../../model/blocks"
 import {
   addDrawings,
   BOX_HANDLE_SIDES,
@@ -700,11 +700,6 @@ export function SchematicEditor() {
     // A selected block holds its parts, wires, labels and the drawings inside its frame. Dragging takes
     // along what hangs off a part's pins alone (power symbols, net label stubs), as a move by tool does.
     const picked = selectedItems(p, sel)
-    const locked = lockedBlockOf(p, picked.components)
-    if (locked) {
-      uiApi().showNotice(`${locked} is locked: unlock the group to move its parts.`)
-      return
-    }
     const { ids, bands } = dragPlan(p, picked)
     projectApi().beginTransient()
     setMode({ kind: "drag", start: snapPoint(world, SCH_GRID), ids: { ...ids, drawings: picked.drawings, sheets: selectionIds(sel, "h") }, picked: picked.components, bands, moved: false })
@@ -1027,11 +1022,6 @@ export function SchematicEditor() {
         const labels = selectionIds(sel, "l")
         const drawn = selectionIds(sel, "d")
         if (!comps.length && !labels.length && !drawn.length) return
-        const lockedTurn = lockedBlockOf(shownProject(), comps)
-        if (lockedTurn) {
-          uiApi().showNotice(`${lockedTurn} is locked: unlock the group to turn its parts.`)
-          return
-        }
         // Turning moves pins, not connections: labels and wires follow them, or the turn is
         // refused with the reason on the canvas and nothing changes. Drawings just turn.
         uiApi().clearNotice()
@@ -1051,11 +1041,6 @@ export function SchematicEditor() {
         }
         const comps = selectionIds(sel, "c")
         if (!comps.length) return
-        const lockedMirror = lockedBlockOf(shownProject(), comps)
-        if (lockedMirror) {
-          uiApi().showNotice(`${lockedMirror} is locked: unlock the group to mirror its parts.`)
-          return
-        }
         // As turning does: wires and labels on the pins follow, or it is refused with the reason on the canvas.
         uiApi().clearNotice()
         const res = mirrorSelection(shownProject(), { components: comps }, axis, { conn: getConnectivity })
