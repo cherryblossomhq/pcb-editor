@@ -132,7 +132,7 @@ export interface AppProps {
   account?: EditorAccount
   /**
    * Where the top bar's Feedback form sends what is typed in it: the website's is a survey in its
-   * analytics. Without it there is no Feedback button.
+   * analytics. Without it the Settings menu has no Send feedback.
    */
   feedback?: FeedbackSink
   /**

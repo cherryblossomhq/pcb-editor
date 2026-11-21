@@ -22,9 +22,9 @@ export interface EditorFeedback {
 }
 
 /**
- * Where the top bar's Feedback form sends what is typed in it: the host's, as the editor sends no
+ * Where the top bar's Feedback form sends what is typed in it: the host's (Settings, then Send feedback), as the editor sends no
  * events of its own (the website's is a survey in its analytics).
- * Without one there is no Feedback button.
+ * Without one the Settings menu has no Send feedback.
  */
 export interface FeedbackSink {
   /** Resolves once the message is on its way; rejects when it can't be sent, which the form says. */

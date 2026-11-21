@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react"
 import { PcbEditor } from "../editor/pcb/PcbEditor"
 import { SchematicEditor } from "../editor/schematic/SchematicEditor"
 import { stopCleanup } from "../editor/schematic/cleanupAction"
@@ -148,6 +148,23 @@ function ToolPanelBody({ panel, viewer }: { panel: ToolPanel; viewer: boolean })
 /** The canvas keeps at least this much room beside Sakura and the tool panels when either is dragged wider. */
 const MIN_CANVAS = 360
 
+/** However wide Sakura's panel was saved, a narrow canvas still shows this much beside it. */
+const CANVAS_PEEK = 120
+
+/** The width an element is drawn at, following it as the window or the panels beside it change. */
+function useDrawnWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [ref])
+  return width
+}
+
 export function Editor() {
   useCollaboration()
   const view = useUi((s) => s.view)
@@ -162,9 +179,12 @@ export function Editor() {
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const copilotWidth = dragWidth ?? savedWidth
   const mainRef = useRef<HTMLElement>(null)
+  const mainWidth = useDrawnWidth(mainRef)
+  // Sakura as drawn: a width saved in a wider window, or with fewer panels open, gives way to the canvas.
+  const drawnCopilot = mainWidth ? Math.max(0, Math.min(copilotWidth, mainWidth - CANVAS_PEEK)) : copilotWidth
   // How much of the canvas Sakura's panel lies over: chrome anchored at the canvas's left or centre
   // is placed beside it (`ui/canvasInset.ts`), and a fit or a jump frames the room left.
-  const inset = copilotOpen ? copilotWidth : 0
+  const inset = copilotOpen ? drawnCopilot : 0
   // How wide a tool panel may go from the width it is drawn at: the canvas beside Sakura keeps its room.
   const panelRoom = (drawn: number) => drawn + (mainRef.current?.clientWidth ?? 0) - inset - MIN_CANVAS
 
@@ -254,15 +274,15 @@ export function Editor() {
           {copilotOpen && (
             <aside
               aria-label="Sakura"
-              className="absolute inset-y-0 left-0 z-40 flex max-w-[calc(100%_-_120px)] flex-col border-r border-line bg-surface shadow-float"
-              style={{ width: copilotWidth }}
+              className="absolute inset-y-0 left-0 z-40 flex flex-col border-r border-line bg-surface shadow-float"
+              style={{ width: drawnCopilot }}
             >
               <Suspense fallback={<Loading />}>
                 <CopilotPanel />
               </Suspense>
               <PanelResizer
                 label="Resize Sakura"
-                width={copilotWidth}
+                width={drawnCopilot}
                 min={COPILOT_WIDTH.min}
                 max={() => Math.min(COPILOT_WIDTH.max, (mainRef.current?.clientWidth ?? 0) - MIN_CANVAS)}
                 initial={COPILOT_WIDTH.initial}
