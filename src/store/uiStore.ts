@@ -3,7 +3,7 @@ import type { Box } from "../lib/geometry"
 import { DEFAULT_TEXT_SIZE } from "../model/drawings"
 import { composeOrientation } from "../model/ops"
 import type { CopperLayer, DimensionKind, DrawingStyle, DrawingText, Mirror, Rotation } from "../model/types"
-import { loadSettings, OTHER_LAYERS, saveSettings, type Settings } from "./settings"
+import { loadSettings, OTHER_LAYERS, saveSettings, type Settings, type ToolPanelName } from "./settings"
 
 export type View = "schematic" | "pcb" | "3d"
 /** The schematic's tools: editing, then the block tool, then the drawing tools. */
@@ -13,7 +13,7 @@ export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
 /** The panels the top bar's Tools menu opens, each a column of its own at the right of the canvas. */
-export type ToolPanel = "parts" | "inspect" | "checks" | "history"
+export type ToolPanel = ToolPanelName
 /** Left to right, as the open ones stand beside the canvas: the parts library nearest it, the Inspector at the window's edge. */
 export const TOOL_PANELS: ToolPanel[] = ["parts", "checks", "history", "inspect"]
 /** How many tool panels are open at once; opening another closes the one opened longest ago, so the canvas keeps its room. */

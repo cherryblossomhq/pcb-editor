@@ -32,6 +32,7 @@ import { IconButton, Segmented } from "../ui/controls"
 import { ToolGroup, type ToolChoice } from "../ui/ToolGroup"
 import { CleanupButton } from "./CleanupButton"
 import { CopperLayerList } from "./CopperLayerList"
+import { AT_LEFT } from "../ui/canvasInset"
 
 const shell = "pointer-events-auto flex items-center gap-0.5 rounded-[10px] border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
 
@@ -86,7 +87,7 @@ export function SchematicToolbar() {
   }, [status])
 
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
+    <div className={`pointer-events-none absolute ${AT_LEFT} top-3 z-10 flex flex-col items-start gap-2`}>
       <div className={shell}>
         <IconButton label="Select" shortcut="V" active={tool === "select"} onClick={() => setTool("select")}>
           <MousePointer2 size={16} />
@@ -519,7 +520,7 @@ export function PcbToolbar() {
   }
 
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
+    <div className={`pointer-events-none absolute ${AT_LEFT} top-3 z-10 flex flex-col items-start gap-2`}>
       <div className="flex items-start gap-2">
         <div className={shell}>
           <IconButton label="Select and move" shortcut="S" active={tool === "select"} onClick={() => setTool("select")}>

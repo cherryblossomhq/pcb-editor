@@ -1,9 +1,10 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react"
 
 /**
- * The grip on a panel's right edge: drag it to make the panel wider or narrower, double-click it
- * for the panel's first width, or focus it and use the arrow keys. `onResize` follows the pointer;
- * `onDone` is called once, with the width it was let go at, so the width is saved once a drag.
+ * The grip on a panel's edge (`edge`: its right, for a panel on the canvas's left, or its left, for
+ * one on the right): drag it to make the panel wider or narrower, double-click it for the panel's
+ * first width, or focus it and use the arrow keys. `onResize` follows the pointer; `onDone` is called
+ * once, with the width it was let go at, so the width is saved once a drag.
  */
 export function PanelResizer({
   label,
@@ -13,6 +14,7 @@ export function PanelResizer({
   initial,
   onResize,
   onDone,
+  edge = "right",
 }: {
   label: string
   width: number
@@ -22,7 +24,10 @@ export function PanelResizer({
   initial: number
   onResize: (width: number) => void
   onDone: (width: number) => void
+  edge?: "left" | "right"
 }) {
+  // Dragging a left edge leftwards widens the panel.
+  const dir = edge === "right" ? 1 : -1
   const grip = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; from: number; max: number; last: number } | null>(null)
   const clamp = (w: number, hi: number) => Math.round(Math.min(Math.max(min, hi), Math.max(min, w)))
@@ -39,7 +44,7 @@ export function PanelResizer({
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
-    const w = clamp(d.from + e.clientX - d.x, d.max)
+    const w = clamp(d.from + dir * (e.clientX - d.x), d.max)
     if (w === d.last) return
     d.last = w
     onResize(w)
@@ -54,7 +59,7 @@ export function PanelResizer({
     const step = e.shiftKey ? 64 : 16
     const from = drawn()
     const hi = max(from)
-    const to = e.key === "ArrowLeft" ? from - step : e.key === "ArrowRight" ? from + step : e.key === "Home" ? min : e.key === "End" ? hi : null
+    const to = e.key === "ArrowLeft" ? from - dir * step : e.key === "ArrowRight" ? from + dir * step : e.key === "Home" ? min : e.key === "End" ? hi : null
     if (to === null) return
     e.preventDefault()
     onDone(clamp(to, hi))
@@ -70,7 +75,7 @@ export function PanelResizer({
       aria-valuemin={min}
       tabIndex={0}
       title="Drag to resize, double-click to reset"
-      className="group absolute inset-y-0 -right-[4px] z-20 w-[8px] cursor-col-resize touch-none outline-none"
+      className={`group absolute inset-y-0 ${edge === "right" ? "-right-[4px]" : "-left-[4px]"} z-20 w-[8px] cursor-col-resize touch-none outline-none`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

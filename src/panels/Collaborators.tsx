@@ -3,6 +3,7 @@ import { canFollow, distinctPeople, usePresence, type Collaborator } from "../st
 import { useProjectStore } from "../store/projectStore"
 import { Avatar } from "../ui/Avatar"
 import { Tooltip } from "../ui/Tooltip"
+import { AT_MIDDLE, OVER_VISIBLE } from "../ui/canvasInset"
 
 const WHERE = { schematic: "On the schematic", pcb: "On the PCB", "3d": "In the 3D view" } as const
 const MAX_FACES = 4
@@ -113,8 +114,8 @@ export function FollowFrame() {
   if (!following || !leader) return null
   return (
     <>
-      <div className="pointer-events-none absolute inset-0 z-20 border-2" style={{ borderColor: leader.color }} />
-      <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full py-1 pl-1 pr-1 text-[12px] font-[600] text-white shadow-float" style={{ backgroundColor: leader.color }}>
+      <div className={`pointer-events-none absolute ${OVER_VISIBLE} z-20 border-2`} style={{ borderColor: leader.color }} />
+      <div className={`absolute bottom-3 ${AT_MIDDLE} z-20 flex -translate-x-1/2 items-center gap-2 rounded-full py-1 pl-1 pr-1 text-[12px] font-[600] text-white shadow-float`} style={{ backgroundColor: leader.color }}>
         <Avatar person={leader} size="xs" />
         <span>Following {leader.name || "Guest"}</span>
         <button className="rounded-full bg-white/20 px-2 py-0.5 hover:bg-white/30" onClick={() => usePresence.getState().unfollow()}>

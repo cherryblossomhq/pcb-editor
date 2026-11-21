@@ -250,7 +250,7 @@ export function HistoryPanel() {
   })
 
   return (
-    <aside aria-label="Version history" className="flex w-[300px] shrink-0 flex-col border-l border-line bg-chrome">
+    <aside aria-label="Version history" className="flex min-w-0 flex-1 flex-col border-l border-line bg-chrome">
       <PanelHeader panel="history" />
       {canName && (
         <form

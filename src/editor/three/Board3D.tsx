@@ -11,6 +11,7 @@ import { IconButton } from "../../ui/controls"
 import { Tooltip } from "../../ui/Tooltip"
 import { backdropCss, BoardScene, type CameraPreset, type ModelStatus } from "./boardScene"
 import { placedComponents } from "./buildBoard"
+import { AT_LEFT, AT_MIDDLE, OVER_VISIBLE } from "../../ui/canvasInset"
 
 const REBUILD_DEBOUNCE_MS = 120
 const shell =
@@ -149,14 +150,14 @@ export function Board3D() {
       <div ref={hostRef} className="absolute inset-0" />
 
       {failed ? (
-        <div className="absolute inset-0 flex items-center justify-center p-6">
+        <div className={`absolute ${OVER_VISIBLE} flex items-center justify-center p-6`}>
           <p className="max-w-sm text-center text-[13px] text-[#c9c4d6]">
             The 3D view needs WebGL, and this browser has it turned off. Turn on hardware acceleration and reload.
           </p>
         </div>
       ) : (
         <>
-          <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-start gap-2">
+          <div className={`pointer-events-none absolute ${AT_LEFT} top-3 z-10 flex items-start gap-2`}>
             <div className={shell}>
               <IconButton label="Fit board" onClick={() => view("home")}>
                 <House size={16} />
@@ -215,7 +216,7 @@ export function Board3D() {
           </div>
 
           {stepNotice && (
-            <div role="status" className="absolute left-3 top-14 z-10 max-w-[340px] rounded-[10px] bg-ink px-3 py-2 text-[12.5px] text-surface shadow-lg">
+            <div role="status" className={`absolute ${AT_LEFT} top-14 z-10 max-w-[340px] rounded-[10px] bg-ink px-3 py-2 text-[12.5px] text-surface shadow-lg`}>
               <div className="flex items-start justify-between gap-2">
                 <span>{stepNotice.text}</span>
                 {!busy && (
@@ -237,7 +238,7 @@ export function Board3D() {
           <div ref={cubeRef} className="absolute right-3 top-3 z-10 h-[104px] w-[104px]" aria-label="View cube: click a face, edge or corner to look from there" />
 
           {building && (
-            <div role="status" className="absolute left-1/2 top-16 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
+            <div role="status" className={`absolute ${AT_MIDDLE} top-16 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
               <LoaderCircle size={13} className="animate-spin" />
               <span>Building the 3D board</span>
             </div>
@@ -272,7 +273,7 @@ export function Board3D() {
           )}
 
           {project && placedCount === 0 && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-4">
+            <div className="pointer-events-none absolute bottom-6 left-[var(--canvas-inset,0px)] right-0 flex justify-center px-4">
               <p className="rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
                 Place parts on the PCB to see them here.
               </p>

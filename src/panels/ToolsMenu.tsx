@@ -14,6 +14,9 @@ const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; close: string; 
   history: { title: "Version history", icon: <History size={15} />, close: "Close version history" },
 }
 
+/** A tool panel's name, as its header and the Tools menu show it. */
+export const toolTitle = (panel: ToolPanel) => TOOLS[panel].title
+
 /** The menu's order: the tools used most first. */
 const MENU: ToolPanel[] = ["inspect", "parts", "checks", "history"]
 

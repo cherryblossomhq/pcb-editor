@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react"
 import { PcbEditor } from "../editor/pcb/PcbEditor"
 import { SchematicEditor } from "../editor/schematic/SchematicEditor"
 import { stopCleanup } from "../editor/schematic/cleanupAction"
@@ -19,7 +19,7 @@ import { PreviewBanner } from "../panels/PreviewBanner"
 import { SakuraPill } from "../panels/SakuraPill"
 import { SaveNotice } from "../panels/SaveNotice"
 import { SheetTabs } from "../panels/SheetTabs"
-import { PanelHeader } from "../panels/ToolsMenu"
+import { PanelHeader, toolTitle } from "../panels/ToolsMenu"
 import { TopBar } from "../panels/TopBar"
 import { useEditorAccount } from "../store/account"
 import { startBoardLease } from "../store/boardLease"
@@ -28,7 +28,7 @@ import { followLeader, guestName, guestUserId, startPresence, stopFollowing, use
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
 import { sheetUses } from "../model/sheets"
 import { clampLayer } from "../model/stack"
-import { COPILOT_WIDTH } from "../store/settings"
+import { COPILOT_WIDTH, TOOL_PANEL_WIDTH, toolPanelWidth } from "../store/settings"
 import { TOOL_PANELS, uiApi, useUi, type ToolPanel } from "../store/uiStore"
 import { ReadOnly } from "../ui/form"
 import { PanelResizer } from "../ui/PanelResizer"
@@ -93,12 +93,42 @@ function useCollaboration() {
   }, [])
 }
 
-/** One tool panel at the right of the canvas, opened from the top bar's Tools menu. */
-function ToolPanelColumn({ panel, viewer }: { panel: ToolPanel; viewer: boolean }) {
+/**
+ * One tool panel at the right of the canvas, opened from the top bar's Tools menu, as wide as its
+ * left edge is dragged (kept in this browser's settings, `panelWidths`). `room` is how wide it may
+ * go from the width it is drawn at, so the canvas keeps its room.
+ */
+function ToolPanelColumn({ panel, viewer, room }: { panel: ToolPanel; viewer: boolean; room: (drawn: number) => number }) {
+  const saved = useUi((s) => toolPanelWidth(panel, s.settings))
+  const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const width = dragWidth ?? saved
+  const limits = TOOL_PANEL_WIDTH[panel]
+  return (
+    <div className="relative flex shrink-0" style={{ width }}>
+      <ToolPanelBody panel={panel} viewer={viewer} />
+      <PanelResizer
+        edge="left"
+        label={`Resize ${toolTitle(panel)}`}
+        width={width}
+        min={limits.min}
+        max={(drawn) => Math.min(limits.max, room(drawn))}
+        initial={limits.initial}
+        onResize={setDragWidth}
+        onDone={(w) => {
+          setDragWidth(null)
+          const ui = useUi.getState()
+          ui.updateSettings({ panelWidths: { ...ui.settings.panelWidths, [panel]: w } })
+        }}
+      />
+    </div>
+  )
+}
+
+function ToolPanelBody({ panel, viewer }: { panel: ToolPanel; viewer: boolean }) {
   if (panel === "parts") return <LibraryPanel />
   if (panel === "history") return <HistoryPanel />
   return (
-    <aside aria-label={panel === "inspect" ? "Inspect" : "Checks"} className="flex w-[340px] shrink-0 flex-col border-l border-line bg-surface">
+    <aside aria-label={panel === "inspect" ? "Inspect" : "Checks"} className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
       <PanelHeader panel={panel} divider />
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {/* A viewer reads every value and changes none: each section disables its controls. */}
@@ -114,7 +144,7 @@ function ToolPanelColumn({ panel, viewer }: { panel: ToolPanel; viewer: boolean 
   )
 }
 
-/** The canvas keeps at least this much room when Sakura's panel is dragged wider. */
+/** The canvas keeps at least this much room beside Sakura and the tool panels when either is dragged wider. */
 const MIN_CANVAS = 360
 
 export function Editor() {
@@ -131,6 +161,11 @@ export function Editor() {
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const copilotWidth = dragWidth ?? savedWidth
   const mainRef = useRef<HTMLElement>(null)
+  // How much of the canvas Sakura's panel lies over: chrome anchored at the canvas's left or centre
+  // is placed beside it (`ui/canvasInset.ts`), and a fit or a jump frames the room left.
+  const inset = copilotOpen ? copilotWidth : 0
+  // How wide a tool panel may go from the width it is drawn at: the canvas beside Sakura keeps its room.
+  const panelRoom = (drawn: number) => drawn + (mainRef.current?.clientWidth ?? 0) - inset - MIN_CANVAS
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -209,26 +244,31 @@ export function Editor() {
       <TopBar />
       <SaveNotice />
       <div className="flex min-h-0 flex-1">
-        {copilotOpen && (
-          <aside aria-label="Sakura" className="relative flex max-w-[60vw] shrink-0 flex-col border-r border-line bg-surface" style={{ width: copilotWidth }}>
-            <Suspense fallback={<Loading />}>
-              <CopilotPanel />
-            </Suspense>
-            <PanelResizer
-              label="Resize Sakura"
-              width={copilotWidth}
-              min={COPILOT_WIDTH.min}
-              max={(drawn) => Math.min(COPILOT_WIDTH.max, drawn + (mainRef.current?.clientWidth ?? 0) - MIN_CANVAS)}
-              initial={COPILOT_WIDTH.initial}
-              onResize={setDragWidth}
-              onDone={(w) => {
-                setDragWidth(null)
-                useUi.getState().updateSettings({ copilotWidth: w })
-              }}
-            />
-          </aside>
-        )}
-        <main ref={mainRef} className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main ref={mainRef} className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden" style={{ "--canvas-inset": `${inset}px` } as CSSProperties}>
+          {/* Sakura lies over the canvas's left side rather than beside it, so opening it moves nothing on the canvas. */}
+          {copilotOpen && (
+            <aside
+              aria-label="Sakura"
+              className="absolute inset-y-0 left-0 z-40 flex max-w-[calc(100%_-_120px)] flex-col border-r border-line bg-surface shadow-float"
+              style={{ width: copilotWidth }}
+            >
+              <Suspense fallback={<Loading />}>
+                <CopilotPanel />
+              </Suspense>
+              <PanelResizer
+                label="Resize Sakura"
+                width={copilotWidth}
+                min={COPILOT_WIDTH.min}
+                max={() => Math.min(COPILOT_WIDTH.max, (mainRef.current?.clientWidth ?? 0) - MIN_CANVAS)}
+                initial={COPILOT_WIDTH.initial}
+                onResize={setDragWidth}
+                onDone={(w) => {
+                  setDragWidth(null)
+                  useUi.getState().updateSettings({ copilotWidth: w })
+                }}
+              />
+            </aside>
+          )}
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {view === "schematic" && (
               <>
@@ -265,7 +305,7 @@ export function Editor() {
           {view === "schematic" && <SheetTabs />}
         </main>
         {panels.map((p) => (
-          <ToolPanelColumn key={p} panel={p} viewer={viewer} />
+          <ToolPanelColumn key={p} panel={p} viewer={viewer} room={panelRoom} />
         ))}
       </div>
       <PartEditor />

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, PanelLeftClose, Search, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
+import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2, X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, copilotModel, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
@@ -158,8 +158,8 @@ export function CopilotPanel() {
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
           {account && model && <UsageMenu account={account} />}
-          <IconButton label="Hide Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
-            <PanelLeftClose size={16} />
+          <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
+            <X size={14} />
           </IconButton>
         </div>
       </div>
