@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Download, History, ListChecks, Package, PanelRightClose, Search } from "lucide-react"
+import { Check, ChevronDown, Download, History, ListChecks, Package, Search, X } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { projectStorage } from "../store/projectStore"
 import { uiApi, useUi, type ToolPanel } from "../store/uiStore"
@@ -7,11 +7,11 @@ import { Tooltip } from "../ui/Tooltip"
 import { ExportDialogHost } from "./ExportDialog"
 
 /** What each tool panel is called, in the Tools menu and its own header, and the key that shows or hides it. */
-const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; hide: string; shortcut?: string }> = {
-  inspect: { title: "Inspect", icon: <Search size={15} />, hide: "Hide inspector", shortcut: "]" },
-  parts: { title: "Parts", icon: <Package size={15} />, hide: "Hide parts library", shortcut: "[" },
-  checks: { title: "Checks", icon: <ListChecks size={15} />, hide: "Hide checks" },
-  history: { title: "Version history", icon: <History size={15} />, hide: "Hide version history" },
+const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; close: string; shortcut?: string }> = {
+  inspect: { title: "Inspect", icon: <Search size={15} />, close: "Close inspector", shortcut: "]" },
+  parts: { title: "Parts", icon: <Package size={15} />, close: "Close parts library", shortcut: "[" },
+  checks: { title: "Checks", icon: <ListChecks size={15} />, close: "Close checks" },
+  history: { title: "Version history", icon: <History size={15} />, close: "Close version history" },
 }
 
 /** The menu's order: the tools used most first. */
@@ -19,7 +19,7 @@ const MENU: ToolPanel[] = ["inspect", "parts", "checks", "history"]
 
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
-/** A tool panel's header: its name, its own actions, and the button that closes it. */
+/** A tool panel's header: its name, its own actions, and a small x that closes it. */
 export function PanelHeader({ panel, children, divider = false }: { panel: ToolPanel; children?: ReactNode; divider?: boolean }) {
   const tool = TOOLS[panel]
   return (
@@ -27,8 +27,8 @@ export function PanelHeader({ panel, children, divider = false }: { panel: ToolP
       <h2 className="text-[13px] font-[650] text-ink">{tool.title}</h2>
       <span className="flex items-center">
         {children}
-        <IconButton label={tool.hide} shortcut={tool.shortcut} onClick={() => uiApi().closePanel(panel)}>
-          <PanelRightClose size={16} />
+        <IconButton label={tool.close} shortcut={tool.shortcut} onClick={() => uiApi().closePanel(panel)}>
+          <X size={14} />
         </IconButton>
       </span>
     </div>
@@ -36,7 +36,7 @@ export function PanelHeader({ panel, children, divider = false }: { panel: ToolP
 }
 
 /**
- * The top bar's Tools menu, beside Share: Inspect, the parts library, Checks and version history
+ * The top bar's Tools menu, beside Share between the views and Undo: Inspect, the parts library, Checks and version history
  * (where storage keeps one), each a panel at the right of the canvas that the menu shows or hides,
  * and the Export dialog.
  */

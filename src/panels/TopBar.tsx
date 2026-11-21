@@ -111,12 +111,14 @@ export function TopBar() {
         ]}
       />
 
-      <div className="flex flex-1 items-center justify-end gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {/* Tools and Share, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 pr-1.5">
+          <ToolsMenu />
+          {canShare && <ShareButton onClick={() => setSharing(true)} />}
+        </div>
         <OfflinePill />
         <Collaborators />
-        <ToolsMenu />
-        {canShare && <ShareButton onClick={() => setSharing(true)} />}
-        <span className="mx-1 h-4 w-px bg-line" />
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
           <Undo2 size={17} />
         </IconButton>
