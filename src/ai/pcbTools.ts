@@ -1,7 +1,7 @@
 import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, samePoint, segmentSegmentDistance, type Box } from "../lib/geometry"
 import { neckDown, padNeck } from "../model/autoroute"
 import { resolvedComponents } from "../model/ruleAreas"
-import { besideText, boardObstacles, exitCorridors, lockedBeside } from "../model/autoplace"
+import { besideText, boardObstacles, exitCorridors, lockedBeside, type Obstacle } from "../model/autoplace"
 import { boxOnBoard, outlineGeometry } from "../model/outline"
 import { mountingHoles } from "../model/board"
 import { pinKey } from "../model/connectivity"
@@ -69,8 +69,13 @@ const len = (n: number) => String(Number(n.toFixed(3)))
 
 /** Courtyard to the courtyards around it when a part is put beside a pin (mm). */
 const SPACING = 0.25
-/** How far from the pin a part is looked for (mm); beyond it the placement fails rather than land far away. */
+/**
+ * How far from the pin a part is looked for (mm, pad centre from pad centre): close first, then out to FAR_REACH, short of
+ * the gap asked and saying so. Only 6 mm left a 6.3 mm capacitor beside a TO-220 with nowhere to go, and agents with
+ * "no clear spot" and nothing to act on (November 2026).
+ */
 const NEAR_REACH = 6
+const FAR_REACH = 15
 const DEFAULT_MAX_GAP = 1
 
 // ---------- Copper that a move leaves behind ----------
@@ -197,7 +202,7 @@ const placePartsTool: PcbToolSpec = {
   description: `Move, turn, flip and lock parts on the PCB, one or many in one call (one undo step). It changes the PCB only; update_component's x and y move the schematic. Board coordinates are millimetres with y up; get_design gives each part's PCB position and the board's centre.
 
 Per part, give one of:
-- near: a pin like "U1.VIN" (or a part, "U1") to put it beside. It lands in the nearest clear spot, turned whichever way keeps its pin closest, on that part's side, clear of courtyards, holes and fine-pitch pin exits. Its other pins that share a net with pads of that part (a capacitor's ground pin and the chip's ground pin) are kept close too. pin names which of this part's pins should touch it; max_gap_mm (default 1) is the pad-to-pad gap you want, direction (left, right, above, below) which side of the pin to prefer.
+- near: a pin like "U1.VIN" (or a part, "U1") to put it beside. It lands in the nearest clear spot, turned whichever way keeps its pin closest, on that part's side, clear of courtyards, holes and fine-pitch pin exits. Its other pins that share a net with pads of that part (a capacitor's ground pin and the chip's ground pin) are kept close too. pin names which of this part's pins should touch it; max_gap_mm (default 1) is the pad-to-pad gap you want, direction (left, right, above, below) which side of the pin to prefer. It looks up to 15 mm out; a spot short of max_gap_mm is reported with what stands closer, or with the gap as close as the two parts' courtyards allow.
 - x and y: absolute position of the part's origin. No clearance search; problems are reported.
 - dx and dy: move by that much from where it is.
 - or none of those, with rotation (degrees counter-clockwise, any angle), side (top, bottom) or lock alone.
@@ -409,6 +414,15 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
   },
 }
 
+/** A box `place_parts near` keeps out of, with what it is, and the part it belongs to when it is one's. */
+type Blocker = Obstacle & { of?: string }
+
+const overlapsStrictly = (a: Box, b: Box) => a.minX < b.maxX - 1e-9 && a.maxX > b.minX + 1e-9 && a.minY < b.maxY - 1e-9 && a.maxY > b.minY + 1e-9
+const inside = (a: Box, keepIn: Box | null) => !keepIn || (a.minX >= keepIn.minX - 1e-9 && a.maxX <= keepIn.maxX + 1e-9 && a.minY >= keepIn.minY - 1e-9 && a.maxY <= keepIn.maxY + 1e-9)
+
+/** "R5, C3, a trace and the board edge" */
+const inWords = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0])
+
 /** Resolve "U1.VIN" or "U1" to a placed part and the pads on it that count. */
 function placeNear(
   project: Project,
@@ -473,13 +487,15 @@ function placeNear(
     traces: project.traces.filter((t) => !dropped.has(t.id) || t.locked),
     vias: project.vias.filter((v) => !droppedVias.has(v.id) || v.locked),
   })
-  const others = resolvedComponents(project)
+  // Each blocker says what it is, so a spot short of the gap asked can name what is in the way; `of` marks the pin's own part.
+  const others: Blocker[] = resolvedComponents(project)
     .filter((o) => o.id !== c.id && o.pcb.placed && onBoard(o) && sideIsBlocked(o, side))
-    .map((o) => pcbCourtyard(o))
-    .filter((b): b is Box => !!b)
-    .map((b) => inflateBox(b, SPACING))
+    .flatMap((o) => {
+      const b = pcbCourtyard(o)
+      return b ? [{ ...inflateBox(b, SPACING), what: o.ref, of: o.id }] : []
+    })
   const exempt = new Set(anchors.map((a) => netOf(c.id, a.pin)).filter((n): n is string => !!n))
-  const corridors = exitCorridors(target, (pin) => netOf(target.id, pin), exempt)
+  const corridors: Blocker[] = exitCorridors(target, (pin) => netOf(target.id, pin), exempt).map((b) => ({ ...b, of: target.id }))
   const edge = Math.max(project.rules.edgeClearance, 0.3)
   const board = boardBox(project)
   const keepIn = { minX: board.minX + edge, maxX: board.maxX - edge, minY: board.minY + edge, maxY: board.maxY - edge }
@@ -493,15 +509,36 @@ function placeNear(
       }
     : undefined
 
-  const spot = findNearSpot(c, anchors, {
-    side,
-    rotations: item.rotation === undefined ? undefined : [item.rotation],
-    blocked: [...others, ...corridors, ...obstacles],
-    keepIn,
-    reach: NEAR_REACH,
-    penalty,
-  })
-  if (!spot) return { error: `no clear spot within ${NEAR_REACH} mm of ${spec}: the courtyards, holes, copper and pin exits around it are in the way. Move something aside first or try the other side; a bigger board only if the user has said its size may change` }
+  const blocked: Blocker[] = [...others, ...corridors, ...obstacles]
+  const search = { side, rotations: item.rotation === undefined ? undefined : [item.rotation], keepIn, penalty }
+  // Close first; when nothing is clear that close, the nearest clear spot farther out, said to be short of the gap asked.
+  const spot = findNearSpot(c, anchors, { ...search, blocked, reach: NEAR_REACH }) ?? findNearSpot(c, anchors, { ...search, blocked, reach: FAR_REACH })
+  // Where it would go with only the pin's own part in the way (its courtyard and the room its pins need to leave), and
+  // what stands there: what to move to get closer, or nothing, when the two parts' courtyards are what keep them apart.
+  const inTheWay = () => {
+    const own = blocked.filter((b) => b.of === target.id)
+    const limit = findNearSpot(c, anchors, { ...search, keepIn: null, blocked: own, reach: FAR_REACH })
+    if (!limit) return null
+    const names = [...new Set(blocked.filter((b) => b.of !== target.id && overlapsStrictly(limit.box, b)).map((b) => b.what))]
+    if (!names.includes("the board edge") && !inside(limit.box, keepIn)) names.push("the board edge")
+    return { gap: limit.gaps[0], names }
+  }
+  const moveThem = (names: string[]) => {
+    const parts = names.filter((n) => !/^(a|the) /.test(n))
+    const ways = [
+      parts.length ? `move ${parts.length === 1 ? parts[0] : "those parts"} (place_parts)` : "",
+      names.some((n) => n === "a trace" || n === "a via") ? "take up that copper (clear_routing)" : "",
+    ].filter(Boolean)
+    return `${ways.length ? `${ways.join(" or ")}, or ` : ""}try the other side${names.includes("the board edge") ? "; a bigger board only if the user has said its size may change" : ""}`
+  }
+  if (!spot) {
+    const w = inTheWay()
+    return {
+      error: w?.names.length
+        ? `no clear spot within ${FAR_REACH} mm of ${spec}: at ${gapMm(w.gap)} mm it would stand on ${inWords(w.names)}. To get it there, ${moveThem(w.names)}`
+        : `no clear spot within ${FAR_REACH} mm of ${spec}: the courtyards, holes, copper and pin exits around it are in the way. Move something aside first or try the other side; a bigger board only if the user has said its size may change`,
+    }
+  }
 
   let placed: ComponentInstance = { ...c, pcb: { ...c.pcb, x: spot.x, y: spot.y, rot: spot.rot, side: spot.side, placed: true } }
   const notes: string[] = []
@@ -534,7 +571,18 @@ function placeNear(
   if (placed === c) notes.push("already as close as it can get, so it stays")
   const wanted = item.max_gap_mm ?? DEFAULT_MAX_GAP
   const first = gapTo(anchors[0])
-  if (first && first.gap > wanted + 1e-6) notes.push(`NOT within the ${len(wanted)} mm asked; the closest clear spot is ${gapMm(first.gap)} mm away, so move what is in the way or pick another side`)
+  if (first && first.gap > wanted + 1e-6) {
+    const w = inTheWay()
+    const short = `NOT within the ${len(wanted)} mm asked`
+    if (w && w.gap > wanted + 1e-6 && w.gap >= first.gap - 0.05) {
+      // Agents asked again and again for 1 mm between a TO-220's pin and a 6.3 mm capacitor's, which their courtyards never allow.
+      notes.push(`${short}: ${gapMm(first.gap)} mm is as close as ${c.ref} gets to ${spec} beside ${target.ref} (its courtyard and the room its pins need to leave), so no move gets it closer`)
+    } else if (w?.names.length) {
+      notes.push(`${short}; the closest clear spot is ${gapMm(first.gap)} mm away. At ${gapMm(Math.max(w.gap, 0))} mm it would stand on ${inWords(w.names)}: ${moveThem(w.names)}`)
+    } else {
+      notes.push(`${short}; the closest clear spot is ${gapMm(first.gap)} mm away, so move what is in the way or pick another side`)
+    }
+  }
   return { pos: { x: placed.pcb.x, y: placed.pcb.y, rot: placed.pcb.rot, side: placed.pcb.side }, notes }
 }
 
@@ -952,10 +1000,39 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
   return [...out.slice(0, max).map((h) => h.text), ...(out.length > max ? [`and ${out.length - max} more`] : [])]
 }
 
+/**
+ * What a via would run into: it goes through every copper layer, so other nets' pads, traces and vias on any of them. via_at_end's
+ * via was never checked by `obstaclesAlong`, which follows the trace on its one layer: 109 of 118 refusals over MCP that named
+ * nothing in the way, and 70 of 74 trace-to-via clearance refusals, were draw_trace calls ending on a via (November 2026).
+ */
+function obstaclesAtVia(project: Project, via: { x: number; y: number; diameter: number }, net: string, max = 4): string[] {
+  const p = { x: via.x, y: via.y }
+  const all = copperLayers(project.board).flatMap((layer) => obstaclesAlong(project, { points: [p, p], width: via.diameter, layer }, net, Infinity))
+  const out = [...new Set(all)]
+  return [...out.slice(0, max), ...(out.length > max ? [`and ${out.length - max} more`] : [])]
+}
+
+/** Where back along the trace's last stretch a via would be clear, in 0.05 mm steps up to 3 mm: the trace up to there is clear already. */
+function clearViaBack(project: Project, points: Vec2[], via: { diameter: number }, net: string): Vec2 | null {
+  const end = points[points.length - 1]
+  const prev = points[points.length - 2]
+  if (!prev) return null
+  const length = Math.hypot(end.x - prev.x, end.y - prev.y)
+  for (let back = 0.05; back <= Math.min(3, length) + 1e-9; back += 0.05) {
+    const t = back / length
+    const at = { x: round(end.x + (prev.x - end.x) * t, 2), y: round(end.y + (prev.y - end.y) * t, 2) }
+    if (!obstaclesAtVia(project, { ...at, diameter: via.diameter }, net, 1).length) return at
+  }
+  return null
+}
+
 /** A refusal's way forward: the obstacles named, then what to try. */
-function aroundIt(obstacles: string[], net: string) {
+function aroundIt(obstacles: string[], net: string, via?: { at: Vec2; hits: string[]; clear: Vec2 | null }) {
   const what = obstacles.length ? ` In the way, in order along it: ${obstacles.join("; ")}.` : ""
-  return `${what} Give points that go round ${obstacles.length > 1 ? "them" : "it"}, use another layer, or let the router find the path for this net alone with route_pcb nets ["${net}"].`
+  const viaText = via?.hits.length
+    ? ` The via at its end, at ${at(via.at)}, goes through every layer and ${via.hits.join("; ")}.${via.clear ? ` A via at ${at(via.clear)}, back along the last stretch, is clear: end the points there.` : ""}`
+    : ""
+  return `${what}${viaText} Give points that go round ${obstacles.length + (via?.hits.length ?? 0) > 1 ? "them" : "it"}, use another layer, or let the router find the path for this net alone with route_pcb nets ["${net}"].`
 }
 
 const drawTraceTool: PcbToolSpec = {
@@ -1045,13 +1122,20 @@ const drawTraceTool: PcbToolSpec = {
     const drawnPoints = drawnPieces.flatMap((t, i) => (i ? t.points.slice(1) : t.points))
     const asPieces = drawnPieces.map((t) => ({ points: t.points, width: t.width, layer }))
     const end = drawnPoints[drawnPoints.length - 1]
-    if (input.via_at_end === true) next = { ...addVia(next, end, { locked: lock, net }).project }
+    let endVia: { at: Vec2; hits: string[]; clear: Vec2 | null } | undefined
+    if (input.via_at_end === true) {
+      const added = addVia(next, end, { locked: lock, net })
+      next = added.project
+      const hits = obstaclesAtVia(project, added.via, net)
+      endVia = { at: added.via, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
+    }
     const after = getPcbAnalysis(next)
     const netId = named.find((n) => n.name === net)!.id
     const on = drawnPieces.map((t) => after.traceNet.get(t.id))
     const route = `${start ? `from ${fromEnd!.spec} ${at(start)}` : ""}${start && finish ? " " : ""}${finish ? `to ${toEnd!.spec} ${at(finish)}` : ""}`
     const where = route ? ` (${route}, through ${drawnPoints.map(at).join(", ")})` : ""
-    if (on.includes("short")) return fail(project, `Not drawn${where}: it would short ${net} to another net.${aroundIt(obstaclesAlong(project, asPieces, net), net)}`)
+    const shorts = on.includes("short") || (!!endVia && after.viaNet.get(next.vias[next.vias.length - 1].id) === "short")
+    if (shorts) return fail(project, `Not drawn${where}: it would short ${net} to another net.${aroundIt(obstaclesAlong(project, asPieces, net), net, endVia)}`)
     if (on.some((n) => n !== netId)) {
       const touched = on.find((n) => n !== netId)
       return fail(project, `Not drawn: it touches no copper of ${net}${touched ? "" : " (nothing at all)"}. Start or end it on a pin (from, to), or on a pad's centre, a via or a trace of ${net}.`)
@@ -1059,7 +1143,11 @@ const drawTraceTool: PcbToolSpec = {
     const bad = errorsAdded(project, next, COPPER_ERRORS)
     if (bad.length) {
       const obstacles = obstaclesAlong(project, asPieces, net)
-      return fail(project, `Not drawn${where}: ${bad.slice(0, 4).join(" ")}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ""}${aroundIt(obstacles, net)}${obstacles.length ? "" : " Or narrow it."}`)
+      const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim()}.`)
+      return fail(
+        project,
+        `Not drawn${where}: ${bad.slice(0, 4).map(sentence).join(" ")}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ""}${aroundIt(obstacles, net, endVia)}${obstacles.length || endVia?.hits.length ? "" : " Or narrow it."}`,
+      )
     }
     const open = (a: typeof after) => a.ratsnest.filter((r) => r.netId === netId).length
     const lengthOf = (pts: Vec2[]) => pts.reduce((sum, p, i, all) => (i ? sum + Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) : 0), 0)

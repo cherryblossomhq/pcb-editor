@@ -162,6 +162,19 @@ describe("draw_trace", () => {
     expect(short.result).toContain("from J1.1 (-12, 3.75) to J2.1 (12, 3.75), through (-12, 3.75), (-12, -3.75), (12, 3.75)): it would short L1")
   })
 
+  it("names what the via at its end runs into on any layer, and where back along the trace a via is clear", () => {
+    // An L2 trace on the bottom, then L1 on top ending on a via right over it: the trace is clear on top, the via is not. Refusals
+    // over MCP named nothing in the way, since only the trace's own layer was looked at (November 2026).
+    const under = runTool(board(), "draw_trace", { from: "J1.2", to: "J2.2", layer: "bottom" }).project
+    const out = runTool(under, "draw_trace", { from: "J1.1", points: [0, 3.75, 0, -3.75], via_at_end: true })
+    expect(out.isError).toBe(true)
+    expect(out.result).toMatch(/it would short L1 to another net\. The via at its end, at \(0, -3\.75\), goes through every layer and crosses a L2 trace near \(0, -3\.75\)/)
+    const clear = /A via at \((-?[\d.]+), (-?[\d.]+)\), back along the last stretch, is clear/.exec(out.result)
+    expect(clear, out.result).not.toBeNull()
+    const there = runTool(under, "draw_trace", { from: "J1.1", points: [0, 3.75, Number(clear![1]), Number(clear![2])], via_at_end: true })
+    expect(there.isError, there.result).toBe(false)
+  })
+
   it("can end on a via to carry on on the other layer", () => {
     const first = runTool(board(), "draw_trace", { net: "L1", points: [-12, 3.75, 0, 3.75], width: 1, via_at_end: true })
     expect(first.result).toContain("with a via at (0, 3.75)")

@@ -107,6 +107,37 @@ describe("building on a sheet", () => {
   })
 })
 
+describe("tidy_schematic on a sheet below the root", () => {
+  it("tidies it, its wires and power ports on that sheet, and changes no connection", () => {
+    // Every whole-sheet or block tidy of a sub-sheet was refused ("Tidy would have changed a connection"): in the sheet's view, the wires
+    // and ports it had just drawn were not yet tagged with the sheet, and read as the root's (17 of 19 calls over MCP, November 2026).
+    let p = withPower()
+    p = good(p, "add_component", { part_id: "resistor", sheet: "POWER", x: 10, y: 0 })
+    const [r1, c1, r2] = p.components.filter((c) => c.inst).map((c) => c.ref)
+    p = good(p, "connect", { pins: [`${r1}.2`, `${r2}.1`] })
+    p = good(p, "connect", { pins: [`${r2}.2`, `${c1}.1`], net_name: "TS_BIAS" })
+    p = good(p, "connect", { pins: [`${c1}.2`], net_name: "GND" })
+    p = good(p, "connect", { pins: [`${r1}.1`], net_name: "VIN" })
+    p = good(p, "group_parts", { block: "BIAS", refs: [r1, r2, c1], sheet: "POWER" })
+    // The parts' pins, each on the net it was on (Tidy draws the power ports anew, with ids of their own).
+    const parts = new Set(p.components.filter((c) => [r1, r2, c1].includes(c.ref)).map((c) => c.id))
+    const nets = (q: Project) => {
+      const conn = getConnectivity(q)
+      const name = new Map(conn.nets.map((n) => [n.id, n.name]))
+      return Object.fromEntries([...conn.pinNet].filter(([k]) => parts.has(k.split(":")[0])).map(([k, id]) => [k, name.get(id)]).sort())
+    }
+    const standalone: ToolContext = { standalone: true }
+    const whole = good(p, "tidy_schematic", { sheet: "POWER", whole_sheet: true }, standalone)
+    expect(nets(whole)).toEqual(nets(p))
+    const power = sheetUses(whole)[1]
+    const added = whole.components.filter((c) => !p.components.some((o) => o.id === c.id))
+    expect(added.length).toBeGreaterThan(0)
+    expect(added.every((c) => c.inst === power.path)).toBe(true)
+    expect(whole.wires.filter((w) => !p.wires.some((o) => o.id === w.id)).every((w) => w.sheet === power.sheet)).toBe(true)
+    expect(nets(good(p, "tidy_schematic", { sheet: "POWER", blocks: ["BIAS"] }, standalone))).toEqual(nets(p))
+  })
+})
+
 describe("add_hier_label and wire_sheet_pin", () => {
   it("takes a net out of a sheet and wires the pin on the parent, so one net crosses", () => {
     let p = withPower()

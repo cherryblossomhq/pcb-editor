@@ -130,7 +130,7 @@ describe("what route_pcb says about connections it could not route", () => {
     expect(text).not.toContain("spread the parts out or enlarge the board")
     expect(text).not.toContain("move parts apart")
     expect(text).toContain("Do not clear_routing and run route_pcb again on the same layout")
-    expect(text).toContain("same layout and rules give the same result")
+    expect(text).toContain("same layout and rules give about the same result")
     expect(text).not.toContain("every time")
     // Hand routing is offered once the retry has run and failed.
     expect(text).toContain("route those connections by hand")

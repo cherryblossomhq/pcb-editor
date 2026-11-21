@@ -98,18 +98,37 @@ describe("place_parts", () => {
     expect(problems(out.project)).toEqual([])
   })
 
-  it("says so when no clear spot is within reach, and changes nothing", () => {
+  it("says so when no clear spot is within reach, names what is in the way, and changes nothing", () => {
     const tiny = { ...placed, board: { ...placed.board, width: 3, height: 3 } }
     const out = place(tiny, [{ ref: "C1", near: "U1.VIN" }])
     expect(out.isError).toBe(true)
-    expect(out.result).toContain("no clear spot within")
+    expect(out.result).toMatch(/no clear spot within 15 mm of U1\.VIN: at [\d.]+ mm it would stand on .*the board edge/)
+    expect(out.result).toContain("a bigger board only if the user has said its size may change")
     expect(out.project).toBe(tiny)
   })
 
-  it("reports a gap it could not reach instead of pretending", () => {
+  it("reports a gap it could not reach instead of pretending, and names what stands closer", () => {
+    // Agents met "no clear spot" and "move what is in the way" 40 times in a benchmark, and never learnt what was.
     const out = place(placed, [{ ref: "C1", near: "U1.VIN", max_gap_mm: 0.001 }])
     expect(out.isError).toBe(false)
-    expect(out.result).toMatch(/NOT within the 0\.001 mm asked; the closest clear spot is \d/)
+    const said = out.result.match(/NOT within the 0\.001 mm asked; the closest clear spot is ([\d.]+) mm away\. At [\d.]+ mm it would stand on ([^:]+): move/)
+    expect(said).not.toBeNull()
+    // Moving what it named gets it closer.
+    const named = said![2].split(/, | and /).filter((n) => /^[A-Z]+\d+$/.test(n))
+    expect(named.length).toBeGreaterThan(0)
+    const cleared = place(out.project, named.map((ref, i) => ({ ref, x: -16 + i * 5, y: 12 }))).project
+    const again = place(cleared, [{ ref: "C1", near: "U1.VIN", max_gap_mm: 0.001 }])
+    expect(gap(again.project, ["C1", "1"], ["U1", "3"])).toBeLessThan(Number(said![1]))
+  })
+
+  it("says when the two parts' courtyards are what keep it from the gap asked", () => {
+    const clear = place(
+      placed,
+      ["C2", "C3", "C4", "C5", "L1", "R1", "R2"].map((ref, i) => ({ ref, x: -16 + i * 5, y: 12 })),
+    ).project
+    const out = place(clear, [{ ref: "C1", near: "U1.VIN", max_gap_mm: 0.001 }])
+    expect(out.isError).toBe(false)
+    expect(out.result).toMatch(/NOT within the 0\.001 mm asked: [\d.]+ mm is as close as C1 gets to U1\.VIN beside U1 .*so no move gets it closer/)
   })
 
   it("moves a locked part when asked, and keeps it locked unless the entry says lock: false", () => {

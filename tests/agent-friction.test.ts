@@ -7,6 +7,7 @@ import { createRepeatGuard, STREAK_LIMIT } from "../src/ai/repeatGuard"
 import type { SupplierPartsSource } from "../src/ai/supplierParts"
 import type { ToolContext } from "../src/ai/toolKit"
 import { executeTool, normalizeInput, runTool } from "../src/ai/tools"
+import { shortOf } from "../src/model/pcb"
 import type { WebSource } from "../src/ai/webSource"
 import { pinKey } from "../src/model/connectivity"
 import { pcbPads } from "../src/model/instances"
@@ -240,6 +241,23 @@ describe("the names agents reach for", () => {
     expect(missing.result).toMatch(/input.pins is required \(pin_list isn't a field here; the fields are /)
   })
 
+  it("takes a value in the shape it plainly means: \"true\", \"1.5\", corners as pairs", () => {
+    const p = built("blinker")
+    expect(normalizeInput(p, "draw_trace", { net: "VCC", points: [[0, 1], [2, 3]], via_at_end: "true", width: "0.5" })).toEqual({ net: "VCC", points: [0, 1, 2, 3], via_at_end: true, width: 0.5 })
+    expect(normalizeInput(p, "draw_trace", { net: "VCC", points: [{ x: 0, y: 1 }, { x: 2, y: 3 }] })).toEqual({ net: "VCC", points: [0, 1, 2, 3] })
+    expect(normalizeInput(p, "place_parts", { placements: [{ ref: "R1", lock: "false", x: "3" }] })).toEqual({ placements: [{ ref: "R1", lock: false, x: 3 }] })
+    // What it can't read plainly is still refused.
+    expect(runTool(p, "draw_trace", { net: "VCC", points: [[0, 1, 2]] }).result).toMatch(/Invalid input: input\.points\[0\] must be a number/)
+    expect(runTool(p, "route_pcb", { clear: "yes" }).result).toMatch(/Invalid input: input\.clear must be true or false/)
+  })
+
+  it("says a clearance short of its rule with the decimals that show it short", () => {
+    expect(shortOf(0.0996, 0.1)).toBe("0.0996")
+    expect(shortOf(0.029, 0.1)).toBe("0.029")
+    // The checks allow 1e-6 mm, so anything they report short shows short.
+    expect(Number(shortOf(0.1 - 2e-6, 0.1))).toBeLessThan(0.1)
+  })
+
   it("strips what the parts search can't take rather than refusing", async () => {
     const search = vi.fn(async () => ({ query: "", candidates: [], attribution: "" }))
     const parts = { search, part: vi.fn() } as unknown as SupplierPartsSource
@@ -279,6 +297,16 @@ describe("parts that build", () => {
     expect(made.category).toBe("Connectors")
     expect(made.pins.map((x) => x.number)).toEqual(["1", "2", "3", "4", "5", "6"])
     expect(out.result).toMatch(/named by its number/)
+  })
+
+  it("builds a switch or a pot whose supplier symbol only numbers its pins, and says to read which terminal is which", async () => {
+    const parts = { search: vi.fn(), part: vi.fn(async () => record({ description: "Tactile switch, SPST, 6x6 mm", mpn: "TS-1187A" })) } as unknown as SupplierPartsSource
+    const out = await run(createProject("p", ""), "create_part", { lcsc: "C160390" }, { parts })
+    expect(out.isError, out.result).toBe(false)
+    const made = out.project.parts!.at(-1)!
+    expect(made.category).toBe("Electromechanical")
+    expect(made.pins.map((x) => x.number)).toEqual(["1", "2", "3", "4", "5", "6"])
+    expect(out.result).toMatch(/terminals is named by its number.*read_datasheet lcsc "C160390" section pins/)
   })
 
   it("still refuses a chip with no named pins, and says how to get them", async () => {

@@ -752,8 +752,13 @@ From memory (no supplier record):
           // A connector's pins are its contacts in order: the numbers are the pinout, and the supplier's land is the part.
           pins = pads.map((n) => ({ number: n, name: n }))
           notes = [...notes, `LCSC ${part.lcsc}'s symbol names no pins, so each of its ${pads.length} contacts is named by its number, as its land numbers them; shell or mounting pads are pins too, to wire to GND or leave unconnected. Pin 1 is where the land puts it: check it against the datasheet's drawing if the order matters.`]
+        } else if (pads.length && category === "Electromechanical") {
+          // A switch, a pot or a relay names its terminals by number too, and its datasheet's drawing says which is which: 30 refusals over
+          // MCP in a month were these (tact and slide switches, pots, a relay), each then built again with pins typed from the datasheet.
+          pins = pads.map((n) => ({ number: n, name: n }))
+          notes = [...notes, `LCSC ${part.lcsc}'s symbol names no pins, so each of its ${pads.length} terminals is named by its number, as its land numbers them. Which are a switch's pairs, a pot's wiper or a relay's coil is in the datasheet's drawing (read_datasheet lcsc "${part.lcsc}" section pins): read it before wiring.`]
         } else {
-          return fail(project, `LCSC ${part.lcsc}'s symbol numbers its ${pads.length || "?"} pins without naming them, so there is no pinout to build from. Read the pin table (read_datasheet lcsc "${part.lcsc}" section pins), then pass pins from it with lcsc "${part.lcsc}" (the land still comes from the supplier); if it is a connector, pass category "Connectors" and its contacts are named by number. Tell the user where the pinout came from.`)
+          return fail(project, `LCSC ${part.lcsc}'s symbol numbers its ${pads.length || "?"} pins without naming them, so there is no pinout to build from. Read the pin table (read_datasheet lcsc "${part.lcsc}" section pins), then pass pins from it with lcsc "${part.lcsc}" (the land still comes from the supplier); if it is a connector, pass category "Connectors" (a switch, pot or relay "Electromechanical") and its contacts are named by number. Tell the user where the pinout came from.`)
         }
       }
       const drawnAs = supplierSymbol(part, pins, symbol)

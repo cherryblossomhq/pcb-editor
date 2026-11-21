@@ -1138,6 +1138,18 @@ export function spanningLines(groups: Vec2[][]): { a: Vec2; b: Vec2 }[] {
  * Connectivity, ratsnest and DRC for the board. `fills` reuses earlier pour fills instead of
  * recomputing them, which keeps drags responsive.
  */
+/**
+ * A distance short of a limit, with the decimals it takes to read as short of it: "0.0995 mm < 0.1 mm", where three decimals said
+ * "0.100 mm < 0.1 mm" and an assistant could not see what was wrong.
+ */
+export function shortOf(d: number, need: number): string {
+  for (let k = 3; k <= 6; k++) {
+    const t = d.toFixed(k)
+    if (Number(t) < need) return t
+  }
+  return d.toFixed(6)
+}
+
 export function analyzePcb(
   project: Project,
   sch: SchematicConnectivity,
@@ -1382,7 +1394,7 @@ export function analyzePcb(
       {
         severity: "error",
         kind: "clearance",
-        message: `${holeX || holeY ? "Hole clearance" : "Clearance"} ${d.toFixed(3)} mm < ${need} mm between ${describe(x)} and ${describe(y)}`,
+        message: `${holeX || holeY ? "Hole clearance" : "Clearance"} ${shortOf(d, need)} mm < ${need} mm between ${describe(x)} and ${describe(y)}`,
         at,
       },
       holeX || holeY ? "hole_clearance" : undefined,
@@ -1617,7 +1629,7 @@ function holeClearanceViolations(
       out.push({
         severity: "error",
         kind: "clearance",
-        message: `Hole clearance ${Math.max(0, d).toFixed(3)} mm < ${need} mm between the hole of ${describe(hole)} and ${describe(it)}`,
+        message: `Hole clearance ${shortOf(Math.max(0, d), need)} mm < ${need} mm between the hole of ${describe(hole)} and ${describe(it)}`,
         at: hole.kind === "via" ? hole.at : hole.kind === "pad" ? { x: holeCentre(hole.pad).x, y: holeCentre(hole.pad).y } : itemCenter(hole),
       })
     }

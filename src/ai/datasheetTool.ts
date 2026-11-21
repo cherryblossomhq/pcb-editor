@@ -135,7 +135,14 @@ export const readDatasheetTool: ToolSpec<Prepared> = {
     const url = typeof input.url === "string" ? input.url.trim() : ""
     if (url) {
       if (!/^https?:\/\/\S+$/i.test(url)) return { error: "url must be a full address starting with https:// or http://." }
-      if (!ctx.web) return { error: "Reading a datasheet from a link isn't available here. Read the supplier's with lcsc, or give the user the link." }
+      if (!ctx.web) {
+        // Over MCP: more refusals in a month than any other tool (November 2026). They have the web of their own.
+        return {
+          error: ctx.standalone
+            ? "read_datasheet url needs the web, which this server hasn't: open the link with your own web tools, or read the supplier's datasheet with lcsc."
+            : "Reading a datasheet from a link isn't available here. Read the supplier's with lcsc, or give the user the link.",
+        }
+      }
       try {
         const section = SECTIONS.find((s) => s === input.section) ?? (input.page === undefined ? "overview" : undefined)
         const page = await ctx.web.page(url, { section, page: typeof input.page === "number" ? input.page : undefined, offset: typeof input.offset === "number" ? input.offset : undefined }, ctx.signal)
@@ -173,7 +180,9 @@ export const readDatasheetTool: ToolSpec<Prepared> = {
       )
       return { lcsc, via, sheet }
     } catch (e) {
-      return { error: lookupFailure(e) }
+      // The server says to read the supplier's link with read_web_page, which an assistant over MCP hasn't: it has the web of its own.
+      const said = lookupFailure(e)
+      return { error: ctx.standalone ? said.replace("read it with read_web_page if you can", "open it with your own web tools") : said }
     }
   },
   run(project, input: ToolInput, prepared) {

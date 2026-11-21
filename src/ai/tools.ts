@@ -2059,7 +2059,7 @@ const setRulesTool: ToolSpec = {
 /**
  * What to tell the model about connections route_pcb left open: each by its pins, and what is left to try. The router has already
  * routed the board several ways (orders, via costs, fine-pitch escapes, a rip-up and repair) and kept the best, and the same layout
- * and rules give the same result, so clearing the routing and running it again only repeats it. What changes the result is the layout
+ * and rules give about the same result, so clearing the routing and running it again only repeats it. What changes the result is the layout
  * near the named pins (a part moved even 0.1 mm), the rules, or drawing the connection by hand. It used to say that connections at
  * fine-pitch pads were "not a shortage of room, so spreading the parts out will not fix it", which on a user's USB-C bridge was wrong:
  * moving one capacitor was what opened the channel.
@@ -2088,7 +2088,9 @@ export function unroutedAdvice(res: AutorouteResult, project?: Project, analysis
   if (rest) {
     parts.push(` ${rest} other connection(s) may be short of room: move parts apart with place_parts (or, if the user allows a bigger board, set_board), then route_pcb with clear true; or route_pcb nets [those nets] for them alone.`)
   }
-  parts.push(" Do not clear_routing and run route_pcb again on the same layout: the same layout and rules give the same result, so change the layout, the rules or the board first.")
+  // "The same result" was not quite true: under the time limit a run can route a connection or two more or fewer, and an agent that saw
+  // that stopped trusting the rest of the advice.
+  parts.push(" Do not clear_routing and run route_pcb again on the same layout: the same layout and rules give about the same result (a connection more or less, from the time limit), so change the layout, the rules or the board first.")
   return parts.join("")
 }
 
@@ -2610,7 +2612,7 @@ export function normalizeInput(project: Project, name: string, input: unknown): 
   if (!input || typeof input !== "object" || Array.isArray(input)) return input
   const spec = specByName.get(name)
   const props = spec?.input_schema.properties ?? {}
-  let out = input as Record<string, unknown>
+  let out = (spec ? coerce(spec.input_schema, input) : input) as Record<string, unknown>
   for (const [alias, field] of Object.entries(ALIASES[name] ?? {})) {
     if (out[alias] === undefined || out[field] !== undefined || alias in props) continue
     const { [alias]: value, ...rest } = out
@@ -2627,6 +2629,37 @@ export function normalizeInput(project: Project, name: string, input: unknown): 
     }
   }
   return out
+}
+
+/**
+ * A value in the shape its schema asks for, where the one given means it plainly: "true" for true, "1.5" for 1.5, and corners given as
+ * pairs ([[x, y], ...] or [{x, y}, ...]) for the flat x1, y1, x2, y2 the tools take. About 16 calls over MCP in a month were refused for
+ * these alone (November 2026). Anything else is left for `validateInput` to refuse.
+ */
+function coerce(schema: JsonSchema, value: unknown): unknown {
+  if (schema.type === "boolean" && (value === "true" || value === "false")) return value === "true"
+  if ((schema.type === "number" || schema.type === "integer") && typeof value === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(value)) return Number(value)
+  if (schema.type === "array" && Array.isArray(value) && schema.items) {
+    const items = schema.items
+    if (items.type === "number" && value.length && value.every((v) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number"))) return value.flat()
+    if (items.type === "number" && value.length && value.every((v) => v && typeof v === "object" && typeof (v as { x: number; y: number }).x === "number" && typeof (v as { x: number; y: number }).y === "number")) {
+      return value.flatMap((v) => [(v as { x: number; y: number }).x, (v as { x: number; y: number }).y])
+    }
+    const mapped = value.map((v) => coerce(items, v))
+    return mapped.some((v, i) => v !== value[i]) ? mapped : value
+  }
+  if (schema.type === "object" && schema.properties && value && typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>
+    let changed: Record<string, unknown> | null = null
+    for (const [key, v] of Object.entries(obj)) {
+      const inner = schema.properties[key]
+      if (!inner) continue
+      const c = coerce(inner, v)
+      if (c !== v) (changed ??= { ...obj })[key] = c
+    }
+    return changed ?? value
+  }
+  return value
 }
 
 export function runTool(project: Project, name: string, rawInput: unknown, context: ToolContext = {}): ToolOutcome {

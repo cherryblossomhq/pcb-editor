@@ -144,7 +144,13 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
   const humanOf = (path: string) => (path === "" ? "/" : (useByPath.get(path)?.human ?? useAt(project, path).human))
   const wiresOf = new Map<string, Wire[]>()
   const labelsOf = new Map<string, NetLabel[]>()
-  if (hier || scoped) {
+  if (scoped) {
+    // A view holds its sheet's wires and labels alone, and what an edit of the view adds is tagged with the sheet only when the view is
+    // merged back (`mergeSheetView`): read untagged, as the root's, a whole-sheet Tidy of a sub-sheet found every pin cut off by the wires
+    // it had just drawn, and refused every time (17 of 19 calls over MCP, November 2026).
+    wiresOf.set(uses[0].sheet, project.wires)
+    labelsOf.set(uses[0].sheet, project.labels)
+  } else if (hier) {
     for (const w of project.wires) (wiresOf.get(sheetIdOf(w)) ?? wiresOf.set(sheetIdOf(w), []).get(sheetIdOf(w))!).push(w)
     for (const l of project.labels) (labelsOf.get(sheetIdOf(l)) ?? labelsOf.set(sheetIdOf(l), []).get(sheetIdOf(l))!).push(l)
   } else {
@@ -224,7 +230,8 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
   for (const c of project.components) {
     const part = findPart(c.partId)
     const power = powerNetName(c, part)
-    const inst = c.inst ?? ""
+    // A view's parts are all its use's, and one an edit of the view adds (a power port Tidy draws) has its use only once merged back.
+    const inst = scoped ? project.scope! : (c.inst ?? "")
     // The editor's own parts join the pins that share a number; a KiCad symbol keeps them apart unless it says they are jumpered.
     const jumpered = !part?.jumpers || part.jumpers.duplicates
     const here = new Set<string>()

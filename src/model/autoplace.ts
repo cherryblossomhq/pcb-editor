@@ -132,16 +132,19 @@ function heldByLockedCopper(project: Project, parts: ComponentInstance[]): Set<s
   return held
 }
 
+/** A box parts keep out of, with what it is in words ("a mounting hole", "the way out of U1.3"), for a reply to name. */
+export type Obstacle = Box & { what: string }
+
 /** Copper and holes parts may not be placed on: mounting holes and the copper that stays. */
-export function boardObstacles(project: Project): Box[] {
-  const out: Box[] = []
+export function boardObstacles(project: Project): Obstacle[] {
+  const out: Obstacle[] = []
   for (const h of mountingHoles(project.board)) {
     const r = h.diameter / 2 + HOLE_GAP
-    out.push({ minX: h.x - r, minY: h.y - r, maxX: h.x + r, maxY: h.y + r })
+    out.push({ minX: h.x - r, minY: h.y - r, maxX: h.x + r, maxY: h.y + r, what: "a mounting hole" })
   }
   // A board with an outline of its own: what is off it, in a cutout or against an edge.
   const g = outlineGeometry(project.board)
-  if (g) out.push(...outsideBoxes(g, Math.max(project.rules.edgeClearance, 0.3)))
+  if (g) out.push(...outsideBoxes(g, Math.max(project.rules.edgeClearance, 0.3)).map((b) => ({ ...b, what: "the board edge" })))
   // Rule areas that keep parts out: the cells of a grid that any of the area touches.
   for (const z of project.zones) {
     const area = z.keepout?.footprints ? zoneArea(z) : null
@@ -152,7 +155,7 @@ export function boardObstacles(project: Project): Box[] {
     for (let y = area.box.minY; y < area.box.maxY; y += cell) {
       for (let x = area.box.minX; x < area.box.maxX; x += cell) {
         const b = { minX: x, minY: y, maxX: x + cell, maxY: y + cell }
-        if (areaTouches(area, [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }], 0, true)) out.push(b)
+        if (areaTouches(area, [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }], 0, true)) out.push({ ...b, what: "a keepout area" })
       }
     }
   }
@@ -162,10 +165,10 @@ export function boardObstacles(project: Project): Box[] {
     for (let i = 1; i < t.points.length; i++) {
       const a = t.points[i - 1]
       const b = t.points[i]
-      out.push(inflate({ minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) }, t.width / 2 + clearance))
+      out.push({ ...inflate({ minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) }, t.width / 2 + clearance), what: "a trace" })
     }
   }
-  for (const v of project.vias) out.push(inflate({ minX: v.x, minY: v.y, maxX: v.x, maxY: v.y }, v.diameter / 2 + clearance))
+  for (const v of project.vias) out.push({ ...inflate({ minX: v.x, minY: v.y, maxX: v.x, maxY: v.y }, v.diameter / 2 + clearance), what: "a via" })
   return out
 }
 
@@ -174,12 +177,12 @@ export function boardObstacles(project: Project): Box[] {
  * for pads on nets other than `exempt`. A capacitor parked there would leave the pin with no
  * room to escape, which is what sealed pins in when capacitors were simply put closest.
  */
-export function exitCorridors(chip: ComponentInstance, netOf: (pin: string) => string | undefined, exempt: Set<string>): Box[] {
+export function exitCorridors(chip: ComponentInstance, netOf: (pin: string) => string | undefined, exempt: Set<string>): Obstacle[] {
   const pads = pcbPads(chip).filter((p) => p.layers.length === 1)
   if (pads.length < 3) return []
   const cx = pads.reduce((s, p) => s + p.x, 0) / pads.length
   const cy = pads.reduce((s, p) => s + p.y, 0) / pads.length
-  const out: Box[] = []
+  const out: Obstacle[] = []
   for (const pad of pads) {
     const net = pad.pin ? netOf(pad.pin) : undefined
     if (!net || exempt.has(net) || Math.abs(pad.width - pad.height) < 0.2) continue
@@ -191,10 +194,11 @@ export function exitCorridors(chip: ComponentInstance, netOf: (pin: string) => s
     const across = (alongX ? pad.height : pad.width) / 2
     const a0 = (alongX ? pad.x : pad.y) + sign * half
     const a1 = a0 + sign * EXIT_LENGTH
+    const what = `the way out of ${chip.ref}.${pad.pin}`
     out.push(
       alongX
-        ? { minX: Math.min(a0, a1), maxX: Math.max(a0, a1), minY: pad.y - across, maxY: pad.y + across }
-        : { minX: pad.x - across, maxX: pad.x + across, minY: Math.min(a0, a1), maxY: Math.max(a0, a1) },
+        ? { minX: Math.min(a0, a1), maxX: Math.max(a0, a1), minY: pad.y - across, maxY: pad.y + across, what }
+        : { minX: pad.x - across, maxX: pad.x + across, minY: Math.min(a0, a1), maxY: Math.max(a0, a1), what },
     )
   }
   return out
