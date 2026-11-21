@@ -1,12 +1,13 @@
-import { Check, Monitor, Moon, Settings, Sun, UserPlus } from "lucide-react"
+import { Monitor, Moon, Settings, Sun, SunMoon, UserPlus } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { useTheme, type ThemePref } from "../store/themeStore"
 import { IconButton, useDismiss } from "../ui/controls"
+import { Tooltip } from "../ui/Tooltip"
 
 const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
-  { pref: "system", name: "System", icon: <Monitor size={15} /> },
-  { pref: "light", name: "Light", icon: <Sun size={15} /> },
-  { pref: "dark", name: "Dark", icon: <Moon size={15} /> },
+  { pref: "system", name: "System", icon: <Monitor size={14} /> },
+  { pref: "light", name: "Light", icon: <Sun size={14} /> },
+  { pref: "dark", name: "Dark", icon: <Moon size={14} /> },
 ]
 
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
@@ -47,17 +48,30 @@ export function SettingsMenu({ onShare }: { onShare?: () => void }) {
               <div role="separator" className="mx-1 my-1 h-px bg-line" />
             </>
           )}
-          <div role="group" aria-label="Theme">
-            <div aria-hidden className="px-2.5 pb-1 pt-1.5 text-[11px] font-[650] text-ink-3">
+          {/* One line: the three choices side by side, so a click shows the change while the menu stays open. */}
+          <div role="group" aria-label="Theme" className="flex h-9 items-center justify-between gap-2 pl-2.5 pr-1">
+            <span aria-hidden className="flex items-center gap-2.5 text-[13px] text-ink">
+              <span className="text-ink-2">
+                <SunMoon size={15} />
+              </span>
               Theme
+            </span>
+            <div className="inline-flex rounded-[8px] bg-chrome-2 p-0.5">
+              {THEMES.map((t) => (
+                <Tooltip key={t.pref} label={t.name}>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-label={t.name}
+                    aria-checked={pref === t.pref}
+                    onClick={() => setPref(t.pref)}
+                    className={`flex h-6 w-7 items-center justify-center rounded-[6px] transition-colors ${pref === t.pref ? "bg-raised text-ink shadow-chip" : "text-ink-2 hover:text-ink"}`}
+                  >
+                    {t.icon}
+                  </button>
+                </Tooltip>
+              ))}
             </div>
-            {THEMES.map((t) => (
-              <button key={t.pref} type="button" role="menuitemradio" aria-checked={pref === t.pref} onClick={() => setPref(t.pref)} className={ROW}>
-                <span className="text-ink-2">{t.icon}</span>
-                <span className="flex-1">{t.name}</span>
-                <Check size={14} className={`shrink-0 text-ink ${pref === t.pref ? "" : "invisible"}`} />
-              </button>
-            ))}
           </div>
         </div>
       )}
