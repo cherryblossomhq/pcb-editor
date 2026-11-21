@@ -71,6 +71,7 @@ export function ToolsMenu() {
                 type="button"
                 role="menuitemcheckbox"
                 aria-checked={shown}
+                aria-keyshortcuts={tool.shortcut}
                 onClick={() => {
                   uiApi().togglePanel(p)
                   setOpen(false)
@@ -79,7 +80,12 @@ export function ToolsMenu() {
               >
                 <span className="text-ink-2">{tool.icon}</span>
                 <span className="flex-1">{tool.title}</span>
-                {tool.shortcut && <Kbd>{tool.shortcut}</Kbd>}
+                {/* The key is said by aria-keyshortcuts, so the row's name is the tool's alone ("Parts", not "Parts["). */}
+                {tool.shortcut && (
+                  <span aria-hidden className="flex">
+                    <Kbd>{tool.shortcut}</Kbd>
+                  </span>
+                )}
                 <Check size={14} className={`shrink-0 text-ink ${shown ? "" : "invisible"}`} />
               </button>
             )

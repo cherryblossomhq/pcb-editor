@@ -111,9 +111,10 @@ export function TopBar() {
         ]}
       />
 
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools and Share, which would slide over the views and Undo. */}
+      <div className="flex flex-1 items-center gap-1.5">
         {/* Tools and Share, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
-        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 pr-1.5">
+        <div className="flex flex-1 items-center justify-center gap-1.5 pr-1.5">
           <ToolsMenu />
           {canShare && <ShareButton onClick={() => setSharing(true)} />}
         </div>
