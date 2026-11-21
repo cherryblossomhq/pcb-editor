@@ -1,4 +1,4 @@
-import { MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon, UserPlus } from "lucide-react"
+import { MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { useTheme, type ThemePref } from "../store/themeStore"
 import { IconButton, useDismiss } from "../ui/controls"
@@ -14,11 +14,10 @@ const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
 /**
- * The gear at the top bar's right: Share (where the host shares projects and `onShare` is given),
- * the theme (System, Light or Dark) and Send feedback (where the host takes it), whose form opens
- * under the gear.
+ * The gear at the top bar's right: the theme (System, Light or Dark) and Send feedback (where the
+ * host takes it), whose form opens under the gear.
  */
-export function SettingsMenu({ onShare }: { onShare?: () => void }) {
+export function SettingsMenu() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
@@ -32,25 +31,6 @@ export function SettingsMenu({ onShare }: { onShare?: () => void }) {
       </IconButton>
       {open && (
         <div role="menu" aria-label="Settings" className="absolute right-0 top-10 z-30 w-[200px] origin-top-right animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu">
-          {onShare && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false)
-                  onShare()
-                }}
-                className={ROW}
-              >
-                <span className="text-ink-2">
-                  <UserPlus size={15} />
-                </span>
-                <span className="flex-1">Share</span>
-              </button>
-              <div role="separator" className="mx-1 my-1 h-px bg-line" />
-            </>
-          )}
           {/* One line: the three choices side by side, so a click shows the change while the menu stays open. */}
           <div role="group" aria-label="Theme" className="flex h-9 items-center justify-between gap-2 pl-2.5 pr-1">
             <span aria-hidden className="flex items-center gap-2.5 text-[13px] text-ink">

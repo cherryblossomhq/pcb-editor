@@ -12,7 +12,7 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
-/** The panels the top bar's Tools menu opens, each a column of its own at the right of the canvas. */
+/** The panels the top bar opens (Tools, and the clock beside it for version history), each a column of its own at the right of the canvas. */
 export type ToolPanel = ToolPanelName
 /** Left to right, as the open ones stand beside the canvas: the parts library nearest it, the Inspector at the window's edge. */
 export const TOOL_PANELS: ToolPanel[] = ["parts", "checks", "history", "inspect"]

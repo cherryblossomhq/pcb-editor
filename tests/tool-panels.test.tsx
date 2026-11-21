@@ -3,10 +3,15 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ToolsMenu } from "../src/panels/ToolsMenu"
+import { TopBar } from "../src/panels/TopBar"
+import { connectProjectStorage } from "../src/store/projectStore"
+import type { SharingSource } from "../src/store/sharing"
 import { MAX_OPEN_PANELS, uiApi, useUi } from "../src/store/uiStore"
+import { memoryStorage } from "./memoryStorage"
 
 // The tool panels at the right of the canvas (Parts, Inspect, Checks, version history): each opens
-// on its own from the top bar's Tools menu, and opening one past the limit closes the oldest.
+// on its own, from the top bar's Tools menu or (version history) its own button beside it, and
+// opening one past the limit closes the oldest.
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -74,5 +79,46 @@ describe("the Tools menu", () => {
     const exportRow = host.querySelector<HTMLButtonElement>("[role=menuitem]")!
     expect(exportRow.textContent).toBe("Export")
     expect(host.querySelector("[role=menu]")!.lastElementChild).toBe(exportRow)
+  })
+})
+
+describe("the top bar beside Tools", () => {
+  let host: HTMLDivElement
+  let root: Root
+  beforeEach(() => {
+    host = document.createElement("div")
+    document.body.appendChild(host)
+    root = createRoot(host)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+    connectProjectStorage(null)
+  })
+
+  const button = (name: string) => host.querySelector<HTMLButtonElement>(`header button[aria-label="${name}"]`)
+
+  it("has Version history and Share as buttons of their own, where storage keeps a history and shares", () => {
+    connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
+    act(() => root.render(<TopBar />))
+    const history = button("Version history")!
+    expect(history.getAttribute("aria-pressed")).toBe("false")
+    act(() => history.click())
+    expect(uiApi().panels).toEqual(["history"])
+    expect(history.getAttribute("aria-pressed")).toBe("true")
+    act(() => history.click())
+    expect(uiApi().panels).toEqual([])
+    expect(button("Share")).not.toBeNull()
+    // Neither is in a menu any more.
+    act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
+    expect(host.querySelector("[role=menu]")!.textContent).not.toContain("Version history")
+    act(() => button("Settings")!.click())
+    expect(host.querySelector("[role=menu][aria-label=Settings]")!.textContent).not.toContain("Share")
+  })
+
+  it("has neither where this browser keeps the projects", () => {
+    act(() => root.render(<TopBar />))
+    expect(button("Version history")).toBeNull()
+    expect(button("Share")).toBeNull()
   })
 })

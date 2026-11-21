@@ -1,6 +1,5 @@
 import { Check, ChevronDown, Download, History, ListChecks, Package, Search, X } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
-import { projectStorage } from "../store/projectStore"
 import { uiApi, useUi, type ToolPanel } from "../store/uiStore"
 import { IconButton, Kbd, useDismiss } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
@@ -17,8 +16,8 @@ const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; close: string; 
 /** A tool panel's name, as its header and the Tools menu show it. */
 export const toolTitle = (panel: ToolPanel) => TOOLS[panel].title
 
-/** The menu's order: the tools used most first. */
-const MENU: ToolPanel[] = ["inspect", "parts", "checks", "history"]
+/** The menu's order, the tools used most first. Version history is a button of its own beside Tools (`TopBar`). */
+const MENU: ToolPanel[] = ["inspect", "parts", "checks"]
 
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
@@ -39,9 +38,8 @@ export function PanelHeader({ panel, children, divider = false }: { panel: ToolP
 }
 
 /**
- * The top bar's Tools menu, between the views and Undo: Inspect, the parts library, Checks and version history
- * (where storage keeps one), each a panel at the right of the canvas that the menu shows or hides,
- * and the Export dialog.
+ * The top bar's Tools menu, between the views and Undo: Inspect, the parts library and Checks, each
+ * a panel at the right of the canvas that the menu shows or hides, and the Export dialog.
  */
 export function ToolsMenu() {
   const [open, setOpen] = useState(false)
@@ -49,10 +47,9 @@ export function ToolsMenu() {
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
   const panels = useUi((s) => s.panels)
-  const tools = MENU.filter((p) => p !== "history" || !!projectStorage()?.history)
   return (
     <div ref={ref} className="relative shrink-0">
-      <Tooltip label="Tools" hint="Inspect, Parts, Checks, Version history and Export">
+      <Tooltip label="Tools" hint="Inspect, Parts, Checks and Export">
         <button
           aria-haspopup="menu"
           aria-expanded={open}
@@ -65,7 +62,7 @@ export function ToolsMenu() {
       </Tooltip>
       {open && (
         <div role="menu" aria-label="Tools" className="absolute right-0 top-10 z-30 w-[220px] origin-top-right animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu">
-          {tools.map((p) => {
+          {MENU.map((p) => {
             const tool = TOOLS[p]
             const shown = panels.includes(p)
             return (

@@ -94,7 +94,7 @@ function useCollaboration() {
 }
 
 /**
- * One tool panel at the right of the canvas, opened from the top bar's Tools menu, as wide as its
+ * One tool panel at the right of the canvas, opened from the top bar (Tools, or the clock beside it), as wide as its
  * left edge is dragged (kept in this browser's settings, `panelWidths`). `room` is how wide it may
  * go from the width it is drawn at, so the canvas keeps its room.
  */

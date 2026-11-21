@@ -1,10 +1,10 @@
-import { Eye, Redo2, Undo2 } from "lucide-react"
+import { Eye, History, Redo2, Undo2, UserPlus } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
 import { stopFollowing, usePresence } from "../store/presence"
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
-import { useUi, type View } from "../store/uiStore"
+import { uiApi, useUi, type View } from "../store/uiStore"
 import { IconButton, Segmented } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
@@ -47,6 +47,8 @@ export function TopBar() {
   }, [name])
   const [sharing, setSharing] = useState(false)
   const canShare = !!projectStorage()?.sharing
+  const hasHistory = !!projectStorage()?.history
+  const historyOpen = useUi((s) => s.panels.includes("history"))
   // Someone signed out, on a project open to anyone with its link, has no projects to go back to.
   const signedOut = !!useEditorAccount()?.signIn
 
@@ -112,9 +114,19 @@ export function TopBar() {
 
       {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools, which would slide over the views and Undo. */}
       <div className="flex flex-1 items-center gap-1.5">
-        {/* Tools, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
-        <div className="flex flex-1 items-center justify-center gap-1.5 pr-1.5">
+        {/* Tools, Version history and Share, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
+        <div className="flex flex-1 items-center justify-center gap-1 pr-1.5">
           <ToolsMenu />
+          {hasHistory && (
+            <IconButton label="Version history" active={historyOpen} onClick={() => uiApi().togglePanel("history")}>
+              <History size={17} />
+            </IconButton>
+          )}
+          {canShare && (
+            <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
+              <UserPlus size={17} />
+            </IconButton>
+          )}
         </div>
         <OfflinePill />
         <Collaborators />
@@ -125,7 +137,7 @@ export function TopBar() {
           <Redo2 size={17} />
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
-        <SettingsMenu onShare={canShare ? () => setSharing(true) : undefined} />
+        <SettingsMenu />
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}
