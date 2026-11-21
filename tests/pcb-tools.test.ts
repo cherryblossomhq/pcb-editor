@@ -138,6 +138,32 @@ describe("place_parts", () => {
     expect(place(placed, [{ ref: "C1", lock: false }]).result).not.toContain("Not locked")
   })
 
+  it("says when it locks a part beside one that isn't locked, which a relayout would move away", () => {
+    // Agents locked a regulator's capacitors at its pins and not the regulator: relayout_all moved the regulator and left a capacitor 16 mm off.
+    const out = place(placed, [{ ref: "C1", near: "U1.VIN", lock: true }])
+    expect(out.isError).toBe(false)
+    expect(out.result).toMatch(/C1 is locked beside U1, which is not[^:]*: layout_pcb relayout_all and Re-pack would move (U1|them) away\. Lock (U1|them) too \(lock: true\) to keep them together\./)
+    // Locked together, nothing to say.
+    const both = place(placed, [{ ref: "U1", lock: true }, { ref: "C1", near: "U1.VIN", lock: true }])
+    expect(both.result).not.toContain("C1 is locked beside U1")
+    // A lock alone on a part already beside its chip says it too, and one that isn't locked says nothing of it.
+    const near = place(placed, [{ ref: "C1", near: "U1.VIN" }]).project
+    expect(place(near, [{ ref: "C1", lock: true }]).result).toContain("C1 is locked beside U1, which is not")
+    expect(place(placed, [{ ref: "C1", near: "U1.VIN" }]).result).not.toContain("locked beside")
+  })
+
+  it("says when relayout_all moved a part away from the locked one beside it, and keeps the two together once both are locked", () => {
+    const capOnly = place(placed, [{ ref: "C1", near: "U1.VIN", lock: true }]).project
+    const apart = runTool(capOnly, "layout_pcb", { relayout_all: true })
+    expect(comp(apart.project, "U1").pcb).not.toMatchObject({ x: comp(capOnly, "U1").pcb.x, y: comp(capOnly, "U1").pcb.y })
+    expect(gap(apart.project, ["C1", "1"], ["U1", "3"])).toBeGreaterThan(2.5)
+    expect(apart.result).toMatch(/C1 is locked beside U1, which is not[^:]*, and the layout moved (U1|them) away: undo, lock (U1|them) too \(place_parts lock: true\) and lay out again\./)
+    const pinned = place(capOnly, [{ ref: "U1", lock: true }]).project
+    const together = runTool(pinned, "layout_pcb", { relayout_all: true })
+    expect(together.result).not.toContain("the layout moved")
+    expect(gap(together.project, ["C1", "1"], ["U1", "3"])).toBe(gap(pinned, ["C1", "1"], ["U1", "3"]))
+  })
+
   it("keeps a part it locked where it is through layout_pcb with relayout_all, and says so", () => {
     const pinned = place(placed, [{ ref: "L1", x: 14, y: 9, lock: true }]).project
     const again = runTool(pinned, "layout_pcb", { relayout_all: true })

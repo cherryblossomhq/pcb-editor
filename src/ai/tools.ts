@@ -44,6 +44,8 @@ import {
   removeItems,
   rotateComponent,
   repackCopper,
+  besideText,
+  lockedBeside,
   repackKeeps,
   repackPcb,
   resolvePinSpec,
@@ -1627,14 +1629,30 @@ export function noneOnBoardAdvice(project: Project): string | null {
 /**
  * What layout_pcb relayout_all says it kept: the locked parts and the ones locked copper holds, or, with neither, that every part
  * moved and how to get the old placement back. A model placed parts with place_parts, re-laid out the board and lost them all.
+ * Then the parts it moved away from a locked part placed beside them (`lockedBeside`): models locked a regulator's capacitors and not
+ * the regulator, and one capacitor was left 16 mm from its pin.
  */
-function relayoutKept(project: Project, standalone: boolean): string {
+function relayoutKept(project: Project, next: Project, standalone: boolean): string {
   const { locked, held } = repackKeeps(project)
+  const back = standalone ? "restore_version an earlier version" : "undo"
   const list = (refs: string[]) => (refs.length > 12 ? `${refs.slice(0, 12).join(", ")} and ${refs.length - 12} more` : refs.join(", "))
   const kept = [locked.length ? `${list(locked)} (locked)` : "", held.length ? `${list(held)} (on locked copper)` : ""].filter(Boolean)
-  if (kept.length) return ` Kept where they were: ${kept.join("; ")}.`
-  if (!project.components.some((c) => c.pcb.placed)) return ""
-  return ` No part was locked, so every placed part was laid out again: if some were placed on purpose, ${standalone ? "restore_version an earlier version" : "undo"}, lock them (place_parts lock: true) and lay out again.`
+  if (!kept.length) {
+    if (!project.components.some((c) => c.pcb.placed)) return ""
+    return ` No part was locked, so every placed part was laid out again: if some were placed on purpose, ${back}, lock them (place_parts lock: true) and lay out again.`
+  }
+  const was = new Map(project.components.map((c) => [c.ref, c.pcb]))
+  const now = new Map(next.components.map((c) => [c.ref, c.pcb]))
+  const moved = (ref: string) => {
+    const a = was.get(ref)
+    const b = now.get(ref)
+    return !!a && !!b && (a.x !== b.x || a.y !== b.y || a.rot !== b.rot || a.side !== b.side)
+  }
+  const left = lockedBeside(project).filter((p) => moved(p.beside))
+  const hosts = [...new Set(left.map((p) => p.beside))]
+  const them = hosts.length === 1 ? hosts[0] : "them"
+  const apart = left.length ? ` ${besideText(left)}, and the layout moved ${them} away: ${back}, lock ${them} too (place_parts lock: true) and lay out again.` : ""
+  return ` Kept where they were: ${kept.join("; ")}.${apart}`
 }
 
 const layoutPcbTool: ToolSpec = {
@@ -1667,7 +1685,7 @@ const layoutPcbTool: ToolSpec = {
     const copper = repackCopper(project, next)
     const clearNote = copper.traces || copper.vias ? " Unlocked traces and vias were cleared; route again with route_pcb." : ""
     const stitchNote = copper.stitchedBefore || copper.stitchedAfter ? ` Pour stitching vias were placed again on the new layout (${copper.stitchedBefore} before, ${copper.stitchedAfter} now).` : ""
-    const keptNote = all ? relayoutKept(project, ctx?.standalone === true) : ""
+    const keptNote = all ? relayoutKept(project, next, ctx?.standalone === true) : ""
     return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${keptNote}${capNote}${stageNote}${hint}${areaHint}${clearNote}${stitchNote}`, `Placed ${moved.size} part(s) on the PCB`)
   },
 }

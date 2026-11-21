@@ -1,7 +1,7 @@
 import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, samePoint, segmentSegmentDistance, type Box } from "../lib/geometry"
 import { neckDown, padNeck } from "../model/autoroute"
 import { resolvedComponents } from "../model/ruleAreas"
-import { boardObstacles, exitCorridors } from "../model/autoplace"
+import { besideText, boardObstacles, exitCorridors, lockedBeside } from "../model/autoplace"
 import { boxOnBoard, outlineGeometry } from "../model/outline"
 import { mountingHoles } from "../model/board"
 import { pinKey } from "../model/connectivity"
@@ -241,6 +241,8 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     const moved: string[] = []
     /** Parts this call moved that are not locked, which a relayout would move again. */
     const unlocked: string[] = []
+    /** Parts this call placed or locked that are locked, by id: what a part beside one of them would leave behind in a relayout. */
+    const lockedHere = new Set<string>()
     const stale = { lockedTraces: 0, lockedVias: 0 }
     const staleTraces = new Set<string>()
     const staleVias = new Set<string>()
@@ -321,6 +323,7 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
       const now = next.components.find((x) => x.id === c.id)!
       moved.push(c.ref)
       if (wantsMove && !lock) unlocked.push(c.ref)
+      if (lock) lockedHere.add(c.id)
 
       const movedAway = pos.x !== c.pcb.x || pos.y !== c.pcb.y || pos.rot !== c.pcb.rot || pos.side !== c.pcb.side || !c.pcb.placed
       if (movedAway) {
@@ -392,6 +395,14 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     if (unlocked.length) {
       const list = unlocked.length > 8 ? `${unlocked.slice(0, 8).join(", ")} and ${unlocked.length - 8} more` : unlocked.join(", ")
       tail.push(`Not locked: ${list}; layout_pcb relayout_all and Re-pack would move ${unlocked.length === 1 ? "it" : "them"}. lock: true keeps the ones whose place matters.`)
+    }
+    // A part locked at another part's pin stays when a relayout moves that part away from it: models locked a regulator's capacitors and
+    // not the regulator, and the relayout left one 16 mm from its pin. Say so while it is being decided.
+    const beside = lockedHere.size ? lockedBeside(next, lockedHere) : []
+    if (beside.length) {
+      const hosts = [...new Set(beside.map((b) => b.beside))]
+      const them = hosts.length === 1 ? hosts[0] : "them"
+      tail.push(`${besideText(beside)}: layout_pcb relayout_all and Re-pack would move ${them} away. Lock ${them} too (lock: true) to keep them together.`)
     }
     const refusedText = refused.length ? `\nNot changed: ${refused.join("; ")}` : ""
     return ok(next, `${lines.join("\n")}${tail.length ? `\n${tail.join(" ")}` : ""}${refusedText}`, `Placed ${moved.join(", ")} on the PCB${refused.length ? ` (${refused.length} refused)` : ""}`)

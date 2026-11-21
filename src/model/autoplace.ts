@@ -1006,6 +1006,60 @@ export function repackKeeps(project: Project): { locked: string[]; held: string[
   return { locked: locked.map((c) => c.ref), held: physical.filter((c) => held.has(c.id)).map((c) => c.ref) }
 }
 
+/**
+ * Pad to pad (mm) within which a locked part counts as placed beside another part it shares a net with: the agents' capacitors that
+ * `place_parts near` could not bring within the 1 mm asked landed 3.5 to 4.1 mm from the pin.
+ */
+const BESIDE_GAP = 5
+
+/**
+ * The unlocked parts that locked parts were put beside, which a re-pack moves away from them: a placed part that is not locked
+ * (nor held by locked copper), with more pads than the locked part, and a pad within BESIDE_GAP of a locked part's pad on a net they
+ * share, other than a net a whole-board pour carries (a ground both reach anyway). A capacitor locked at a regulator's pin stays and
+ * the regulator is laid out elsewhere: models locked the capacitors and not the chip, and a relayout left one 16 mm from its pin. Only a
+ * part with more pads counts, as a chip is to its capacitors, crystal or pull-ups: without that, parts of a kind side by side (an LED
+ * and its resistor, a regulator and the potentiometer on its output) were named too, which is not that mistake. `only` limits the
+ * locked parts to those ids. Pairs by reference, in the board's order.
+ */
+export function lockedBeside(project: Project, only?: ReadonlySet<string>): { locked: string; beside: string }[] {
+  const physical = resolvedComponents(project).filter((c) => onBoard(c) && !!c.footprint && c.pcb.placed)
+  const locked = physical.filter((c) => c.pcb.locked && (!only || only.has(c.id)))
+  if (!locked.length) return []
+  const free = physical.filter((c) => !c.pcb.locked)
+  const held = heldByLockedCopper(project, free)
+  const hosts = free.filter((c) => !held.has(c.id)).map((c) => ({ c, box: pcbCourtyard(c) })).filter((h): h is { c: ComponentInstance; box: Box } => !!h.box)
+  if (!hosts.length) return []
+  const sch = computeConnectivity(project)
+  const poured = new Set(project.zones.filter(isWholeBoardPour).map((z) => sch.nets.find((n) => n.name === z.net)?.id).filter((id): id is string => !!id))
+  const netPads = (c: ComponentInstance) =>
+    pcbPads(c).flatMap((pad) => {
+      const net = pad.pin ? sch.pinNet.get(pinKey(c.id, pad.pin)) : undefined
+      return net && !poured.has(net) ? [{ pad, net }] : []
+    })
+  const pairs: { locked: string; beside: string }[] = []
+  for (const l of locked) {
+    const box = pcbCourtyard(l)
+    if (!box) continue
+    const own = netPads(l)
+    if (!own.length) continue
+    const count = pcbPads(l).length
+    for (const h of hosts) {
+      if (pcbPads(h.c).length <= count || !overlaps(inflate(box, BESIDE_GAP), h.box)) continue
+      const theirs = netPads(h.c)
+      if (own.some((a) => theirs.some((b) => a.net === b.net && padGap(a.pad, b.pad) <= BESIDE_GAP))) pairs.push({ locked: l.ref, beside: h.c.ref })
+    }
+  }
+  return pairs
+}
+
+/** "C1 and C2 are locked beside U2, which is not": what `lockedBeside` found, a host to a clause. */
+export function besideText(pairs: { locked: string; beside: string }[]): string {
+  const byHost = new Map<string, string[]>()
+  for (const p of pairs) byHost.set(p.beside, [...(byHost.get(p.beside) ?? []), p.locked])
+  const and = (refs: string[]) => (refs.length > 1 ? `${refs.slice(0, -1).join(", ")} and ${refs[refs.length - 1]}` : refs[0])
+  return [...byHost].map(([host, refs]) => `${and(refs)} ${refs.length > 1 ? "are" : "is"} locked beside ${host}, which is not`).join("; ")
+}
+
 /** What a re-pack did to the copper: what it cleared, and the stitching vias before and after. */
 export function repackCopper(before: Project, after: Project) {
   const stitching = (p: Project) => p.vias.filter((v) => v.net).length
