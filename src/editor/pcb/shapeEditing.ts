@@ -15,8 +15,15 @@ export const DRAW_TOOLS: DrawTool[] = ["line", "arc", "circle", "rect", "polygon
 
 export const isDrawTool = (tool: string): tool is DrawTool => (DRAW_TOOLS as string[]).includes(tool)
 
-/** The shortcut of each drawing tool. */
-export const DRAW_TOOL_KEYS: Record<DrawTool, string> = { line: "D", arc: "A", circle: "C", rect: "B", polygon: "P" }
+/** The shortcut of each drawing tool. The polygon's is ⇧P: P alone shows or hides the Parts panel. */
+export const DRAW_TOOL_KEYS: Record<DrawTool, string> = { line: "D", arc: "A", circle: "C", rect: "B", polygon: "⇧P" }
+
+/** The drawing tool a key picks (`key` lowercased): a ⇧ key only with Shift, the others with or without it. */
+export const drawToolForKey = (key: string, shift: boolean): DrawTool | undefined =>
+  DRAW_TOOLS.find((t) => {
+    const k = DRAW_TOOL_KEYS[t]
+    return k.startsWith("⇧") ? shift && k.slice(1).toLowerCase() === key : k.toLowerCase() === key
+  })
 
 export const DRAW_TOOL_NAMES: Record<DrawTool, string> = { line: "Draw line", arc: "Draw arc", circle: "Draw circle", rect: "Draw rectangle", polygon: "Draw polygon" }
 

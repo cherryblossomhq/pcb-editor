@@ -112,6 +112,8 @@ interface UiState {
   copilotOpen: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
+  /** The keyboard shortcuts dialog (Settings, or `?`). */
+  shortcutsOpen: boolean
   /** The use of a sheet whose tab is being renamed (a new sheet's starts so), or null. */
   renamingSheet: string | null
   cursor: { x: number; y: number } | null
@@ -167,6 +169,7 @@ interface UiState {
   setCopilotOpen: (open: boolean) => void
   toggleCopilot: () => void
   setSheetMenu: (open: boolean) => void
+  setShortcutsOpen: (open: boolean) => void
   setRenamingSheet: (path: string | null) => void
   setCursor: (c: { x: number; y: number } | null) => void
   focus: (view: View, x: number, y: number, box?: Box, fit?: boolean) => void
@@ -198,6 +201,7 @@ export const useUi = create<UiState>((set, get) => ({
   panels: [],
   copilotOpen: false,
   sheetMenuOpen: false,
+  shortcutsOpen: false,
   renamingSheet: null,
   cursor: null,
   focusRequest: null,
@@ -263,6 +267,7 @@ export const useUi = create<UiState>((set, get) => ({
   setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
   toggleCopilot: () => set({ copilotOpen: !get().copilotOpen }),
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
   setCursor: (cursor) => set({ cursor }),
   focus: (view, x, y, box, fit) =>

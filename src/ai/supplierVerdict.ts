@@ -45,6 +45,6 @@ export async function supplierVerdict(
   }
   const c = checkAgainstSupplier({ pins, footprint: lands ? spec.footprint : null }, part)
   const verdict: PartCheckResult["verdict"] = c.refusals.length ? "contradicted" : c.pins?.verdict === "renamed" || c.notes.length ? "renamed" : "agrees"
-  // Short lines: they are shown in the Checks panel as they are.
+  // Short lines: they are shown in the Rule checks panel as they are.
   return { result: { at, lcsc: part.lcsc, verdict, findings: c.refusals.length ? c.briefs : c.notes } }
 }

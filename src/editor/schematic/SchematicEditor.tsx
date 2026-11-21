@@ -109,7 +109,7 @@ type Editing = { kind: "text"; id: string | null; at: Vec2; value: string } | { 
 
 const DRAW_TOOLS = new Set<SchTool>(["block", "text", "line", "rect", "sheet", "bus", "busentry"])
 
-const TOOL_KEYS: Record<string, SchTool> = { v: "select", w: "wire", l: "label", b: "block", p: "line", u: "bus", "/": "busentry" }
+const TOOL_KEYS: Record<string, SchTool> = { v: "select", w: "wire", l: "label", b: "block", u: "bus", "/": "busentry" }
 
 /** On a block's frame line, give or take `tol`. */
 const onFrame = (p: Vec2, b: Box, tol: number) =>
@@ -1069,13 +1069,16 @@ export function SchematicEditor() {
         deleteSelectedHere()
         return
       }
-      // T tidies; the Text tool is Shift+T, as the Rectangle is Shift+R. A viewer's
-      // drawing tools are off, as their buttons are.
+      // T tidies; the Text tool is Shift+T, as the Rectangle is Shift+R and the Line Shift+P (P alone
+      // shows or hides the Parts panel). A viewer's drawing tools are off, as their buttons are.
       const viewer = projectApi().role === "viewer"
       const toolKey = TOOL_KEYS[key]
       if (key === "t" && e.shiftKey) {
         if (!viewer) uiApi().setSchTool("text")
       } else if (key === "t") startTidy()
+      else if (key === "p" && e.shiftKey) {
+        if (!viewer) uiApi().setSchTool("line")
+      }
       else if (toolKey && (toolKey === "select" || !viewer)) uiApi().setSchTool(toolKey)
       else if (key === "f") vpRef.current?.fit(pageView(shownProject()))
     }

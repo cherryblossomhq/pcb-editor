@@ -137,7 +137,7 @@ export function TopBar() {
           <Redo2 size={17} />
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
-        <SettingsMenu />
+        <SettingsMenu onShortcuts={() => uiApi().setShortcutsOpen(true)} />
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}

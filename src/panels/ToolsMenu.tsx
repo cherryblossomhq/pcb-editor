@@ -7,14 +7,20 @@ import { ExportDialogHost } from "./ExportDialog"
 
 /** What each tool panel is called, in the Tools menu and its own header, and the key that shows or hides it. */
 const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; close: string; shortcut?: string }> = {
-  inspect: { title: "Inspect", icon: <Search size={15} />, close: "Close inspector", shortcut: "]" },
-  parts: { title: "Parts", icon: <Package size={15} />, close: "Close parts library", shortcut: "[" },
-  checks: { title: "Checks", icon: <ListChecks size={15} />, close: "Close checks" },
+  inspect: { title: "Inspect", icon: <Search size={15} />, close: "Close inspector", shortcut: "I" },
+  parts: { title: "Parts", icon: <Package size={15} />, close: "Close parts library", shortcut: "P" },
+  checks: { title: "Rule checks", icon: <ListChecks size={15} />, close: "Close rule checks" },
   history: { title: "Version history", icon: <History size={15} />, close: "Close version history" },
 }
 
 /** A tool panel's name, as its header and the Tools menu show it. */
 export const toolTitle = (panel: ToolPanel) => TOOLS[panel].title
+
+/** The key that shows or hides a tool panel. */
+export const toolShortcut = (panel: ToolPanel) => TOOLS[panel].shortcut
+
+/** The tool panel a key (lowercased, pressed alone) shows or hides: I for Inspect, P for Parts. */
+export const panelForKey = (key: string) => (Object.keys(TOOLS) as ToolPanel[]).find((p) => TOOLS[p].shortcut?.toLowerCase() === key)
 
 /** The menu's order, the tools used most first. Version history is a button of its own beside Tools (`TopBar`). */
 const MENU: ToolPanel[] = ["inspect", "parts", "checks"]
@@ -38,7 +44,7 @@ export function PanelHeader({ panel, children, divider = false }: { panel: ToolP
 }
 
 /**
- * The top bar's Tools menu, between the views and Undo: Inspect, the parts library and Checks, each
+ * The top bar's Tools menu, between the views and Undo: Inspect, the parts library and Rule checks, each
  * a panel at the right of the canvas that the menu shows or hides, and the Export dialog.
  */
 export function ToolsMenu() {
@@ -49,7 +55,7 @@ export function ToolsMenu() {
   const panels = useUi((s) => s.panels)
   return (
     <div ref={ref} className="relative shrink-0">
-      <Tooltip label="Tools" hint="Inspect, Parts, Checks and Export">
+      <Tooltip label="Tools" hint="Inspect, Parts, Rule checks and Export">
         <button
           aria-haspopup="menu"
           aria-expanded={open}

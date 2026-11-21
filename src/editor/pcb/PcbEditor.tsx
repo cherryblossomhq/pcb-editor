@@ -61,7 +61,7 @@ import {
   addDrawPoint,
   buildShape,
   defaultDrawWidth,
-  DRAW_TOOL_KEYS,
+  drawToolForKey,
   EDGE_CUTS_LAYER,
   graphicIds,
   isDrawTool,
@@ -1084,7 +1084,7 @@ export function PcbEditor() {
       const m = modeRef.current
       const key = e.key.toLowerCase()
       const sel = uiApi().selection
-      const drawKey = !e.altKey ? (Object.keys(DRAW_TOOL_KEYS) as DrawTool[]).find((k) => DRAW_TOOL_KEYS[k].toLowerCase() === key) : undefined
+      const drawKey = !e.altKey ? drawToolForKey(key, e.shiftKey) : undefined
       if (key === "escape") {
         if (m.kind === "route") {
           commitRoute(m)

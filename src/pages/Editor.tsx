@@ -19,7 +19,8 @@ import { PreviewBanner } from "../panels/PreviewBanner"
 import { SakuraPill } from "../panels/SakuraPill"
 import { SaveNotice } from "../panels/SaveNotice"
 import { SheetTabs } from "../panels/SheetTabs"
-import { PanelHeader, toolTitle } from "../panels/ToolsMenu"
+import { ShortcutsDialog } from "../panels/ShortcutsDialog"
+import { PanelHeader, panelForKey, toolTitle } from "../panels/ToolsMenu"
 import { TopBar } from "../panels/TopBar"
 import { useEditorAccount } from "../store/account"
 import { startBoardLease } from "../store/boardLease"
@@ -128,7 +129,7 @@ function ToolPanelBody({ panel, viewer }: { panel: ToolPanel; viewer: boolean })
   if (panel === "parts") return <LibraryPanel />
   if (panel === "history") return <HistoryPanel />
   return (
-    <aside aria-label={panel === "inspect" ? "Inspect" : "Checks"} className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
+    <aside aria-label={toolTitle(panel)} className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
       <PanelHeader panel={panel} divider />
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {/* A viewer reads every value and changes none: each section disables its controls. */}
@@ -196,9 +197,13 @@ export function Editor() {
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault()
         projectApi().redo()
-      } else if (!mod && !e.altKey && (e.key === "[" || e.key === "]")) {
+      } else if (!mod && !e.altKey && e.key === "?") {
         e.preventDefault()
-        useUi.getState().togglePanel(e.key === "[" ? "parts" : "inspect")
+        useUi.getState().setShortcutsOpen(true)
+      } else if (!mod && !e.altKey && !e.shiftKey && panelForKey(e.key.toLowerCase())) {
+        // I and P show or hide Inspect and Parts; ⇧P is a drawing tool on both canvases.
+        e.preventDefault()
+        useUi.getState().togglePanel(panelForKey(e.key.toLowerCase())!)
       }
     }
     window.addEventListener("keydown", onKey)
@@ -309,6 +314,7 @@ export function Editor() {
         ))}
       </div>
       <PartEditor />
+      <ShortcutsDialog />
     </div>
   )
 }

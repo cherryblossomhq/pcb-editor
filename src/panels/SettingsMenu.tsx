@@ -1,7 +1,7 @@
-import { MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon } from "lucide-react"
+import { Keyboard, MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { useTheme, type ThemePref } from "../store/themeStore"
-import { IconButton, useDismiss } from "../ui/controls"
+import { IconButton, Kbd, useDismiss } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { useFeedbackForm } from "./FeedbackForm"
 
@@ -14,10 +14,11 @@ const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
 /**
- * The gear at the top bar's right: the theme (System, Light or Dark) and Send feedback (where the
- * host takes it), whose form opens under the gear.
+ * The gear at the top bar's right: the theme (System, Light or Dark), Keyboard shortcuts (in the
+ * editor, which passes `onShortcuts`) and Send feedback (where the host takes it), whose form opens
+ * under the gear.
  */
-export function SettingsMenu() {
+export function SettingsMenu({ onShortcuts }: { onShortcuts?: () => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
@@ -56,24 +57,42 @@ export function SettingsMenu() {
               ))}
             </div>
           </div>
+          {(onShortcuts || feedback.available) && <div role="separator" className="mx-1 my-1 h-px bg-line" />}
+          {onShortcuts && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-keyshortcuts="?"
+              onClick={() => {
+                setOpen(false)
+                onShortcuts()
+              }}
+              className={ROW}
+            >
+              <span className="text-ink-2">
+                <Keyboard size={15} />
+              </span>
+              <span className="flex-1">Keyboard shortcuts</span>
+              <span aria-hidden className="flex">
+                <Kbd>?</Kbd>
+              </span>
+            </button>
+          )}
           {feedback.available && (
-            <>
-              <div role="separator" className="mx-1 my-1 h-px bg-line" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false)
-                  feedback.show()
-                }}
-                className={ROW}
-              >
-                <span className="text-ink-2">
-                  <MessageSquareText size={15} />
-                </span>
-                <span className="flex-1">Send feedback</span>
-              </button>
-            </>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                feedback.show()
+              }}
+              className={ROW}
+            >
+              <span className="text-ink-2">
+                <MessageSquareText size={15} />
+              </span>
+              <span className="flex-1">Send feedback</span>
+            </button>
           )}
         </div>
       )}

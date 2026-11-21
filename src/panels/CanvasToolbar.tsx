@@ -57,7 +57,7 @@ const SCH_FRAME_TOOLS: ToolChoice<SchTool>[] = [
   { value: "entry", label: "Sheet entry", hint: "Click the edge of a sheet symbol to add an entry, with its port inside the sheet", icon: <BetweenHorizontalStart size={16} /> },
 ]
 const SCH_DRAW_TOOLS: ToolChoice<SchTool>[] = [
-  { value: "line", label: "Line", shortcut: "P", hint: "Lines, arrows and polygons; click back on the first corner to close one", icon: <PenLine size={16} /> },
+  { value: "line", label: "Line", shortcut: "⇧P", hint: "Lines, arrows and polygons; click back on the first corner to close one", icon: <PenLine size={16} /> },
   { value: "rect", label: "Rectangle", shortcut: "⇧R", icon: <Square size={16} /> },
 ]
 
