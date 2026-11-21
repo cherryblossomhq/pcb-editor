@@ -52,20 +52,27 @@ describe("the Tools menu", () => {
   const open = () => act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
   const items = () => [...host.querySelectorAll<HTMLButtonElement>("[role=menuitemcheckbox]")]
 
-  it("lists the tools, checks the open ones, and shows or hides one per click", () => {
+  it("lists the tools, Inspect first, checks the open ones, and shows or hides one per click", () => {
     uiApi().openPanel("inspect")
     open()
     // No version history here: this browser's storage keeps none.
     expect(items().map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
-      ["Parts[", "false"],
       ["Inspect]", "true"],
+      ["Parts[", "false"],
       ["Checks", "false"],
     ])
     act(() => items()[2].click())
     expect(uiApi().panels).toEqual(["inspect", "checks"])
     expect(host.querySelector("[role=menu]")).toBeNull()
     open()
-    act(() => items()[1].click())
+    act(() => items()[0].click())
     expect(uiApi().panels).toEqual(["checks"])
+  })
+
+  it("ends with Export, which opens the Export dialog rather than a panel", () => {
+    open()
+    const exportRow = host.querySelector<HTMLButtonElement>("[role=menuitem]")!
+    expect(exportRow.textContent).toBe("Export")
+    expect(host.querySelector("[role=menu]")!.lastElementChild).toBe(exportRow)
   })
 })

@@ -9,10 +9,8 @@ import { IconButton, Segmented } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
-import { ExportButton } from "./ExportDialog"
 import { FeedbackButton } from "./FeedbackButton"
 import { ThemeButton } from "./ThemeButton"
-import { checkTotals, useChecks } from "./ChecksPanel"
 import { ShareButton, ShareDialog } from "./ShareDialog"
 import { ToolsMenu } from "./ToolsMenu"
 
@@ -34,8 +32,6 @@ export function TopBar() {
   const canRedo = useProjectStore((s) => s.future.length > 0)
   const view = useUi((s) => s.view)
   const setView = useUi((s) => s.setView)
-  const checksShown = useUi((s) => s.panels.includes("checks"))
-  const { errors, warnings } = checkTotals(useChecks())
   const viewer = useProjectStore((s) => s.role === "viewer")
   // Looking at an older version reads as a viewer, but the banner says so, and the project is not view only.
   const previewing = useProjectStore((s) => !!s.preview)
@@ -99,7 +95,6 @@ export function TopBar() {
             </span>
           </Tooltip>
         )}
-        <ToolsMenu />
       </div>
 
       <Segmented<View>
@@ -119,8 +114,9 @@ export function TopBar() {
       <div className="flex flex-1 items-center justify-end gap-1.5">
         <OfflinePill />
         <Collaborators />
+        <ToolsMenu />
         {canShare && <ShareButton onClick={() => setSharing(true)} />}
-        {(canShare || viewer) && <span className="mx-1 h-4 w-px bg-line" />}
+        <span className="mx-1 h-4 w-px bg-line" />
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
           <Undo2 size={17} />
         </IconButton>
@@ -128,17 +124,6 @@ export function TopBar() {
           <Redo2 size={17} />
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
-        <Tooltip label="Design checks" hint="Problems found on the board">
-          <button
-            onClick={() => useUi.getState().togglePanel("checks")}
-            aria-pressed={checksShown}
-            className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[12.5px] font-[600] ${checksShown ? "bg-chrome-2" : "hover:bg-chrome"}`}
-          >
-            <span className={`h-2 w-2 rounded-full ${errors ? "bg-danger" : warnings ? "bg-warn" : "bg-ok"}`} />
-            <span className="text-ink">{errors ? `${errors} ${errors === 1 ? "error" : "errors"}` : warnings ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "Checks pass"}</span>
-          </button>
-        </Tooltip>
-        <ExportButton />
         <FeedbackButton />
         <ThemeButton />
         <AccountMenu />

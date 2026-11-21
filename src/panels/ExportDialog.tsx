@@ -20,7 +20,6 @@ import { projectApi, useProjectStore } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button } from "../ui/controls"
-import { Tooltip } from "../ui/Tooltip"
 
 // The Export dialog: every file the editor makes, in one place, each with what is in it, what it needs from the board, and the
 // options it has (the KiCad and Altium projects' 3D models). It was a menu of eight rows until the exports began to have options.
@@ -155,10 +154,11 @@ function listRefs(refs: string[], most = 6): string {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /** The Export button of the top bar, and the dialog it opens. */
-export function ExportButton() {
-  const [open, setOpen] = useState(false)
-  // A line saying what was exported, and nothing more: the exporters' notes (what does not carry over) are for the tests and the docs, not
-  // a wall of fine print after every download.
+/**
+ * The Export dialog as the top bar's Tools menu opens it, and after a download a line saying what was exported, and nothing more: the
+ * exporters' notes (what does not carry over) are for the tests and the docs, not a wall of fine print after every download.
+ */
+export function ExportDialogHost({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [notice, setNotice] = useState<string | null>(null)
   useEffect(() => {
     if (!notice) return
@@ -166,17 +166,12 @@ export function ExportButton() {
     return () => clearTimeout(t)
   }, [notice])
   return (
-    <div className="relative">
-      <Tooltip label="Export" hint="Fabrication files, other tools, 3D or the project file">
-        <Button onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label="Export">
-          <Download size={15} /> <span className="hidden lg:inline">Export</span>
-        </Button>
-      </Tooltip>
+    <>
       {open && (
         <ExportDialog
-          onClose={() => setOpen(false)}
+          onClose={onClose}
           onDone={(text) => {
-            setOpen(false)
+            onClose()
             setNotice(text)
           }}
         />
@@ -186,7 +181,7 @@ export function ExportButton() {
           {notice}
         </div>
       )}
-    </div>
+    </>
   )
 }
 
