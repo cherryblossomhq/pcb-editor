@@ -9,7 +9,6 @@ import { IconButton, Segmented } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
-import { FeedbackButton } from "./FeedbackButton"
 import { SettingsMenu } from "./SettingsMenu"
 import { ShareDialog } from "./ShareDialog"
 import { ToolsMenu } from "./ToolsMenu"
@@ -126,7 +125,6 @@ export function TopBar() {
           <Redo2 size={17} />
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
-        <FeedbackButton />
         <SettingsMenu onShare={canShare ? () => setSharing(true) : undefined} />
         <AccountMenu />
       </div>

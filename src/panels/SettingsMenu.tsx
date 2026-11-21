@@ -1,8 +1,9 @@
-import { Monitor, Moon, Settings, Sun, SunMoon, UserPlus } from "lucide-react"
+import { MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon, UserPlus } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { useTheme, type ThemePref } from "../store/themeStore"
 import { IconButton, useDismiss } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
+import { useFeedbackForm } from "./FeedbackForm"
 
 const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
   { pref: "system", name: "System", icon: <Monitor size={14} /> },
@@ -13,8 +14,9 @@ const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
 /**
- * The gear at the top bar's right: Share (where the host shares projects and `onShare` is given)
- * and the theme, System, Light or Dark.
+ * The gear at the top bar's right: Share (where the host shares projects and `onShare` is given),
+ * the theme (System, Light or Dark) and Send feedback (where the host takes it), whose form opens
+ * under the gear.
  */
 export function SettingsMenu({ onShare }: { onShare?: () => void }) {
   const [open, setOpen] = useState(false)
@@ -22,6 +24,7 @@ export function SettingsMenu({ onShare }: { onShare?: () => void }) {
   useDismiss(ref, open, () => setOpen(false))
   const pref = useTheme((s) => s.pref)
   const setPref = useTheme((s) => s.setPref)
+  const feedback = useFeedbackForm(ref)
   return (
     <div ref={ref} className="relative">
       <IconButton label="Settings" aria-haspopup="menu" aria-expanded={open} className={open ? "bg-chrome-2 text-ink" : ""} onClick={() => setOpen(!open)}>
@@ -73,8 +76,28 @@ export function SettingsMenu({ onShare }: { onShare?: () => void }) {
               ))}
             </div>
           </div>
+          {feedback.available && (
+            <>
+              <div role="separator" className="mx-1 my-1 h-px bg-line" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  feedback.show()
+                }}
+                className={ROW}
+              >
+                <span className="text-ink-2">
+                  <MessageSquareText size={15} />
+                </span>
+                <span className="flex-1">Send feedback</span>
+              </button>
+            </>
+          )}
         </div>
       )}
+      {feedback.form}
     </div>
   )
 }
