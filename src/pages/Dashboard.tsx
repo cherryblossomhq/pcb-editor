@@ -8,7 +8,7 @@ import { entriesFromDrop, entriesFromFiles, isProjectFileDrop } from "../kicadIm
 import { KicadImportDialog } from "../kicadImport/KicadImportDialog"
 import { ACCEPTED_EXTENSIONS } from "../kicadImport/pick"
 import { useKicadImport } from "../kicadImport/useKicadImport"
-import { ThemeButton } from "../panels/ThemeButton"
+import { SettingsMenu } from "../panels/SettingsMenu"
 import {
   actionFailure,
   createStoredProject,
@@ -399,7 +399,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
             Cherry Blossom
           </a>
           <span className="flex-1" />
-          <ThemeButton />
+          <SettingsMenu />
           <Button onClick={() => fileRef.current?.click()}>
             <Upload size={15} /> Import
           </Button>

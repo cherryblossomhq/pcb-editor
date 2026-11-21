@@ -29,8 +29,6 @@ interface ThemeState {
   pref: ThemePref
   /** What is showing. */
   scheme: Scheme
-  /** What the OS asks for, which "system" follows. */
-  system: Scheme
   setPref: (pref: ThemePref) => void
 }
 
@@ -41,7 +39,6 @@ export const useTheme = create<ThemeState>((set) => {
   return {
     pref,
     scheme,
-    system: systemScheme(),
     setPref: (pref) => {
       try {
         if (pref === "system") localStorage.removeItem(THEME_KEY)
@@ -51,7 +48,7 @@ export const useTheme = create<ThemeState>((set) => {
       }
       const scheme = resolve(pref)
       apply(scheme)
-      set({ pref, scheme, system: systemScheme() })
+      set({ pref, scheme })
     },
   }
 })
@@ -62,7 +59,7 @@ export function watchTheme() {
     const pref = readPref()
     const scheme = resolve(pref)
     apply(scheme)
-    useTheme.setState({ pref, scheme, system: systemScheme() })
+    useTheme.setState({ pref, scheme })
   }
   const mq = media()
   mq?.addEventListener("change", sync)
@@ -74,19 +71,4 @@ export function watchTheme() {
     mq?.removeEventListener("change", sync)
     window.removeEventListener("storage", onStorage)
   }
-}
-
-const flip = (s: Scheme): Scheme => (s === "dark" ? "light" : "dark")
-
-/**
- * The theme a click on the theme button picks: from "system" the opposite of what the OS shows,
- * then the other one, then back to "system". The first click always changes the colours, and the
- * only click that doesn't is the one onto "system" from the scheme the OS already shows.
- */
-export const nextThemePref = (pref: ThemePref, system: Scheme): ThemePref =>
-  pref === "system" ? flip(system) : pref === system ? "system" : flip(pref)
-
-export const cycleTheme = () => {
-  const { pref, setPref } = useTheme.getState()
-  setPref(nextThemePref(pref, systemScheme()))
 }

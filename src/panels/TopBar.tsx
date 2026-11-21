@@ -10,8 +10,8 @@ import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
 import { FeedbackButton } from "./FeedbackButton"
-import { ThemeButton } from "./ThemeButton"
-import { ShareButton, ShareDialog } from "./ShareDialog"
+import { SettingsMenu } from "./SettingsMenu"
+import { ShareDialog } from "./ShareDialog"
 import { ToolsMenu } from "./ToolsMenu"
 
 /** The logo and the name at the top bar's left end, where a click leads back to every project. */
@@ -111,12 +111,11 @@ export function TopBar() {
         ]}
       />
 
-      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools and Share, which would slide over the views and Undo. */}
+      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools, which would slide over the views and Undo. */}
       <div className="flex flex-1 items-center gap-1.5">
-        {/* Tools and Share, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
+        {/* Tools, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
         <div className="flex flex-1 items-center justify-center gap-1.5 pr-1.5">
           <ToolsMenu />
-          {canShare && <ShareButton onClick={() => setSharing(true)} />}
         </div>
         <OfflinePill />
         <Collaborators />
@@ -128,7 +127,7 @@ export function TopBar() {
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
         <FeedbackButton />
-        <ThemeButton />
+        <SettingsMenu onShare={canShare ? () => setSharing(true) : undefined} />
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}

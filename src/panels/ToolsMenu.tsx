@@ -36,7 +36,7 @@ export function PanelHeader({ panel, children, divider = false }: { panel: ToolP
 }
 
 /**
- * The top bar's Tools menu, beside Share between the views and Undo: Inspect, the parts library, Checks and version history
+ * The top bar's Tools menu, between the views and Undo: Inspect, the parts library, Checks and version history
  * (where storage keeps one), each a panel at the right of the canvas that the menu shows or hides,
  * and the Export dialog.
  */
