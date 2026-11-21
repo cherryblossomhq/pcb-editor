@@ -172,7 +172,7 @@ describe("flailing is stopped", () => {
       expect(guard.refusal("draw_trace", input)).toBeNull()
       guard.record("draw_trace", input, true)
     }
-    expect(guard.refusal("draw_trace", { from: "U1.9", to: "R2.1", points: [9, 9] })).toMatch(/failed 4 times in a row on this/)
+    expect(guard.refusal("draw_trace", { from: "U1.9", to: "R2.1", points: [9, 9] })).toMatch(/failed 4 times in a row on the same pins in this request.*route that net alone with route_pcb nets/)
     // Other pins are another thing, and a success clears its own streak.
     expect(guard.refusal("draw_trace", { from: "U1.3", to: "C1.1" })).toBeNull()
     guard.record("create_part", { name: "A" }, true)

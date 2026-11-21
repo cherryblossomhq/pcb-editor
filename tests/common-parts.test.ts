@@ -52,16 +52,13 @@ describe("what Sakura's normal path ends in", () => {
     expect(out.result).toContain("TPS61023 resolved to C919459 TPS61023DRLR (SOT-563, 42690 in stock), the best stocked of 2 supplier part numbers with the same package and the same function on every pin number")
   })
 
-  it("ends in a verified part for a name sold in several packages too: the list, then the first listed", async () => {
+  it("ends in a verified part for a name sold in several packages too: the first listed, saying the others", async () => {
+    // The guide had the model take the first listed and call again with its lcsc; the tool takes it now, one call instead of two.
     const project = createProject("p")
-    const ask = await executeTool(project, () => project, "create_part", { name: "ADS1115", category: "ICs" }, { parts: recordedSource() })
-    expect(ask.isError).toBe(true)
-    expect(ask.result).toContain("ADS1115 is sold as")
-    expect(ask.result).toContain("C37593 ADS1115IDGSR, MSOP-10")
-    // The first listed is the best stocked: pass its lcsc and the part is built from the record.
-    const made = await executeTool(project, () => project, "create_part", { lcsc: "C37593", category: "ICs" }, { parts: recordedSource() })
+    const made = await executeTool(project, () => project, "create_part", { name: "ADS1115", category: "ICs" }, { parts: recordedSource() })
     expect(made.isError, made.result).toBe(false)
     expect(made.project.parts![0].source).toMatchObject({ pins: "supplier", supplier: { lcsc: "C37593" } })
+    expect(made.result).toMatch(/ADS1115 is sold in \d+ packages or pinouts; built the first listed, C37593 ADS1115IDGSR \(MSOP-10\), the best stocked\. Others: C\d+/)
     // With the footprint family the drawing names, the name alone is enough.
     const hinted = await executeTool(project, () => project, "create_part", { name: "ADS1115", category: "ICs", footprint: "vssop10" }, { parts: recordedSource() })
     expect(hinted.isError, hinted.result).toBe(false)

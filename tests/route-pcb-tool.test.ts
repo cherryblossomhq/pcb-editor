@@ -65,7 +65,7 @@ describe("route_pcb names what it leaves", () => {
     const out = runTool(p, "route_pcb", {})
     expect(out.isError).toBe(false)
     expect(out.result).toContain("1 connection(s) could not be routed: L1: J1.1 to J2.1")
-    expect(out.result).toContain("Do not clear_routing and run route_pcb again on the same layout")
+    expect(out.result).toContain("Clearing and routing the same layout again gives about the same result")
     const checks = runTool(out.project, "run_checks", {})
     expect(checks.result).toContain("- unrouted: L1: J1.1 to J2.1")
   })

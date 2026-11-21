@@ -9,7 +9,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "a4368ded4f2cf50dcc37ed78f418359cb7ae7717"
+const BASE_SHA = "7108cf92013cc8424c16910b821a984358e4fa04"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -46,8 +46,11 @@ const BASE_SHA = "a4368ded4f2cf50dcc37ed78f418359cb7ae7717"
  * and relayout_all left one 16 mm from its pin (a benchmark of keeping placed parts through a relayout, November 2026).
  * Then 6 longer: route_pcb run again on the same layout gives "about" the same answer, since under its time limit a connection or two
  * can come out differently, and an agent that saw it route more stopped trusting the rest of the advice.
+ * Then 334 longer, from a month of Sakura's chats (November 2026): pour and stitch once before routing (route_pcb lays the stitching
+ * again; the second set_pour changed nothing 366 times), route the open nets again alone first (it routed more 38 times of 45), and
+ * take the steps an outcome plainly needs instead of ending on "Do you want me to...?" (22% of replies did, answered "yes" 297 times).
  */
-const BASE_CHARS = 18338
+const BASE_CHARS = 18672
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
 const TOOLS_ON_MAIN = 35524
 /** What the board lanes added on top of the join, in bytes: X2 (`set_board` takes an outline and cutouts, `place_parts` takes degrees: 617 bytes) and X3 (`set_pour` takes a polygon, a priority, a keepout and an id: 511 bytes); X1, X4 and X5 add the layers to `set_board` and the tracks (245 bytes); X10, X11, X12 and X14 add none. */
@@ -139,6 +142,13 @@ const MCP_FEEDBACK_GROWTH = 64871 - 64200
  * traces were locked always, which held their parts through every relayout). The budget below was raised by exactly this.
  */
 const LOCK_GROWTH = 65379 - 64871
+/**
+ * What a month of MCP calls and Sakura's chats asked of the tools, in bytes (521): `place_parts` says how far near looks and
+ * that a short spot names what stands closer, `clear_routing` takes ids and at (one trace or via: Sakura said it couldn't, about 15 times),
+ * `route_pcb` says to route the whole board in one call and then retry the open nets, and `set_pour` says to stitch once, before routing.
+ * The budget below was raised by exactly this.
+ */
+const USAGE_DATA_GROWTH = 65900 - 65379
 
 const text = (blocks: ReturnType<typeof systemMessageFor>["content"]) => (typeof blocks === "string" ? [blocks] : blocks.map((b) => b.text))
 
@@ -172,6 +182,6 @@ describe("Sakura's system prompt", () => {
 
   it("keeps the growth of the tool descriptions and schemas small", () => {
     const size = Buffer.byteLength(JSON.stringify(TOOL_DEFINITIONS))
-    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH).toBeLessThan(2100)
+    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH).toBeLessThan(2100)
   })
 })

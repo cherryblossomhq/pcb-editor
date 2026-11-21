@@ -70,7 +70,7 @@ function packageDims(pkg: string | null): { size: [number, number]; pitch: numbe
 }
 
 /** The package name a person reads: the supplier's string up to its first underscore. */
-const packageName = (pkg: string | null) => (pkg ?? "package unknown").split("_")[0]
+export const packageName = (pkg: string | null) => (pkg ?? "package unknown").split("_")[0]
 
 /** How far apart two drawings of one package may be in size: 0.15 mm across names, 0.35 mm within a name (SOT-223 is drawn 6.5 and 6.7 mm long). */
 const SIZE_TOLERANCE_MM = 0.15

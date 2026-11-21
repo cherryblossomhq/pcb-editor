@@ -98,6 +98,17 @@ describe("place_parts", () => {
     expect(problems(out.project)).toEqual([])
   })
 
+  it("says where the nearest clear spot is when a move by coordinates lands a part on another", () => {
+    const u1 = comp(placed, "U1").pcb
+    const out = place(placed, [{ ref: "C1", x: u1.x, y: u1.y }])
+    expect(out.result).toContain("Checks now report")
+    const spot = /Nearest clear spot at the same rotation and side: C1 \((-?[\d.]+), (-?[\d.]+)\)/.exec(out.result)
+    expect(spot, out.result).not.toBeNull()
+    const there = place(out.project, [{ ref: "C1", x: Number(spot![1]), y: Number(spot![2]) }])
+    expect(problems(there.project)).toEqual([])
+    expect(there.result).not.toContain("Nearest clear spot")
+  })
+
   it("says so when no clear spot is within reach, names what is in the way, and changes nothing", () => {
     const tiny = { ...placed, board: { ...placed.board, width: 3, height: 3 } }
     const out = place(tiny, [{ ref: "C1", near: "U1.VIN" }])
@@ -405,6 +416,14 @@ describe("place_parts", () => {
   })
 })
 
+describe("layout_pcb", () => {
+  it("names the parts that did not fit, and where they were left", () => {
+    const small = buckDesign()
+    const out = runTool({ ...small, board: { ...small.board, width: 8, height: 6 } }, "layout_pcb", {})
+    expect(out.result).toMatch(/part\(s\) did not fit on the 8x6 mm board, and were left past its edge: [A-Z]+\d+ at \(-?[\d.]+, -?[\d.]+\)/)
+  })
+})
+
 describe("set_net_width", () => {
   it("sets per-net widths like the Inspector's net list", () => {
     const out = runTool(placed, "set_net_width", { widths: { VIN: 0.8, SW: 1 } })
@@ -468,6 +487,23 @@ describe("clear_routing", () => {
     expect(out.result).toContain("Removed")
     const all = runTool(withLocked, "clear_routing", { include_locked: true })
     expect(all.project.traces).toHaveLength(0)
+  })
+
+  it("deletes one trace or via, by its id or where it is, locked or not", () => {
+    const routed = runTool(placed, "route_pcb", {}).project
+    const via = routed.vias.find((v) => !v.net)!
+    const trace = { ...routed.traces[0], locked: true as const }
+    const p = { ...routed, traces: [trace, ...routed.traces.slice(1)] }
+    const byId = runTool(p, "clear_routing", { ids: [trace.id, via.id] })
+    expect(byId.isError, byId.result).toBe(false)
+    expect(byId.project.traces.map((t) => t.id)).toEqual(p.traces.slice(1).map((t) => t.id))
+    expect(byId.project.vias.map((v) => v.id)).not.toContain(via.id)
+    expect(byId.project.vias).toHaveLength(p.vias.length - 1)
+    const there = runTool(p, "clear_routing", { at: [via.x, via.y] })
+    expect(there.project.vias.map((v) => v.id)).not.toContain(via.id)
+    expect(there.result).toMatch(/^Removed \d+ trace\(s\) and 1 via\(s\)/)
+    expect(runTool(p, "clear_routing", { ids: ["nope"] }).result).toContain("No trace or via with id nope")
+    expect(runTool(p, "clear_routing", { at: [999, 999] }).result).toContain("No trace or via at (999, 999)")
   })
 
   it("limits itself to nets or to the copper at parts", () => {

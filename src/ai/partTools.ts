@@ -26,7 +26,7 @@ import { checkAgainstSupplier, type SupplierCheck } from "../model/supplier/veri
 import type { CustomPartSpec, FootprintDef, Model3D, PartCategory, PartSource, PinSide, Project } from "../model/types"
 import { isWildcardOf, resolveStored, secondOpinion, storedLine, storedName, type StoredResolution } from "./databaseLookup"
 import { getConnectivity } from "../store/analysis"
-import { resolvePartName } from "./partLookup"
+import { packageName, resolvePartName } from "./partLookup"
 import { supplierVerdict, type PartCheckResult } from "./supplierVerdict"
 import { lookupFailure, type SupplierPartsSource } from "./supplierParts"
 import { fail, ok, pinList, stringProps, type JsonSchema, type ToolContext, type ToolInput, type ToolSpec } from "./toolKit"
@@ -433,6 +433,9 @@ const PREFIX_CATEGORY: Record<string, PartCategory> = { J: "Connectors", P: "Con
  * even with an lcsc whose record says what the part is, and assistants were refused for leaving it
  * out (20 times in a week, November 2026).
  */
+/** A package soldered through the board: a choice between one and a surface-mount package changes the board, so it is the user's. */
+const THROUGH_HOLE = /\b(P?DIP|SIP|TO-?(92|126|220|247|251|3P)|THT|through[- ]hole|axial|radial)\b/i
+
 function categoryFor(input: ToolInput, prepared: CreatePrepared | undefined): PartCategory {
   if (typeof input.category === "string" && (CUSTOM_CATEGORIES as readonly string[]).includes(input.category)) return input.category as PartCategory
   if (prepared?.kind === "database" && prepared.part.category && (CUSTOM_CATEGORIES as readonly string[]).includes(prepared.part.category)) return prepared.part.category as PartCategory
@@ -633,7 +636,22 @@ From memory (no supplier record):
       const opinion = stored.kind === "found" ? secondOpinion(stored.part, found.part) : null
       return { kind: "supplier", part: found.part, via: "name", chosen: found.chosen, opinion }
     }
-    if (found.kind === "ambiguous") return { kind: "refused", text: found.text }
+    if (found.kind === "ambiguous") {
+      // The guide had the model take the first listed and call again with its lcsc, which it did 68 times in a month: the tool
+      // takes it, unless a footprint was given, or the choice is between through-hole and surface-mount, which changes the board.
+      const [first, ...others] = found.candidates
+      const throughHole = (c: { package?: string | null }) => THROUGH_HOLE.test(c.package ?? "")
+      if (!hints.footprint && first && found.candidates.every((c) => throughHole(c) === throughHole(first))) {
+        const got = await fetchPart(first.lcsc, ctx)
+        if (!("error" in got) && got.part) {
+          const unknown = found.candidates.every((c) => c.stock === null)
+          const rest = others.slice(0, 3).map((c) => `${c.lcsc} ${c.mpn} (${packageName(c.package)})`).join(", ")
+          const chosen = `${name} is sold in ${found.candidates.length} packages or pinouts; built the first listed, ${first.lcsc} ${first.mpn} (${packageName(first.package)}), ${unknown ? "the most common package (no stock is known for any)" : "the best stocked"}. Others: ${rest}${others.length > 3 ? ", ..." : ""}. Tell the user which you chose and that others exist; create_part with lcsc builds another.`
+          return { kind: "supplier", part: got.part, via: "name", chosen }
+        }
+      }
+      return { kind: "refused", text: found.text }
+    }
     // Pins that contradict every supplier part the name could mean: a wrong part, however it is
     // spelled, and never made from memory (from_memory doesn't reach here).
     if (found.kind === "contradicted") {

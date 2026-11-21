@@ -35,6 +35,29 @@ const stable = (value: unknown): string => {
   return JSON.stringify(value) ?? "null"
 }
 
+/** What to do instead, by tool: "a different lcsc, section or page" was said to place_parts and draw_trace too, where it means nothing. */
+const ADVICE: Record<string, { same?: string; streak?: string }> = {
+  draw_trace: {
+    same: "Go round what the error names, draw on another layer,",
+    streak: "route that net alone with route_pcb nets, draw it on another layer, or move the part in the way with place_parts",
+  },
+  place_parts: { same: "Pick another spot, side or rotation, move what is in the way first,", streak: "move what the error names out of the way first, try the other side, or place it by x and y" },
+  connect: { same: "Connect fewer pins at a time, name the net (net_name), move the part in the way with update_component,", streak: "name the net with net_name, or move the part in the way with update_component" },
+  create_part: { same: "Pass a different lcsc, name, pins or footprint,", streak: "use find_part for the exact part number, or give pins from the datasheet" },
+  read_datasheet: { same: "Ask for a different section or page, or another lcsc,", streak: "read another section or page, or another part's datasheet" },
+  route_pcb: { same: "Change the layout, the rules or the board first,", streak: "change the layout near the open pins, draw_trace the connection, or loosen the rules" },
+}
+
+/** The thing a streak is on, in words: "net", "part", "pins". */
+const thingOf = (input: unknown) => {
+  const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {}
+  if (o.from !== undefined || o.to !== undefined) return "pins"
+  if (o.net !== undefined || o.nets !== undefined) return "net"
+  if (o.ref !== undefined || o.refs !== undefined || o.part_id !== undefined) return "part"
+  if (o.pins !== undefined) return "pins"
+  return "thing"
+}
+
 export function createRepeatGuard() {
   const failures = new Map<string, { count: number; empty: boolean }>()
   const streaks = new Map<string, number>()
@@ -45,10 +68,10 @@ export function createRepeatGuard() {
       const seen = failures.get(keyOf(name, input))
       if (seen && seen.count >= REPEAT_LIMIT) {
         const what = seen.empty ? "come back empty" : "failed"
-        return `${name} has already ${what} ${REPEAT_LIMIT} times with exactly this input, so it was not run again. Change what you pass (a different lcsc, name, section, page, pins or footprint), use another tool, or tell the user what is blocking it.`
+        return `${name} has already ${what} ${REPEAT_LIMIT} times with exactly this input, so it was not run again. ${ADVICE[name]?.same ?? "Change what you pass, use another tool,"} or tell the user what is blocking it.`
       }
       if ((streaks.get(targetOf(name, input)) ?? 0) >= STREAK_LIMIT) {
-        return `${name} has failed ${STREAK_LIMIT} times in a row on this in this request, with different inputs each time, so it was not run again. Small variations of the same approach won't get past it: do something different (another tool, another layer, move what is in the way, route_pcb nets for a connection), or stop and tell the user what blocks it, quoting the last error.`
+        return `${name} has failed ${STREAK_LIMIT} times in a row on the same ${thingOf(input)} in this request, with different inputs each time, so it was not run again. Small variations of the same approach won't get past it: ${ADVICE[name]?.streak ?? "do something different (another tool, or move what is in the way)"}, or stop and tell the user what blocks it, quoting the last error.`
       }
       return null
     },

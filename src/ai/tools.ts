@@ -1671,8 +1671,12 @@ const layoutPcbTool: ToolSpec = {
     }
     if (!moved.size) return ok(project, all ? "No part can move: every part is locked or held by locked traces." : "Every part is already placed on the PCB.", "PCB already laid out")
     const b = next.board
-    const outside = getPcbAnalysis(next).violations.filter((v) => v.kind === "outside-board").length
-    const hint = outside ? ` ${outside} part(s) did not fit on the ${b.width}x${b.height} mm board: tell the user, and enlarge it with set_board only if they say its size may change.` : ""
+    // By name and where each was left: the count alone sent the model to get_design or look to find out which (38 times in a month).
+    const off = getPcbAnalysis(next).violations.filter((v) => v.kind === "outside-board" && v.at)
+    const offText = off.slice(0, 8).map((v) => `${v.message.replace(/ is outside the board outline$/, "")} at (${round(v.at!.x, 2)}, ${round(v.at!.y, 2)})`).join(", ")
+    const hint = off.length
+      ? ` ${off.length} part(s) did not fit on the ${b.width}x${b.height} mm board, and were left past its edge: ${offText}${off.length > 8 ? " and more" : ""}. Tell the user, and enlarge it with set_board only if they say its size may change.`
+      : ""
     // X20: parts that do not sit in the placement area that holds them (an area too small for them, or a part locked outside it).
     const out = placementProblems(next).map((p) => p.component.ref)
     const areaHint = out.length ? ` ${out.length} part(s) are outside their placement area (${out.slice(0, 8).join(", ")}${out.length > 8 ? " and more" : ""}): make it bigger with set_pour and its id, or unlock them.` : ""
@@ -2064,12 +2068,17 @@ const setRulesTool: ToolSpec = {
  * fine-pitch pads were "not a shortage of room, so spreading the parts out will not fix it", which on a user's USB-C bridge was wrong:
  * moving one capacitor was what opened the channel.
  */
-export function unroutedAdvice(res: AutorouteResult, project?: Project, analysis?: PcbAnalysis): string {
+export function unroutedAdvice(res: AutorouteResult, project?: Project, analysis?: PcbAnalysis, scoped = false): string {
   const fine = Math.min(res.finePitchOpen, res.remaining)
   const rest = res.remaining - fine
   const named = project && analysis && res.open?.length ? `: ${openList(project, analysis, res.open)}` : "."
   const parts = [` ${res.remaining} connection(s) could not be routed${named}`]
   if (res.tries > 1) parts.push(` The router routed the board ${res.tries} ways (in other orders and with other via costs, then a rip-up and repair) and kept the best.`)
+  // The open nets alone, routed again around what is routed now, with the whole time limit to themselves: in Sakura's chats that routed
+  // more 38 times of 45, where clearing and routing the same layout again did 7 times of 22 (November 2026). Not the fine-pitch ones: a
+  // call with nets makes no fine-pitch retry.
+  const alone = [...new Set((res.open ?? []).filter((o) => !o.fine).map((o) => o.net))]
+  if (alone.length && !scoped) parts.push(` First, route_pcb nets ${JSON.stringify(alone.slice(0, 12))} (no clear) routes those nets again around what is routed, and often gets them.`)
   if (fine) {
     const where = ` ${fine} of them end at fine-pitch pads (pads less than 0.7 mm apart, as on a USB-C receptacle or a QFN).`
     if (res.finePitchTried === null) {
@@ -2086,11 +2095,11 @@ export function unroutedAdvice(res: AutorouteResult, project?: Project, analysis
     }
   }
   if (rest) {
-    parts.push(` ${rest} other connection(s) may be short of room: move parts apart with place_parts (or, if the user allows a bigger board, set_board), then route_pcb with clear true; or route_pcb nets [those nets] for them alone.`)
+    parts.push(` ${rest} other connection(s) may be short of room${alone.length && !scoped ? " if that leaves them open" : ""}: move parts apart with place_parts (or, if the user allows a bigger board, set_board), then route_pcb with clear true.`)
   }
   // "The same result" was not quite true: under the time limit a run can route a connection or two more or fewer, and an agent that saw
   // that stopped trusting the rest of the advice.
-  parts.push(" Do not clear_routing and run route_pcb again on the same layout: the same layout and rules give about the same result (a connection more or less, from the time limit), so change the layout, the rules or the board first.")
+  parts.push(" Clearing and routing the same layout again gives about the same result (a connection more or less, from the time limit): change the layout, the rules or the board first.")
   return parts.join("")
 }
 
@@ -2119,7 +2128,7 @@ export function narrowedAdvice(res: AutorouteResult, project?: Project, analysis
 const routePcbTool: ToolSpec = {
   name: "route_pcb",
   description:
-    "Autoroute open connections on every copper layer, changing layer by through vias. One call routes every net: nets with a width (set_net_width) and supplies keep it wherever it fits and neck down only where there is no room, and while anything is open or narrower the router routes the board other ways and keeps the best. So never route nets in calls of their own; priority puts some first. clear takes up the unlocked routing first (route from scratch). The answer names each open connection and narrowed stretch by its pins. Poured nets' pads join the pour; stitching is redone. Lay out the PCB first.",
+    "Autoroute open connections on every copper layer, changing layer by through vias. One call routes every net: nets with a width (set_net_width) and supplies keep it wherever it fits and neck down only where there is no room, and while anything is open or narrower the router routes the board other ways and keeps the best. So route the whole board in one call, never net by net (priority puts some first); nets then retries the ones it left open. clear takes up the unlocked routing first (route from scratch). The answer names each open connection and narrowed stretch by its pins. Poured nets' pads join the pour; stitching is redone. Lay out the PCB first.",
   input_schema: {
     type: "object",
     properties: {
@@ -2166,7 +2175,7 @@ const routePcbTool: ToolSpec = {
       ? ""
       : ids && res.finePitchOpen
         ? ` ${res.remaining} connection(s)${of} could not be routed: ${openList(res.project, analysis, res.open)}. ${res.finePitchOpen} of them at fine-pitch pads: route_pcb with no nets retries those with escape stubs and thinner traces.`
-        : unroutedAdvice(res, res.project, analysis)
+        : unroutedAdvice(res, res.project, analysis, !!ids)
     const scope = getConnectivity(res.project).nets.filter((n) => n.pins.length > 0 && (!ids || ids.includes(n.id)))
     const tail = narrowedAdvice(res, res.project, analysis) + smallViaNote(res.project, analysis, scope) + splitPourNote(analysis) + unrouted
     const rest = ids ? analysis.ratsnest.filter((r) => !ids.includes(r.netId)).length : 0
@@ -2182,7 +2191,7 @@ const routePcbTool: ToolSpec = {
 const pourTool: ToolSpec = {
   name: "set_pour",
   description:
-    "Add or remove a copper pour (filled zone) for a net on a copper layer, usually GND on both layers. Pours connect same-net pads and keep clearance from other nets. With stitch, also tie the top and bottom pours of the net together with a grid of vias; do that after routing so the vias do not block traces. With polygon, the pour covers only that shape; with keepout, the shape keeps those things out and has no net. With places the shape is a placement area: those parts must sit inside it, and layout_pcb and place_parts keep them there. get_design lists zones by id.",
+    "Add or remove a copper pour (filled zone) for a net on a copper layer, usually GND on both layers. Pours connect same-net pads and keep clearance from other nets. With stitch, also tie the top and bottom pours of the net together with a grid of vias; route_pcb lifts them while it routes and lays them again after, so pour and stitch once, before routing. With polygon, the pour covers only that shape; with keepout, the shape keeps those things out and has no net. With places the shape is a placement area: those parts must sit inside it, and layout_pcb and place_parts keep them there. get_design lists zones by id.",
   input_schema: {
     type: "object",
     properties: {

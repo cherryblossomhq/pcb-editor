@@ -11,7 +11,7 @@ describe("the repeat guard", () => {
     guard.record("create_part", input, true)
     expect(REPEAT_LIMIT).toBe(2)
     expect(guard.refusal("create_part", input)).toBe(
-      "create_part has already failed 2 times with exactly this input, so it was not run again. Change what you pass (a different lcsc, name, section, page, pins or footprint), use another tool, or tell the user what is blocking it.",
+      "create_part has already failed 2 times with exactly this input, so it was not run again. Pass a different lcsc, name, pins or footprint, or tell the user what is blocking it.",
     )
   })
 

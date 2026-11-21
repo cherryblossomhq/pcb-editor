@@ -129,8 +129,8 @@ describe("what route_pcb says about connections it could not route", () => {
     expect(text).toContain("draw_trace")
     expect(text).not.toContain("spread the parts out or enlarge the board")
     expect(text).not.toContain("move parts apart")
-    expect(text).toContain("Do not clear_routing and run route_pcb again on the same layout")
-    expect(text).toContain("same layout and rules give about the same result")
+    expect(text).toContain("Clearing and routing the same layout again gives about the same result")
+    expect(text).toContain("change the layout, the rules or the board first")
     expect(text).not.toContain("every time")
     // Hand routing is offered once the retry has run and failed.
     expect(text).toContain("route those connections by hand")
@@ -141,14 +141,14 @@ describe("what route_pcb says about connections it could not route", () => {
     expect(text).toContain("did not run to the end")
     expect(text).not.toContain("by hand")
     expect(text).not.toContain("spread the parts out or enlarge the board")
-    expect(text).toContain("Do not clear_routing")
+    expect(text).toContain("Clearing and routing the same layout again")
   })
 
   it("still names congestion when some of what is left is not at a fine-pitch pad", () => {
     const text = unroutedAdvice(result(1, 3, 0.15))
     expect(text).toContain("1 of them end at fine-pitch pads")
     expect(text).toContain("2 other connection(s) may be short of room")
-    expect(text).toContain("Do not clear_routing")
+    expect(text).toContain("Clearing and routing the same layout again")
   })
 
   it("is the old advice, minus the loop, when no fine-pitch pad is involved", () => {
@@ -156,7 +156,7 @@ describe("what route_pcb says about connections it could not route", () => {
     expect(text).not.toContain("fine-pitch")
     // A bigger board only when the user allows it: users pushed back on boards grown to fit (November 2026).
     expect(text).toContain("if the user allows a bigger board, set_board")
-    expect(text).toContain("Do not clear_routing")
+    expect(text).toContain("Clearing and routing the same layout again")
   })
 
   it("reaches Sakura when a fine-pitch connection stays open", () => {
@@ -169,7 +169,7 @@ describe("what route_pcb says about connections it could not route", () => {
     expect(unrouted(s.project).length).toBeGreaterThan(0)
     expect(out.result).toContain("end at fine-pitch pads")
     expect(out.result).not.toContain("spread the parts out or enlarge the board")
-    expect(out.result).toContain("Do not clear_routing")
+    expect(out.result).toContain("Clearing and routing the same layout again")
     // The pads leave no room for any trace at these rules, so the fine-pitch retry is skipped.
     expect(out.result).toContain("did not run to the end")
     expect(out.result).not.toContain("by hand")

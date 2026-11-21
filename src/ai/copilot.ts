@@ -44,7 +44,7 @@ ${WEB_GUIDE}
 
 ${EDITOR_GUIDE}
 
-Replies are shown in a narrow side panel: keep them short and concrete. Say what you changed and any assumptions, as a sentence or two or a short list. No preamble. When the user listed several things to do, end with each one marked done or not done, and why not. A line you write while tools still run is not your answer: the answer is your last message, so never leave the user with only "Now the other five sheets."`
+Replies are shown in a narrow side panel: keep them short and concrete. Say what you changed and any assumptions, as a sentence or two or a short list. No preamble. When the user listed several things to do, end with each one marked done or not done, and why not. When they asked for an outcome (a routed board, a clean check, a board to send to the fab), take the steps it plainly needs yourself, such as routing again after a move and then run_checks, rather than ending on "Do you want me to...?"; ask only before what they would want a say in. A line you write while tools still run is not your answer: the answer is your last message, so never leave the user with only "Now the other five sheets."`
 
 /** The static prompt carries a cache breakpoint: tools and system are the same on every request. */
 const SYSTEM_MESSAGE: Extract<ChatMessage, { role: "system" }> = {

@@ -197,6 +197,39 @@ const overlapsAnother = (project: Project, c: ComponentInstance) =>
 
 const sideIsBlocked = (o: ComponentInstance, side: PcbSide) => o.pcb.side === side || pcbPads(o).some((p) => p.layers.length > 1)
 
+/**
+ * The nearest place for a part, as it is turned and on its side, where its courtyard is clear of the others' (by SPACING), of holes and
+ * keepouts and inside the board: rings of 0.25 mm out to FAR_REACH from where it is. Routed copper doesn't count: a move leaves it behind.
+ */
+function nearestClear(project: Project, c: ComponentInstance): Vec2 | null {
+  const box = pcbCourtyard(c)
+  if (!box) return null
+  const blocked = [
+    ...resolvedComponents(project)
+      .filter((o) => o.id !== c.id && o.pcb.placed && onBoard(o) && sideIsBlocked(o, c.pcb.side))
+      .flatMap((o) => {
+        const b = pcbCourtyard(o)
+        return b ? [inflateBox(b, SPACING)] : []
+      }),
+    ...boardObstacles({ ...project, traces: [], vias: [] }),
+  ]
+  const edge = Math.max(project.rules.edgeClearance, 0.3)
+  const board = boardBox(project)
+  const step = 0.25
+  for (let r = 0; r <= FAR_REACH / step; r++) {
+    const ring: Vec2[] = []
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (Math.max(Math.abs(i), Math.abs(j)) === r) ring.push({ x: i * step, y: j * step })
+    ring.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))
+    for (const d of ring) {
+      const at = { minX: box.minX + d.x, maxX: box.maxX + d.x, minY: box.minY + d.y, maxY: box.maxY + d.y }
+      if (at.minX < board.minX + edge || at.maxX > board.maxX - edge || at.minY < board.minY + edge || at.maxY > board.maxY - edge) continue
+      if (blocked.some((b) => overlapsStrictly(at, b))) continue
+      return { x: round(c.pcb.x + d.x, 2), y: round(c.pcb.y + d.y, 2) }
+    }
+  }
+  return null
+}
+
 const placePartsTool: PcbToolSpec = {
   name: "place_parts",
   description: `Move, turn, flip and lock parts on the PCB, one or many in one call (one undo step). It changes the PCB only; update_component's x and y move the schematic. Board coordinates are millimetres with y up; get_design gives each part's PCB position and the board's centre.
@@ -244,6 +277,8 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     const lines: string[] = []
     const refused: string[] = []
     const moved: string[] = []
+    /** Parts this call put where the input said (x, y or dx, dy), by id: the ones a clear spot is offered for when they land on another. */
+    const byHand = new Set<string>()
     /** Parts this call moved that are not locked, which a relayout would move again. */
     const unlocked: string[] = []
     /** Parts this call placed or locked that are locked, by id: what a part beside one of them would leave behind in a relayout. */
@@ -304,8 +339,10 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
         notes.push(...found.notes)
       } else if (item.x !== undefined || item.y !== undefined) {
         pos = { ...pos, x: item.x ?? c.pcb.x, y: item.y ?? c.pcb.y, rot: item.rotation ?? c.pcb.rot, side: item.side ?? c.pcb.side }
+        byHand.add(c.id)
       } else if (item.dx !== undefined || item.dy !== undefined) {
         pos = { ...pos, x: c.pcb.x + (item.dx ?? 0), y: c.pcb.y + (item.dy ?? 0), rot: item.rotation ?? c.pcb.rot, side: item.side ?? c.pcb.side }
+        byHand.add(c.id)
       } else {
         pos = { ...pos, rot: item.rotation ?? c.pcb.rot, side: item.side ?? c.pcb.side }
       }
@@ -396,6 +433,16 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     )
     const reported = [...new Set([...fresh, ...after.map((v) => v.message)])]
     if (reported.length) tail.push(`Checks now report: ${reported.slice(0, 6).join("; ")}.`)
+    // Half of the moves by coordinates in Sakura's chats left a part over another or off the board (759 of 1,506, November 2026), and the
+    // model then guessed again: where the nearest clear spot is, as update_component says on the schematic.
+    const spots = next.components
+      .filter((c) => byHand.has(c.id) && (overlapsAnother(next, c) || standingProblems(next, c).length))
+      .slice(0, 6)
+      .flatMap((c) => {
+        const at = nearestClear(next, c)
+        return at ? [`${c.ref} (${mm(at.x)}, ${mm(at.y)})`] : []
+      })
+    if (spots.length) tail.push(`Nearest clear spot at the same rotation and side: ${spots.join(", ")}.`)
     // A model that placed parts by hand and then re-laid out the board lost them all: say, where it is decided, what a relayout would move.
     if (unlocked.length) {
       const list = unlocked.length > 8 ? `${unlocked.slice(0, 8).join(", ")} and ${unlocked.length - 8} more` : unlocked.join(", ")
@@ -667,16 +714,42 @@ const setNetWidthTool: PcbToolSpec = {
 const clearRoutingTool: PcbToolSpec = {
   name: "clear_routing",
   description:
-    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only).",
+    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only). ids (a trace's or via's id, as draw_trace and refusals give them) or at (x, y in mm: the vias there and the traces through it, whole) delete just those, locked or not.",
   input_schema: {
     type: "object",
     properties: {
       nets: { type: "array", items: { type: "string" } },
       refs: { type: "array", items: { type: "string" } },
       include_locked: { type: "boolean" },
+      ids: { type: "array", items: { type: "string" } },
+      at: { type: "array", items: { type: "number" } },
     },
   },
   run: (project, input) => {
+    // One trace or via, by id or by where it is: users asked to delete one via, and Sakura said it couldn't, about 15 times in a month.
+    const picked = Array.isArray(input.ids) && input.ids.length ? input.ids.map(String) : null
+    const point = Array.isArray(input.at) && input.at.length === 2 && input.at.every((n) => typeof n === "number") ? { x: input.at[0] as number, y: input.at[1] as number } : null
+    if (input.at !== undefined && !point) return fail(project, "at needs x and y, e.g. [12.5, -3]")
+    if (picked || point) {
+      const traceIds = new Set<string>()
+      const viaIds = new Set<string>()
+      if (picked) {
+        const unknown = picked.filter((id) => !project.traces.some((t) => t.id === id) && !project.vias.some((v) => v.id === id))
+        if (unknown.length) return fail(project, `No trace or via with id ${unknown.join(", ")}`)
+        for (const id of picked) (project.traces.some((t) => t.id === id) ? traceIds : viaIds).add(id)
+      }
+      if (point) {
+        for (const v of project.vias) if (Math.hypot(v.x - point.x, v.y - point.y) <= v.diameter / 2 + 0.05) viaIds.add(v.id)
+        const reaches = (a: Vec2, b: Vec2, half: number) => {
+          const q = closestPointOnSegment(point, a, b)
+          return Math.hypot(q.x - point.x, q.y - point.y) <= half + 0.05
+        }
+        for (const t of project.traces) if (polylineSegments(t.points).some(([a, b]) => reaches(a, b, t.width / 2))) traceIds.add(t.id)
+        if (!traceIds.size && !viaIds.size) return fail(project, `No trace or via at (${point.x}, ${point.y})`)
+      }
+      const next = removeCopper(project, traceIds, viaIds)
+      return ok(next, `Removed ${traceIds.size} trace(s) and ${viaIds.size} via(s) (${[...traceIds, ...viaIds].join(", ")}).`, `Removed ${traceIds.size + viaIds.size} piece(s) of copper`)
+    }
     const nets = (input.nets ?? []) as string[]
     const refs = (input.refs ?? []) as string[]
     const conn = getConnectivity(project)
@@ -993,7 +1066,7 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
     const n = nearest(v)
     const gap = n.d - v.diameter / 2
     if (gap >= clearance - 1e-6) continue
-    hits.push({ along: n.along, key: `v${v.id}`, text: `${how(gap, clearance)} a ${vNet ?? "loose"} via at ${at(v)}` })
+    hits.push({ along: n.along, key: `v${v.id}`, text: `${how(gap, clearance)} a ${vNet ?? "loose"} via at ${at(v)} (id ${v.id})` })
   }
   const seen = new Set<string>()
   const out = hits.sort((a, b) => a.along - b.along).filter((h) => !seen.has(h.key) && seen.add(h.key))
@@ -1135,7 +1208,13 @@ const drawTraceTool: PcbToolSpec = {
     const route = `${start ? `from ${fromEnd!.spec} ${at(start)}` : ""}${start && finish ? " " : ""}${finish ? `to ${toEnd!.spec} ${at(finish)}` : ""}`
     const where = route ? ` (${route}, through ${drawnPoints.map(at).join(", ")})` : ""
     const shorts = on.includes("short") || (!!endVia && after.viaNet.get(next.vias[next.vias.length - 1].id) === "short")
-    if (shorts) return fail(project, `Not drawn${where}: it would short ${net} to another net.${aroundIt(obstaclesAlong(project, asPieces, net), net, endVia)}`)
+    if (shorts) {
+      const along = obstaclesAlong(project, asPieces, net)
+      // Nothing found along it or at its via (a pour of another net, a fill kept from KiCad, copper drawn on the layer): the check's own words
+      // say what touches what. About half of Sakura's short refusals named nothing in the way (November 2026).
+      const checked = along.length || endVia?.hits.length ? "" : errorsAdded(project, next, ["short"]).slice(0, 2).map((m) => ` The check says: ${m}.`).join("")
+      return fail(project, `Not drawn${where}: it would short ${net} to another net.${checked}${aroundIt(along, net, endVia)}`)
+    }
     if (on.some((n) => n !== netId)) {
       const touched = on.find((n) => n !== netId)
       return fail(project, `Not drawn: it touches no copper of ${net}${touched ? "" : " (nothing at all)"}. Start or end it on a pin (from, to), or on a pad's centre, a via or a trace of ${net}.`)
