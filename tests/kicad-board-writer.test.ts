@@ -114,7 +114,7 @@ describe("copper, zones, texts, dimensions and groups", () => {
   ]
   const project = imported(board({ nets: ['(net 0 "")', '(net 1 "A")'], body, outline: '(gr_rect (start 0 0) (end 20 15) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))' }))
 
-  it("round trip: tracks as polylines, a locked via, a polygon, bold text, a dimension, a zone with its priority and uuid, and a group", async () => {
+  it("round trip: tracks as polylines, a via (its KiCad lock read past), a polygon, bold text, a dimension, a zone with its priority and uuid, and a group", async () => {
     const { text, differences } = await roundTrip(project)
     expect(differences).toEqual([])
     expect(text).toContain("(priority 2)")
@@ -263,7 +263,8 @@ describe("parts' flags and groups, and zones of every kind", () => {
     expect(text).not.toContain("duplicate_pad_numbers_are_jumpers")
     expect((await kicadFiles(p)).notes.join(" ")).toContain("Jumper pad groups")
     expect(text).toContain('(net_tie_pad_groups "1,2")')
-    expect(text).toContain("(locked yes)")
+    // KiCad's lock on the part is not read, so none is written
+    expect(text).not.toContain("(locked yes)")
     expect(text).toMatch(/\(group "inner"/)
   })
   it("zones with an arc, smoothing, islands, a rule area, a teardrop, on the back layer and on both, read back the same", async () => {

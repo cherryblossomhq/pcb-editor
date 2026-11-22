@@ -1185,7 +1185,7 @@ describe("version 7: every board text has a layer", () => {
   })
 })
 
-describe("version 8: the locks on traces and vias are taken off, but the templates'", () => {
+describe("version 8: the old locks are taken off, but the templates'", () => {
   /** A version 7 document with copper locked the old way: drawn by hand (a track, an arc, a via) and from a KiCad board, beside a template's. */
   const v7 = () => {
     const file = JSON.parse(serializeProject(createProject("Old locks")))
@@ -1227,5 +1227,18 @@ describe("version 8: the locks on traces and vias are taken off, but the templat
     expect(EXAMPLES.some((e) => locked(e.project).length)).toBe(true)
     const v8 = { ...v7(), version: 8 }
     expect(locked(parseProjectFile(v8, origin))).toEqual(["tmi3k2x0001abc123", "tmi3k2x0002abc123", "t_8a", "vmi3k2x0004abc123", "v_8g"])
+  })
+
+  it("unlocks the parts of a project from a KiCad board, and keeps a part locked in a project drawn here", () => {
+    const withPart = (kicad: boolean) => {
+      const file = v7()
+      const part = { id: "r", partId: "resistor", ref: "R1", props: { resistance: "10k" }, footprint: "0603", sch: { x: 0, y: 0, rot: 0 }, pcb: { x: 5, y: -5, rot: 0, side: "top", placed: true, locked: true } }
+      const properties = kicad ? [{ key: "KiCad file version", value: "20241229" }] : [{ key: "Revision", value: "A" }]
+      return { ...file, project: { ...file.project, components: [part], properties } }
+    }
+    const kicad = parseProjectFile(withPart(true), origin)
+    expect(kicad.components[0].pcb).toEqual({ x: 5, y: -5, rot: 0, side: "top", placed: true })
+    expect(locked(kicad)).toEqual(["t_8a", "v_8g"])
+    expect(parseProjectFile(withPart(false), origin).components[0].pcb.locked).toBe(true)
   })
 })

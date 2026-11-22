@@ -256,7 +256,7 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
     // A footprint swapped for another (the editor drops the id then) is no longer the file's: it is named by its land and drawn from it.
     const fromFile = c.fpid !== undefined || (spec?.description === "From a KiCad board" && spec.footprint === c.footprint)
     const lines: string[] = [`(footprint ${quote(c.fpid ?? (fromFile ? "" : c.footprint))}`, `  (layer ${quote(bottom ? "B.Cu" : "F.Cu")})`]
-    if (c.pcb.locked) lines.push("  (locked yes)")
+    // Sakura's lock is not KiCad's: it is never shown in the editor and binds only its automatic layout, so it is not written.
     lines.push(`  (uuid ${id})`, `  (at ${mm6(at.x)} ${mm6(at.y)}${fa ? ` ${mm6(fa)}` : ""})`)
     // What the footprint said of itself, as typed; a part the editor made has its part's description and keywords.
     const descr = land.descr ?? (!fromFile && spec && spec.description && spec.description !== "From a KiCad board" && spec.description !== "From a KiCad schematic" ? spec.description : undefined)
@@ -585,12 +585,12 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
       // X4: an arc track is KiCad's `arc`: the three points as the project has them.
       const id = newUuid()
       ids.push(id)
-      copperItems.push(`  (arc\n    (start ${xy(toFile(t.points[0]))})\n    (mid ${xy(toFile(t.points[1]))})\n    (end ${xy(toFile(t.points[2]))})\n    (width ${mm6(t.width)})${t.locked ? "\n    (locked yes)" : ""}\n    ${layerNode}\n    (net ${net})\n    (uuid ${id})\n  )`)
+      copperItems.push(`  (arc\n    (start ${xy(toFile(t.points[0]))})\n    (mid ${xy(toFile(t.points[1]))})\n    (end ${xy(toFile(t.points[2]))})\n    (width ${mm6(t.width)})\n    ${layerNode}\n    (net ${net})\n    (uuid ${id})\n  )`)
     } else {
       for (let i = 1; i < t.points.length; i++) {
         const id = newUuid()
         ids.push(id)
-        copperItems.push(`  (segment\n    (start ${xy(toFile(t.points[i - 1]))})\n    (end ${xy(toFile(t.points[i]))})\n    (width ${mm6(t.width)})\n    ${layerNode}${t.locked ? "\n    (locked yes)" : ""}\n    (net ${net})\n    (uuid ${id})\n  )`)
+        copperItems.push(`  (segment\n    (start ${xy(toFile(t.points[i - 1]))})\n    (end ${xy(toFile(t.points[i]))})\n    (width ${mm6(t.width)})\n    ${layerNode}\n    (net ${net})\n    (uuid ${id})\n  )`)
       }
     }
     members.set(t.id, ids)
@@ -611,7 +611,6 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
       lines.push("    (remove_unused_layers yes)", `    (keep_end_layers ${v.unused === "remove" ? "no" : "yes"})`)
       if (v.unused === "startEnd") notes.add("A via that has copper at its two ends only (KiCad 10's `start_end_only`) is written as one that removes unused layers and keeps its ends: a KiCad 9 file has no such mode, and a layer a track touches keeps its copper.")
     }
-    if (v.locked) lines.push("    (locked yes)")
     if (v.free) lines.push("    (free yes)")
     if (v.zoneLayers) lines.push(`    (zone_layer_connections${v.zoneLayers.map((l) => ` ${quote(kicadLayerName(l))}`).join("")})`)
     if (v.tent && (v.tent.front !== undefined || v.tent.back !== undefined)) {

@@ -208,8 +208,8 @@ describe("A4: a bare word is a name only where a name goes", () => {
     expect(r.status === "refused" && r.reason).toBe("unknown")
     expect(r.report.entries.find((e) => e.code === "unknown-value")?.object).toBe('the word "frob" in "net"')
   })
-  it("the same goes for the rest of the free rows: status, tags, a title block's comment, a pad's pin function (a tstamp or uuid node is not needed, so its words are not asked about)", () => {
-    expect(unknown(board({ body: ["(segment (start 0 0) (end 1 0) (width 0.2) (layer F.Cu) (net 0) (status 40000 frob))"] }))).toEqual(["segment>status frob"])
+  it("the same goes for the rest of the free rows: tags, a title block's comment, a pad's pin function (a tstamp, uuid or status node is not needed, so its words are not asked about)", () => {
+    expect(unknown(board({ body: ["(segment (start 0 0) (end 1 0) (width 0.2) (layer F.Cu) (net 0) (status 40000 frob))"] }))).toEqual([])
     expect(unknown(board({ body: [footprint({ extra: "(tags SMD frob)", pads: [pad({ at: "0 0" })] })] }))).toEqual(["footprint>tags frob"])
     expect(unknown(board({ body: [footprint({ pads: [pad({ at: "0 0", extra: "(pinfunction A frob)" })] })] }))).toEqual(["footprint>pad>pinfunction frob"])
     expect(unknown(board({ body: ["(title_block (comment 1 x frob))"] }))).toEqual(["title_block>comment frob"])
@@ -337,15 +337,14 @@ describe("X13: a trace and a via keep the net the file puts them on", () => {
     const r = imported(board({ nets: ['(net 0 "")', net(1, "STUB")], body: [seg("0 0", "2 0", "(net 1)")] }))
     expect(r.project.traces[0].net).toBe("STUB")
   })
-  it("the KiCad 4 and 5 track lock bit is `locked`, and a locked and an unlocked segment are not joined", () => {
+  it("the KiCad 4 and 5 track lock bit is not read, as no KiCad lock is: a locked and an unlocked segment are joined", () => {
     const old = (a: string, b: string, status: string) => seg(a, b, "(net 0)", `(status ${status})`, "F.Cu").replace('"F.Cu"', "F.Cu")
     const r = imported(board({ version: 20171130, header: "(host pcbnew 5.1.12)", body: [old("0 0", "5 0", "40000"), old("5 0", "9 0", "0"), old("20 0", "25 0", "40800")] }))
-    const locked = r.project.traces.map((t) => !!t.locked).sort()
-    expect(r.project.traces).toHaveLength(3)
-    expect(locked).toEqual([false, true, true])
+    expect(r.project.traces).toHaveLength(2)
+    expect(r.project.traces.some((t) => t.locked)).toBe(false)
     // a via locked the same way
     const v = imported(board({ version: 20171130, header: "(host pcbnew 5.1.12)", body: ["(via (at 1 1) (size 0.8) (drill 0.4) (layers F.Cu B.Cu) (net 0) (status 40000))"] }))
-    expect(v.project.vias[0].locked).toBe(true)
+    expect(v.project.vias[0]).not.toHaveProperty("locked")
   })
 })
 

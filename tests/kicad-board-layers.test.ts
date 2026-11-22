@@ -248,10 +248,11 @@ describe("X5: the kinds of via", () => {
     expect(text).toContain("(via micro")
   })
 
-  it("keeps the via's own settings: free, locked, the layers nothing joins, the pour layers, the tenting and the via stack", async () => {
+  it("keeps the via's own settings: free, the layers nothing joins, the pour layers, the tenting and the via stack, and not KiCad's lock", async () => {
     const extra = '(locked yes) (free yes) (remove_unused_layers yes) (keep_end_layers yes) (zone_layer_connections "F.Cu" "In1.Cu") (tenting front back) (padstack (mode front_inner_back) (layer "Inner" (size 0.6)) (layer "B.Cu" (size 0.7)))'
     const p = imported(board({ layers: L4, nets: NETS, body: [via("", "5 5", '"F.Cu" "B.Cu"', extra)] }))
-    expect(p.vias[0]).toMatchObject({ locked: true, free: true, unused: "keepEnds", zoneLayers: ["top", "in1"], tent: { front: true, back: true }, stack: { inner: 0.6, back: 0.7 } })
+    expect(p.vias[0]).not.toHaveProperty("locked")
+    expect(p.vias[0]).toMatchObject({ free: true, unused: "keepEnds", zoneLayers: ["top", "in1"], tent: { front: true, back: true }, stack: { inner: 0.6, back: 0.7 } })
     const { differences } = await roundTrip(p)
     expect(differences).toEqual([])
   })

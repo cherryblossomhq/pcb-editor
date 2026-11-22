@@ -566,7 +566,8 @@ export function buildKicadProject(board: KicadBoard, outline: OutlineResult, rep
       ...(writtenBack.length ? { modelRefs: writtenBack.map((m) => nodeText(m.node)) } : {}),
       sch: { x: 0, y: 0, rot: 0 },
       // To the nanometre the file gives, as KiCad keeps it: KiCad keys a check the user dismissed by where its marker is, which is often the footprint's place.
-      pcb: { x: round(at.x, 6), y: round(at.y, 6), rot, side: bottom ? "bottom" : "top", placed: true, ...(fp.locked ? { locked: true } : {}) },
+      // KiCad's lock is not read: a lock here is Sakura's, which binds automatic layout, and the user can't see or take one off.
+      pcb: { x: round(at.x, 6), y: round(at.y, 6), rot, side: bottom ? "bottom" : "top", placed: true },
       ...((() => {
         const own = ownId(fp.node, fp)
         const pads = fp.pads.map((p) => ownId(p.node, fp) ?? "")
@@ -722,13 +723,13 @@ export function buildKicadProject(board: KicadBoard, outline: OutlineResult, rep
     const pts = [a.start, a.mid, a.end].map((p) => ({ x: round(p.x, 6), y: round(-p.y, 6) }))
     // Three points on a line are KiCad's own straight track (a degenerate arc); it is held as the arc it is, exactly.
     const bare = bareOf(layer, a, lose)
-    const t: Trace = { id: uid("t"), layer, width: a.width, points: pts, arc: true, ...(a.locked ? { locked: true } : {}), ...(net ? { net } : { noNet: true as const }), ...(bare ? { bare } : {}) }
+    const t: Trace = { id: uid("t"), layer, width: a.width, points: pts, arc: true, ...(net ? { net } : { noNet: true as const }), ...(bare ? { bare } : {}) }
     traces.push(t)
     addRef(uuidOf(a.node), t.id)
   }
   const convertVia = (v: KicadVia): Via => {
     const net = v.netRaw ? labelText.get(v.netRaw) : undefined
-    const via: Via = { id: uid("v"), x: round(v.at.x), y: round(-v.at.y), diameter: v.size || rules.viaDiameter, drill: v.drill || rules.viaDrill, ...(v.locked ? { locked: true } : {}), ...(net ? { routedNet: net } : { noNet: true as const }) }
+    const via: Via = { id: uid("v"), x: round(v.at.x), y: round(-v.at.y), diameter: v.size || rules.viaDiameter, drill: v.drill || rules.viaDrill, ...(net ? { routedNet: net } : { noNet: true as const }) }
     // X5: a via that is not a through via says which layers it joins. KiCad sorts the pair front to back and calls a `blind` between two inner layers buried.
     if (v.kind !== "through") {
       const a = v.layers[0] ? layerOf(v.layers[0]) : null
@@ -1470,25 +1471,26 @@ function bareOf(layer: CopperLayer, t: { mask: string[]; maskMargin: number | nu
 function joinSegments(board: KicadBoard, layerOf: (name: string) => CopperLayer | null, lose: (what: string) => void, labelText: Map<string, string>, groupOf: (s: KicadBoard["segments"][number]) => number): { traces: Trace[]; of: Map<KicadBoard["segments"][number], string> } {
   const traces: Trace[] = []
   const of = new Map<KicadBoard["segments"][number], string>()
-  const groups = new Map<string, { layer: CopperLayer; width: number; locked: boolean; netRaw: string | null; bare: Trace["bare"]; segs: typeof board.segments }>()
+  const groups = new Map<string, { layer: CopperLayer; width: number; netRaw: string | null; bare: Trace["bare"]; segs: typeof board.segments }>()
   for (const s of board.segments) {
     const layer = layerOf(s.layer)
     if (!layer) {
       lose(`a track on ${s.layer}`)
       continue
     }
-    // Segments are joined only within one net, layer, width, lock and group; the raw name is the net's identity (`/A/B` and `/A{slash}B` are two nets).
+    // Segments are joined only within one net, layer, width and group; the raw name is the net's identity (`/A/B` and `/A{slash}B` are two nets).
+    // KiCad's track lock is not read, as a footprint's isn't.
     const group = groupOf(s)
     const bare = bareOf(layer, s, lose)
-    const key = JSON.stringify(group < 0 ? [layer, s.width, s.locked, s.netRaw, bare] : [layer, s.width, s.locked, s.netRaw, bare, group])
+    const key = JSON.stringify(group < 0 ? [layer, s.width, s.netRaw, bare] : [layer, s.width, s.netRaw, bare, group])
     const g = groups.get(key)
     if (g) g.segs.push(s)
-    else groups.set(key, { layer, width: s.width, locked: s.locked, netRaw: s.netRaw, bare, segs: [s] })
+    else groups.set(key, { layer, width: s.width, netRaw: s.netRaw, bare, segs: [s] })
   }
   const k = (p: { x: number; y: number }) => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}`
-  for (const { layer, width, locked, netRaw, bare, segs } of groups.values()) {
+  for (const { layer, width, netRaw, bare, segs } of groups.values()) {
     const net = netRaw ? labelText.get(netRaw) : undefined
-    const trace = (pts: { x: number; y: number }[]): Trace => ({ id: uid("t"), layer, width, points: pts.map((p) => ({ x: round(p.x), y: round(-p.y) })), ...(locked ? { locked: true } : {}), ...(net ? { net } : { noNet: true as const }), ...(bare ? { bare } : {}) })
+    const trace = (pts: { x: number; y: number }[]): Trace => ({ id: uid("t"), layer, width, points: pts.map((p) => ({ x: round(p.x), y: round(-p.y) })), ...(net ? { net } : { noNet: true as const }), ...(bare ? { bare } : {}) })
     const at = new Map<string, number[]>()
     segs.forEach((s, i) => {
       for (const p of [s.start, s.end]) {

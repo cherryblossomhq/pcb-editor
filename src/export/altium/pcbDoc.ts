@@ -112,9 +112,12 @@ export function layerName(layer: number): string {
 }
 
 const NONE = 0xffff
-/** A primitive's flags: saved (0x08) and unlocked (0x04), with tenting on either side. */
-const flagsOf = (o: { locked?: boolean; tentTop?: boolean; tentBottom?: boolean; keepout?: boolean } = {}) =>
-  0x08 | (o.locked ? 0 : 0x04) | (o.tentTop ? 0x20 : 0) | (o.tentBottom ? 0x40 : 0) | (o.keepout ? 0x200 : 0)
+/**
+ * A primitive's flags: saved (0x08) and unlocked (0x04), with tenting on either side. Always unlocked: Sakura's lock is not Altium's (it is never
+ * shown in the editor and binds only its automatic layout), so it is not written.
+ */
+const flagsOf = (o: { tentTop?: boolean; tentBottom?: boolean; keepout?: boolean } = {}) =>
+  0x08 | 0x04 | (o.tentTop ? 0x20 : 0) | (o.tentBottom ? 0x40 : 0) | (o.keepout ? 0x200 : 0)
 
 export interface PcbContext {
   project: Project
@@ -460,7 +463,7 @@ export function writePcbDoc(ctx: PcbContext): PcbDocResult {
     const tentBottom = viaTentedOn(project.rules, v, "bottom")
     vias.u8(3)
     vias.block((r) => {
-      r.u8(L.multi).u16(flagsOf({ locked: v.locked, tentTop, tentBottom })).u16(net).u16(NONE).u16(NONE).u32(0xffffffff)
+      r.u8(L.multi).u16(flagsOf({ tentTop, tentBottom })).u16(net).u16(NONE).u16(NONE).u32(0xffffffff)
       r.i32(X(v.x)).i32(Y(v.y))
       r.i32(pcbUnits(v.diameter)).i32(pcbUnits(v.drill))
       r.u8(from).u8(to)
@@ -479,17 +482,17 @@ export function writePcbDoc(ctx: PcbContext): PcbDocResult {
   const arcs = new Bytes()
   let trackCount = 0
   let arcCount = 0
-  const track = (layer: number, a: Vec2, b: Vec2, width: number, o: { net?: number; comp?: number; locked?: boolean; keepout?: boolean } = {}) => {
+  const track = (layer: number, a: Vec2, b: Vec2, width: number, o: { net?: number; comp?: number; keepout?: boolean } = {}) => {
     if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-6 && width <= 0) return
     trackCount++
     tracks.u8(4)
     tracks.block((r) => {
-      r.u8(layer).u16(flagsOf({ locked: o.locked, keepout: o.keepout })).u16(o.net ?? NONE).u16(NONE).u16(o.comp ?? NONE).u32(0xffffffff)
+      r.u8(layer).u16(flagsOf({ keepout: o.keepout })).u16(o.net ?? NONE).u16(NONE).u16(o.comp ?? NONE).u32(0xffffffff)
       r.i32(X(a.x)).i32(Y(a.y)).i32(X(b.x)).i32(Y(b.y)).i32(pcbUnits(width))
       r.u16(0).u8(0).u32(0).u8(0).u32(v7Layer(layer))
     })
   }
-  const arc = (layer: number, start: Vec2, mid: Vec2, end: Vec2, width: number, o: { net?: number; comp?: number; locked?: boolean } = {}) => {
+  const arc = (layer: number, start: Vec2, mid: Vec2, end: Vec2, width: number, o: { net?: number; comp?: number } = {}) => {
     const circle = arcCircle(start, mid, end)
     if (!circle) {
       track(layer, start, end, width, o)
@@ -505,7 +508,7 @@ export function writePcbDoc(ctx: PcbContext): PcbDocResult {
     arcCount++
     arcs.u8(1)
     arcs.block((r) => {
-      r.u8(layer).u16(flagsOf({ locked: o.locked })).u16(o.net ?? NONE).u16(NONE).u16(o.comp ?? NONE).u32(0xffffffff)
+      r.u8(layer).u16(flagsOf()).u16(o.net ?? NONE).u16(NONE).u16(o.comp ?? NONE).u32(0xffffffff)
       r.i32(X(circle.c.x)).i32(Y(circle.c.y)).i32(pcbUnits(circle.r)).f64(round(a0, 9)).f64(round(a1, 9)).i32(pcbUnits(width))
       r.u16(0).u8(0).u32(0).u32(v7Layer(layer))
     })
@@ -525,8 +528,8 @@ export function writePcbDoc(ctx: PcbContext): PcbDocResult {
   for (const t of project.traces) {
     const layer = copperLayerNumber(t.layer)
     const net = netOf(nameOfId(pcb.traceNet.get(t.id)) ?? (t.net ? altiumNet(t.net) : null))
-    if (t.arc && t.points.length === 3) arc(layer, t.points[0], t.points[1], t.points[2], t.width, { net, locked: t.locked })
-    else for (let i = 0; i + 1 < t.points.length; i++) track(layer, t.points[i], t.points[i + 1], t.width, { net, locked: t.locked })
+    if (t.arc && t.points.length === 3) arc(layer, t.points[0], t.points[1], t.points[2], t.width, { net })
+    else for (let i = 0; i + 1 < t.points.length; i++) track(layer, t.points[i], t.points[i + 1], t.width, { net })
   }
 
   // The parts' silkscreen as the editor draws it, and every drawing of a land or of the board on a layer Altium has.

@@ -119,11 +119,11 @@ describe("the project", () => {
     expect(r.project.parts).toHaveLength(1)
   })
 
-  it("keeps a part's value, its place (y flipped), its side and its lock", () => {
+  it("keeps a part's value, its place (y flipped) and its side, and not KiCad's lock, which would be Sakura's", () => {
     const r = imported(board({ body: [footprint({ ref: "R1", value: "4k7", at: "10 20 90", pads: [pad({ at: "0 0" })], extra: "locked" })] }))
     const c = r.project.components[0]
     expect(c.props.value).toBe("4k7")
-    expect(c.pcb).toMatchObject({ x: 10, y: -20, rot: 90, side: "top", placed: true, locked: true })
+    expect(c.pcb).toEqual({ x: 10, y: -20, rot: 90, side: "top", placed: true })
   })
 
   it("renames what must be unique, and says so", () => {
