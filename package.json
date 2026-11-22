@@ -19,13 +19,13 @@
     "mcp",
     "editor"
   ],
-  "homepage": "https://github.com/cherryblossomhq/webapp#readme",
+  "homepage": "https://github.com/cherryblossomhq/pcb-editor#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cherryblossomhq/webapp.git"
+    "url": "git+https://github.com/cherryblossomhq/pcb-editor.git"
   },
   "bugs": {
-    "url": "https://github.com/cherryblossomhq/webapp/issues"
+    "url": "https://github.com/cherryblossomhq/pcb-editor/issues"
   },
   "engines": {
     "node": ">=24"

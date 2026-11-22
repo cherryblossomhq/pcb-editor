@@ -27,7 +27,7 @@
   <a href="https://www.trycherryblossom.com/app"><b>Open the hosted app</b></a> ·
   <a href="https://www.trycherryblossom.com/docs/mcp"><b>Connect your AI</b></a> ·
   <a href="https://www.trycherryblossom.com">trycherryblossom.com</a> ·
-  <a href="https://github.com/cherryblossomhq/webapp/issues">Report a bug</a>
+  <a href="https://github.com/cherryblossomhq/pcb-editor/issues">Report a bug</a>
 </p>
 
 <br>
@@ -332,8 +332,8 @@ Every screenshot here is the editor as it runs from this repository, on its ship
 Requires **Node 24** (see [`.nvmrc`](.nvmrc)).
 
 ```bash
-git clone https://github.com/cherryblossomhq/webapp
-cd webapp
+git clone https://github.com/cherryblossomhq/pcb-editor
+cd pcb-editor
 npm install
 npm run dev          # http://localhost:5173
 ```
@@ -366,7 +366,7 @@ that the architecture is still moving under our feet, and a PR you spend real
 time on may sit unreviewed or get closed because it collides with something
 we're already rewriting. We'd rather say that up front than waste your evening.
 
-Bug reports are genuinely useful: [open an issue](https://github.com/cherryblossomhq/webapp/issues).
+Bug reports are genuinely useful: [open an issue](https://github.com/cherryblossomhq/pcb-editor/issues).
 Found a security problem? Please don't file it publicly; contact a maintainer directly.
 
 ---
@@ -395,4 +395,4 @@ re-brand forks.
 
 ## Star history
 
-[![Star History Chart](https://api.star-history.com/svg?repos=cherryblossomhq/webapp&type=Date)](https://www.star-history.com/#cherryblossomhq/webapp&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=cherryblossomhq/pcb-editor&type=Date)](https://www.star-history.com/#cherryblossomhq/pcb-editor&Date)
