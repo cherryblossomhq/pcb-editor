@@ -1195,19 +1195,19 @@ const drawTraceTool: PcbToolSpec = {
     const drawnPoints = drawnPieces.flatMap((t, i) => (i ? t.points.slice(1) : t.points))
     const asPieces = drawnPieces.map((t) => ({ points: t.points, width: t.width, layer }))
     const end = drawnPoints[drawnPoints.length - 1]
-    let endVia: { at: Vec2; hits: string[]; clear: Vec2 | null } | undefined
+    let endVia: { id: string; at: Vec2; hits: string[]; clear: Vec2 | null } | undefined
     if (input.via_at_end === true) {
       const added = addVia(next, end, { locked: lock, net })
       next = added.project
       const hits = obstaclesAtVia(project, added.via, net)
-      endVia = { at: added.via, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
+      endVia = { id: added.via.id, at: added.via, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
     }
     const after = getPcbAnalysis(next)
     const netId = named.find((n) => n.name === net)!.id
     const on = drawnPieces.map((t) => after.traceNet.get(t.id))
     const route = `${start ? `from ${fromEnd!.spec} ${at(start)}` : ""}${start && finish ? " " : ""}${finish ? `to ${toEnd!.spec} ${at(finish)}` : ""}`
     const where = route ? ` (${route}, through ${drawnPoints.map(at).join(", ")})` : ""
-    const shorts = on.includes("short") || (!!endVia && after.viaNet.get(next.vias[next.vias.length - 1].id) === "short")
+    const shorts = on.includes("short") || (!!endVia && after.viaNet.get(endVia.id) === "short")
     if (shorts) {
       const along = obstaclesAlong(project, asPieces, net)
       // Nothing found along it or at its via (a pour of another net, a fill kept from KiCad, copper drawn on the layer): the check's own words

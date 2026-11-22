@@ -1679,7 +1679,7 @@ const layoutPcbTool: ToolSpec = {
       : ""
     // X20: parts that do not sit in the placement area that holds them (an area too small for them, or a part locked outside it).
     const out = placementProblems(next).map((p) => p.component.ref)
-    const areaHint = out.length ? ` ${out.length} part(s) are outside their placement area (${out.slice(0, 8).join(", ")}${out.length > 8 ? " and more" : ""}): make it bigger with set_pour and its id, or unlock them.` : ""
+    const areaHint = out.length ? ` ${out.length} part(s) are outside their placement area (${out.slice(0, 8).join(", ")}${out.length > 8 ? " and more" : ""}): make it bigger with set_pour and its id, or unlock them (place_parts lock: false).` : ""
     const caps = decouplingSummary(next, moved)
     const capNote = caps.total ? ` ${caps.near} of ${caps.total} decoupling capacitor(s) placed within 2 mm of their chip's supply pin.` : ""
     const stages = stageGaps(next)

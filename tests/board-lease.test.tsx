@@ -157,6 +157,8 @@ describe("which tools take the lease", () => {
     // Scoped to what the call names: no lease.
     expect(wholeBoardAction("clear_routing", { nets: ["GND"] })).toBeNull()
     expect(wholeBoardAction("clear_routing", { refs: ["U1"] })).toBeNull()
+    expect(wholeBoardAction("clear_routing", { ids: ["v1"] })).toBeNull()
+    expect(wholeBoardAction("clear_routing", { at: [12.5, -3] })).toBeNull()
     expect(wholeBoardAction("tidy_schematic", { blocks: ["POWER"] })).toBeNull()
     for (const name of ["add_component", "connect", "place_parts", "set_board", "set_pour", "set_net_width", "group_parts", "run_checks"]) expect(wholeBoardAction(name, {}), name).toBeNull()
   })

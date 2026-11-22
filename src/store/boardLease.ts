@@ -252,7 +252,7 @@ export async function withBoard<T>(action: string, fn: () => T | Promise<T>): Pr
  * Sakura's whole-board tools, and the key each takes the lease under: the ones that rewrite much of
  * the board or sheet at once. `place_parts` (named parts), `set_board`, `set_pour` (one net),
  * `set_net_width`, `group_parts` and `edit_block` stay out: each touches what the call names.
- * `clear_routing` with nets or refs, and `tidy_schematic` with named blocks, are scoped the same way.
+ * `clear_routing` with nets or refs, or one trace or via by ids or at, and `tidy_schematic` with named blocks, are scoped the same way.
  * `restore_version` rewrites the whole project, so it waits for a routing to finish rather than undo half of it.
  */
 export function wholeBoardAction(name: string, input: unknown): string | null {
@@ -264,7 +264,7 @@ export function wholeBoardAction(name: string, input: unknown): string | null {
     case "route_pcb":
       return "route_pcb"
     case "clear_routing":
-      return some(i.nets) || some(i.refs) ? null : "clear_routing"
+      return some(i.nets) || some(i.refs) || some(i.ids) || some(i.at) ? null : "clear_routing"
     case "tidy_schematic":
       return some(i.blocks) ? null : "tidy_schematic"
     case "restore_version":

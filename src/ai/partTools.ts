@@ -427,15 +427,15 @@ const CATEGORY_WORDS: [RegExp, PartCategory][] = [
 ]
 const PREFIX_CATEGORY: Record<string, PartCategory> = { J: "Connectors", P: "Connectors", CN: "Connectors", D: "Diodes", LED: "Diodes", Q: "Transistors", SW: "Electromechanical", K: "Electromechanical", BZ: "Electromechanical", R: "Passives", C: "Passives", L: "Passives", Y: "Passives", F: "Passives", FB: "Passives", U: "ICs", IC: "ICs", M: "Modules" }
 
+/** A package soldered through the board: a choice between one and a surface-mount package changes the board, so it is the user's. */
+const THROUGH_HOLE = /\b(P?DIP|SIP|TO-?(92|126|220|247|251|3P)|THT|through[- ]hole|axial|radial)\b/i
+
 /**
  * The category a part goes under: the one given, else the parts database's, else what the
  * supplier's description, the designator prefix or the name say, else ICs. It used to be required
  * even with an lcsc whose record says what the part is, and assistants were refused for leaving it
  * out (20 times in a week, November 2026).
  */
-/** A package soldered through the board: a choice between one and a surface-mount package changes the board, so it is the user's. */
-const THROUGH_HOLE = /\b(P?DIP|SIP|TO-?(92|126|220|247|251|3P)|THT|through[- ]hole|axial|radial)\b/i
-
 function categoryFor(input: ToolInput, prepared: CreatePrepared | undefined): PartCategory {
   if (typeof input.category === "string" && (CUSTOM_CATEGORIES as readonly string[]).includes(input.category)) return input.category as PartCategory
   if (prepared?.kind === "database" && prepared.part.category && (CUSTOM_CATEGORIES as readonly string[]).includes(prepared.part.category)) return prepared.part.category as PartCategory
