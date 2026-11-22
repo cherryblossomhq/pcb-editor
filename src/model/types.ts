@@ -1349,7 +1349,7 @@ export interface BoardDef {
   fab?: BoardFab
 }
 
-/** A manufacturer's profile by its id (`jlcpcb`, `oshpark`), and the id of the stackup picked from it (`JLC04161H-7628`). */
+/** A manufacturer's profile by its id (`jlcpcb`, `pcbway`, `oshpark`), and the id of the stackup picked from it (`JLC04161H-7628`). */
 export interface BoardFab {
   id: string
   stackup?: string

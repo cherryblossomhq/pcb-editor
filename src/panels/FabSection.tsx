@@ -59,7 +59,7 @@ export function FabSection({ project }: { project: Project }) {
               {current.fab.stackups(n).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.id}
-                  {s.thickness !== null ? `, ${s.thickness} mm` : ""}
+                  {s.thickness !== null && !s.id.includes(`${s.thickness}mm`) ? `, ${s.thickness} mm` : ""}
                 </option>
               ))}
             </select>

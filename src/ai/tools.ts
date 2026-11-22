@@ -1818,7 +1818,7 @@ const setBoardTool: ToolSpec = {
       add_cutouts: { type: "string", description: "Cutouts to add, inside the board" },
       remove_cutouts: { type: "array", items: { type: "integer" }, description: "Cutouts to remove, by number" },
       fab: { type: "string", enum: ["none", ...FABS.map((f) => f.id)], description: "The manufacturer: writes its stackup and its limits into the board and rules; none forgets it, keeping both" },
-      fab_stackup: { type: "string", description: "One of its stackups for the board's layers (get_design lists them); its default if left out" },
+      fab_stackup: { type: "string", description: "One of its stackups for the board's layers (get_design lists them); left out, the one for the board's thickness, else its default" },
     },
   },
   run: (project, input) => {

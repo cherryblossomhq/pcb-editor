@@ -37,8 +37,10 @@ describe("the profiles", () => {
           const p = applied(layered(n), fab.id, s.id)
           const rows = p.board.stack!.rows!
           expect(rows.filter((r) => r.type === "copper").map((r) => r.name)).toEqual(copperLayers(p.board).map((l) => (l === "top" ? "F.Cu" : l === "bottom" ? "B.Cu" : `In${l.slice(2)}.Cu`)))
-          // Published stackups add up to within a few percent of the nominal finished thickness (the fabs' own sums do).
-          expect(Math.abs(total(p) - p.board.thickness) / p.board.thickness, `${s.id}: ${total(p)}`).toBeLessThan(0.06)
+          // Published stackups add up to the nominal thickness within the fabs' ±10% (PCBWay's six-layer 1.6 mm one finishes at 1.55 mm by its own
+          // figures), or 0.05 mm on a thin board: PCBWay's finished figure puts 0.1 mm of plating, mask and finish over the pressed stack, where
+          // its rules give the mask as 0.01 mm. A figure copied wrong is off by far more.
+          expect(Math.abs(total(p) - p.board.thickness), `${s.id}: ${total(p)}`).toBeLessThan(Math.max(0.1 * p.board.thickness, 0.05))
           expect(fabIssues(p), s.id).toEqual([])
         }
       }
@@ -91,6 +93,36 @@ describe("applying a fab", () => {
     expect(four.rules.minTraceWidth).toBeCloseTo(0.127)
     const thin = applied(p, "oshpark", "OSH Park 2oz 0.8mm")
     expect([thin.board.thickness, thin.board.copperWeight]).toEqual([0.8, 2])
+  })
+
+  it("PCBWay: its base-price limits, its standard via per layer count, and the stackup for the board's thickness", () => {
+    const p0 = createProject("t")
+    const two = applied({ ...p0, board: { ...p0.board, thickness: 1.2 } }, "PCBWay")
+    expect(two.board.fab).toEqual({ id: "pcbway", stackup: "PCBWay 2L" })
+    expect(two.board.thickness).toBe(1.2)
+    expect(two.rules).toMatchObject({ minTraceWidth: 0.1524, clearance: 0.2, minClearance: 0.1524, minDrill: 0.3, minViaDiameter: 0.5, minAnnularRing: 0.1, holeClearance: 0.5, edgeClearance: 0.3 })
+    const four = applied(layered(4), "pcbway")
+    expect(four.board.fab?.stackup).toBe("PCBWay 4L 1.6mm")
+    expect(four.rules).toMatchObject({ minViaDiameter: 0.45, minAnnularRing: 0.075 })
+    const rows = four.board.stack!.rows!
+    expect(rows.filter((r) => r.type === "prepreg" || r.type === "core").map((r) => [r.type, r.thickness, r.material, r.epsilonR])).toEqual([
+      ["prepreg", 0.1855, "FR-4 7628", 4.74],
+      ["core", 1.03, "FR-4 core", 4.6],
+      ["prepreg", 0.1855, "FR-4 7628", 4.74],
+    ])
+    expect(rows.filter((r) => r.type === "copper").map((r) => r.thickness)).toEqual([0.035, 0.035, 0.035, 0.035])
+    // A board of a thickness PCBWay has a stackup for keeps it.
+    const thin = layered(6)
+    expect(applied({ ...thin, board: { ...thin.board, thickness: 0.8 } }, "pcbway").board.fab?.stackup).toBe("PCBWay 6L 0.8mm")
+    // Its thickness changed by hand, Apply again takes PCBWay's stackup for the new one rather than putting the old thickness back; JLCPCB, with
+    // none of 1.2 mm on four layers, puts it back.
+    const thicker = applied({ ...four, board: { ...four.board, thickness: 1.2 } }, "pcbway")
+    expect([thicker.board.fab?.stackup, thicker.board.thickness]).toEqual(["PCBWay 4L 1.2mm", 1.2])
+    const jlc = applied(layered(4), "jlcpcb", "JLC04161H-3313")
+    expect(applied({ ...jlc, board: { ...jlc.board, thickness: 1.2 } }, "jlcpcb").board).toMatchObject({ thickness: 1.6, fab: { stackup: "JLC04161H-3313" } })
+    // Eight layers, which the other profiles have no stackup for.
+    expect(applied(layered(8), "pcbway").board.fab?.stackup).toBe("PCBWay 8L 1.6mm")
+    expect(findFab("pcbway")!.stackups(8).map((s) => s.thickness)).toEqual([1.6, 1, 1.2, 2])
   })
 
   it("refuses a layer count the profile has no stackup for, and a fab it doesn't know", () => {
@@ -147,6 +179,16 @@ describe("changing the layer count of a board made for a fab", () => {
     expect(fabIssues(four)).toEqual([])
   })
 
+  it("keeps the board's thickness where the fab has a stackup of it for the new count", () => {
+    const p0 = createProject("t")
+    const p = applied({ ...p0, board: { ...p0.board, thickness: 1.2 } }, "pcbway")
+    const six = refitFab(setCopperLayerCount(p, 6).project, 2)
+    expect(six.board.fab?.stackup).toBe("PCBWay 6L 1.2mm")
+    expect(six.board.thickness).toBe(1.2)
+    expect(six.rules.minViaDiameter).toBe(0.45)
+    expect(fabIssues(six)).toEqual([])
+  })
+
   it("leaves rules changed by hand as they are", () => {
     const p = applied(createProject("t"), "oshpark")
     const own = { ...p, rules: { ...p.rules, clearance: 0.3 } }
@@ -190,6 +232,14 @@ describe("set_board fab", () => {
     const none = runTool(p, "set_board", { fab: "none" }).project
     expect(boardFab(none.board)).toBeNull()
     expect(none.rules).toEqual(p.rules)
+  })
+
+  it("set_board fab pcbway takes a stackup by its name", () => {
+    const out = runTool(layered(4), "set_board", { fab: "pcbway", fab_stackup: "pcbway 4l 0.8mm" })
+    expect(out.isError).toBe(false)
+    expect(out.project.board.thickness).toBe(0.8)
+    expect(out.result).toContain("PCBWay's PCBWay 4L 0.8mm stackup")
+    expect(JSON.parse(runTool(out.project, "get_design", {}).result).board_mm.fab_stackups).toContain("PCBWay 4L 2mm")
   })
 
   it("the fabrication notes name the fab and its stackup", () => {

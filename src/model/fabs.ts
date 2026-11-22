@@ -262,7 +262,94 @@ const OSH_PARK: FabProfile = {
   stackups: (layers) => (layers === 2 ? [OSH_TWO, OSH_TWO_THIN] : layers === 4 ? [OSH_FOUR] : layers === 6 ? [OSH_SIX] : []),
 }
 
-export const FABS: FabProfile[] = [JLCPCB, OSH_PARK]
+// ---------- PCBWay ----------
+
+// pcbway.com/multi-layer-laminated-structure.html lists its through-hole stackups by layer count, thickness, copper and inner residual copper, each
+// prepreg by glass style with these dielectric constants (every core is 4.6) and its thickness after lamination. The profile takes, for each
+// thickness, its first 1 oz outer, 1 oz inner stackup at 70% residual copper (the usual plane layers). Its KiCad rules give the mask as 0.01 mm.
+const PCBWAY_DK = { "7628": 4.74, "2116": 4.45, "3313": 4.45, "1080": 4.21, core: 4.6 } as const
+type PcbwayStyle = Exclude<keyof typeof PCBWAY_DK, "core">
+const pp = (style: PcbwayStyle, thickness: number, sheets = 1): Dielectric => ({ type: "prepreg", thickness, material: sheets > 1 ? `FR-4 ${style} x${sheets}` : `FR-4 ${style}`, epsilonR: PCBWAY_DK[style] })
+const core = (thickness: number): Dielectric => ({ type: "core", thickness, material: "FR-4 core", epsilonR: PCBWAY_DK.core })
+const PCBWAY_COAT: Coating = { mask: 0.01 }
+
+/** A PCBWay stackup, named by its layers and thickness, with its number in PCBWay's list for that layer count. */
+function pcbway(layers: number, thickness: number, no: number, dielectrics: Dielectric[]): FabStackup {
+  const outer = dielectrics[0]
+  return {
+    id: `PCBWay ${layers}L ${thickness}mm`,
+    layers,
+    thickness,
+    copperWeight: 1,
+    note: `No. ${no} of PCBWay's ${layers}-layer stackups: ${outer.material.replace("FR-4 ", "")} prepreg, ${round(outer.thickness, 2)} mm from each outer layer to the plane under it, 1 oz inner copper`,
+    rows: multiRows(dielectrics, PCBWAY_COAT, copperThickness(1)),
+  }
+}
+
+// The 1.6 mm one of each layer count first: the default where the board's thickness has none.
+const PCBWAY_STACKUPS: FabStackup[] = [
+  pcbway(4, 1.6, 1, [pp("7628", 0.1855), core(1.03), pp("7628", 0.1855)]),
+  pcbway(4, 0.4, 40, [pp("1080", 0.0705), core(0.065), pp("1080", 0.0705)]),
+  pcbway(4, 0.6, 35, [pp("3313", 0.0925), core(0.23), pp("3313", 0.0925)]),
+  pcbway(4, 0.8, 29, [pp("7628", 0.1855), core(0.23), pp("7628", 0.1855)]),
+  pcbway(4, 1, 23, [pp("7628", 0.1855), core(0.43), pp("7628", 0.1855)]),
+  pcbway(4, 1.2, 17, [pp("7628", 0.1855), core(0.63), pp("7628", 0.1855)]),
+  pcbway(4, 2, 11, [pp("2116", 0.1195), core(1.53), pp("2116", 0.1195)]),
+  pcbway(6, 1.6, 1, [pp("2116", 0.1195), core(0.43), pp("7628", 0.175), core(0.43), pp("2116", 0.1195)]),
+  pcbway(6, 0.6, 21, [pp("1080", 0.0705), core(0.065), pp("1080", 0.06), core(0.065), pp("1080", 0.0705)]),
+  pcbway(6, 0.8, 18, [pp("3313", 0.0925), core(0.13), pp("3313", 0.082), core(0.13), pp("3313", 0.0925)]),
+  pcbway(6, 1, 16, [pp("2116", 0.1195), core(0.13), pp("2116", 0.239, 2), core(0.13), pp("2116", 0.1195)]),
+  pcbway(6, 1.2, 12, [pp("2116", 0.1195), core(0.23), pp("2116", 0.239, 2), core(0.23), pp("2116", 0.1195)]),
+  pcbway(6, 2, 8, [pp("3313", 0.0925), core(0.73), pp("3313", 0.082), core(0.73), pp("3313", 0.0925)]),
+  pcbway(8, 1.6, 1, [pp("2116", 0.1195), core(0.23), pp("7628", 0.175), core(0.23), pp("7628", 0.175), core(0.23), pp("2116", 0.1195)]),
+  pcbway(8, 1, 16, [pp("1080", 0.0705), core(0.13), pp("1080", 0.06), core(0.13), pp("1080", 0.06), core(0.13), pp("1080", 0.0705)]),
+  pcbway(8, 1.2, 13, [pp("2116", 0.1195), core(0.13), pp("2116", 0.109), core(0.13), pp("2116", 0.109), core(0.13), pp("2116", 0.1195)]),
+  pcbway(8, 2, 9, [pp("7628", 0.1855), core(0.33), pp("7628", 0.175), core(0.33), pp("7628", 0.175), core(0.33), pp("7628", 0.1855)]),
+]
+
+const PCBWAY_TWO_LAYER: FabStackup = {
+  id: "PCBWay 2L",
+  layers: 2,
+  thickness: null,
+  note: "One FR-4 core, at any thickness PCBWay makes",
+  rows: twoLayerRows({ material: "FR-4 core", epsilonR: PCBWAY_DK.core }, PCBWAY_COAT),
+}
+
+/**
+ * PCBWay at its base price, from its KiCad DRC rules and its tolerances page. Traces and spacing of 6 mil (0.1524 mm): PCBWay advises them "to save
+ * cost", though its rules let 5 mil through on two layers. One clearance of 0.2 mm, its plated pad to track and copper to pour, which also keeps its
+ * via's hole 0.254 mm from a track; the floor is 6 mil. Holes from 0.3 mm (smaller ones cost extra), with its standard via (0.5 mm on two layers,
+ * 0.45 mm on more) and that via's ring. Holes of different nets 0.5 mm apart (its same-net vias may go to 0.254 mm, which one rule can't tell apart),
+ * and copper 0.3 mm from a routed edge (0.4 mm from a V-cut).
+ */
+const PCBWAY: FabProfile = {
+  id: "pcbway",
+  name: "PCBWay",
+  sources: [
+    { label: "capabilities", url: "https://www.pcbway.com/capabilities.html" },
+    { label: "tolerances", url: "https://www.pcbway.com/pcb_prototype/PCB_Manufacturing_tolerances.html" },
+    { label: "stackups", url: "https://www.pcbway.com/multi-layer-laminated-structure.html" },
+    { label: "DRC rules", url: "https://www.pcbway.com/helpcenter/design_instruction/PCBWay_Custom_Design_Rules.html" },
+  ],
+  checked: "November 2026",
+  layers: [2, 4, 6, 8],
+  thicknesses: [0.4, 0.6, 0.8, 1, 1.2, 1.6, 2],
+  copperWeights: [1, 2],
+  finishes: ["hasl", "lf-hasl", "enig", "osp"],
+  limits: (layers) => ({
+    minTraceWidth: 0.1524,
+    clearance: 0.2,
+    minClearance: 0.1524,
+    minDrill: 0.3,
+    minViaDiameter: layers === 2 ? 0.5 : 0.45,
+    minAnnularRing: layers === 2 ? 0.1 : 0.075,
+    holeClearance: 0.5,
+    edgeClearance: 0.3,
+  }),
+  stackups: (layers) => (layers === 2 ? [PCBWAY_TWO_LAYER] : PCBWAY_STACKUPS.filter((s) => s.layers === layers)),
+}
+
+export const FABS: FabProfile[] = [JLCPCB, PCBWAY, OSH_PARK]
 
 export const findFab = (id: string | undefined): FabProfile | undefined => (id === undefined ? undefined : FABS.find((f) => f.id === id.toLowerCase().replace(/[\s_-]/g, "")))
 
@@ -274,10 +361,16 @@ export function boardFab(board: Pick<BoardDef, "fab" | "stack">): { fab: FabProf
   return { fab, stackup: options.find((s) => s.id === board.fab?.stackup) ?? null }
 }
 
-/** A stackup of the fab's for a board of `layers`, by its name (any case); the default with no name. */
-export function findFabStackup(fab: FabProfile, layers: number, id?: string): FabStackup | undefined {
+/**
+ * A stackup of the fab's for a board of `layers`, by its name (any case). With no name: the one for the board's thickness (and copper weight, where
+ * two are that thick), else the fab's default.
+ */
+export function findFabStackup(fab: FabProfile, layers: number, id?: string, board?: Pick<BoardDef, "thickness" | "copperWeight">): FabStackup | undefined {
   const options = fab.stackups(layers)
-  if (id === undefined) return options[0]
+  if (id === undefined) {
+    const thick = board ? options.filter((s) => s.thickness === board.thickness) : []
+    return thick.find((s) => s.copperWeight === (board?.copperWeight ?? 1)) ?? thick[0] ?? options[0]
+  }
   const want = id.trim().toLowerCase()
   return options.find((s) => s.id.toLowerCase() === want)
 }
@@ -310,7 +403,7 @@ const finishLabel = (f: SurfaceFinish) => SURFACE_FINISHES.find((o) => o.value =
 export type ApplyFabResult = { project: Project; changed: string[] } | { error: string }
 
 /**
- * Make the board for a fab: the stackup asked for (the one it has, if it is the fab's, else the fab's default for the board's layers), with its thickness and
+ * Make the board for a fab: the stackup asked for (the one it has, if it is the fab's and of the board's thickness, else the fab's for the board's layers and thickness, else the one it has, else its default), with its thickness and
  * copper weight, a finish and colours the fab offers, and the fab's limits in the rules (`applyFabLimits`; with `rules: false` they are left as they are).
  * The layer count stays: a fab whose profile has no stackup for it is refused, as is a stackup it doesn't list. One edit, with what changed in words.
  */
@@ -320,8 +413,10 @@ export function applyFab(project: Project, fabId: string, opts: { stackup?: stri
   const b = project.board
   const n = copperCount(b)
   if (!fab.layers.includes(n)) return { error: `${fab.name}'s profile has stackups for ${list(fab.layers)} copper layers, and this board has ${n}: change the layer count first` }
-  const kept = b.fab?.id === fab.id ? b.fab.stackup : undefined
-  const stackup = opts.stackup !== undefined ? findFabStackup(fab, n, opts.stackup) : (kept !== undefined ? findFabStackup(fab, n, kept) : undefined) ?? findFabStackup(fab, n)
+  // With none asked for: the one the board has, unless its thickness was changed to one the fab has another stackup for.
+  const kept = b.fab?.id === fab.id && b.fab.stackup !== undefined ? findFabStackup(fab, n, b.fab.stackup) : undefined
+  const fitted = findFabStackup(fab, n, undefined, b)
+  const stackup = opts.stackup !== undefined ? findFabStackup(fab, n, opts.stackup) : kept && (kept.thickness === null || kept.thickness === b.thickness || fitted?.thickness !== b.thickness) ? kept : fitted
   if (!stackup) return { error: `${fab.name} has no stackup "${opts.stackup}" for ${n} layers: ${list(fab.stackups(n).map((s) => s.id))}` }
   const changed: string[] = []
   const board: BoardDef = { ...b }
@@ -359,7 +454,7 @@ export function applyFab(project: Project, fabId: string, opts: { stackup?: stri
 }
 
 /**
- * The board's fab again after its layer count changed: the fab's default stackup for the new count, and its limits for it when the rules held the fab's
+ * The board's fab again after its layer count changed: the fab's stackup for the new count (for the board's thickness, else its default), and its limits for it when the rules held the fab's
  * limits for the old count (rules changed by hand stay). A board the fab's profile has no stackup for keeps its fab, which `fabIssues` then names.
  */
 export function refitFab(project: Project, oldLayers: number): Project {
