@@ -10,6 +10,7 @@ import { buildCustomPart, customPartProblems, registerProjectParts, withDecodedP
 import { registerProjectFootprints } from "./footprints"
 import { findPart } from "./library"
 import { kicadSymbols } from "./migrations/kicadSymbols"
+import { copperLocks } from "./migrations/copperLocks"
 import { libraryParts } from "./migrations/libraryParts"
 import { schematicUnits } from "./migrations/schematicUnits"
 import { sheetPaper } from "./migrations/sheetPaper"
@@ -68,7 +69,7 @@ import type { LabelShape, Rotation, BoardDimension, BoardGraphic, PcbGroup, Refe
  */
 
 export const PROJECT_FILE_FORMAT = "cherryblossom.project"
-export const PROJECT_FILE_VERSION = 7
+export const PROJECT_FILE_VERSION = 8
 
 /** A project as stored: everything but where it is stored. */
 export type ProjectDocument = Omit<Project, "id" | "createdAt" | "updatedAt">
@@ -194,6 +195,10 @@ const STEPS_2_TO_3: ((project: Json) => Json)[] = [
  * Circuit JSON import's text, text placed early on); the reader makes it a text on its side's silkscreen (`silkscreenText`), and a version 6
  * document reads as it was otherwise. The bump is what has the first copy to open such a project write it whole: an edit to the text (made
  * bold, a pen of its own, another layer) is worked out on the text with its layer, and applied to a stored one with none it was lost on the next read.
+ *
+ * Version 8 takes the locks off traces and vias (`migrations/copperLocks.ts`). The editor locked copper drawn by hand, and a KiCad board brought
+ * KiCad's track locks, until November 2026, when locks became Sakura's alone: those held copper through every automatic layout though nobody had
+ * asked, and the editor no longer shows a lock to take off. The templates' locks stay (the ESP32 robot's fan-out), recognised by their numbered ids.
  */
 const MIGRATIONS: Record<number, (project: Json) => Json> = {
   0: ({ id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...project }) => project,
@@ -203,6 +208,7 @@ const MIGRATIONS: Record<number, (project: Json) => Json> = {
   4: (project) => project,
   5: sheetPaper,
   6: (project) => project,
+  7: copperLocks,
 }
 
 /**

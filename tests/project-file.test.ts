@@ -39,6 +39,12 @@ const pageless = <T extends { sheets?: unknown }>(doc: T): T => {
   return { ...doc, sheets: doc.sheets.map(({ paper: _paper, ...sheet }: Record<string, unknown>) => sheet) }
 }
 
+/** A document with the locks off its traces and vias: what the steps before version 8 are compared on (version 8 takes them off). */
+const unlocked = <T extends { traces?: unknown; vias?: unknown }>(doc: T): T => {
+  const off = (items: unknown) => (Array.isArray(items) ? items.map(({ locked: _locked, ...item }: Record<string, unknown>) => item) : items)
+  return { ...doc, traces: off(doc.traces), vias: off(doc.vias) }
+}
+
 const problem = (fn: () => unknown) => {
   try {
     fn()
@@ -109,7 +115,7 @@ describe("the project file", () => {
     expect(again.project.futureField).toEqual({ a: 1 })
   })
 
-  it.each([8, 14, 15])("refuses a file at version %i from a newer editor rather than dropping what it can't read", (version) => {
+  it.each([9, 14, 15])("refuses a file at version %i from a newer editor rather than dropping what it can't read", (version) => {
     const file = JSON.parse(serializeProject(createProject()))
     file.version = version
     expect(problem(() => parseProjectFile(file, origin))).toBe("too_new")
@@ -301,7 +307,7 @@ describe("version 2, before footprint flags and the nets of tracks and vias", ()
   it("is read as it was written: no flags, no net on a trace, a stitching via still a stitching via", () => {
     const read = parseProjectFile(v2, origin)
     expect(read.components[0]).not.toHaveProperty("flags")
-    expect(read.traces).toEqual(v2.project.traces)
+    expect(read.traces).toEqual(unlocked(v2.project).traces)
     expect(read.vias).toEqual(v2.project.vias)
     expect(read.vias[1].net).toBe("GND")
     expect(read.vias[1].routedNet).toBeUndefined()
@@ -309,9 +315,9 @@ describe("version 2, before footprint flags and the nets of tracks and vias", ()
   })
   it("migrates to the current version unchanged, and is saved as the current version", () => {
     const migrated = migrateProjectFile(v2)
-    expect(pageless(migrated)).toEqual({ ...v2.project, sheets: [{ id: "root" }] })
+    expect(pageless(migrated)).toEqual(unlocked({ ...v2.project, sheets: [{ id: "root" }] }))
     expect(JSON.parse(serializeProject(parseProjectFile(v2, origin))).version).toBe(PROJECT_FILE_VERSION)
-    expect(PROJECT_FILE_VERSION).toBe(7)
+    expect(PROJECT_FILE_VERSION).toBe(8)
   })
   it("a reader of version 2 would refuse a newer file: the bump is what keeps a flag from being lost", () => {
     const written = JSON.parse(serializeProject(parseProjectFile(v2, origin)))
@@ -614,7 +620,7 @@ const v8 = {
 
 describe("whole-board pours, before polygon zones, rule areas and zone settings", () => {
   it("opens as it was written and is saved as the current version, the pours untouched", () => {
-    expect(pageless(migrateProjectFile(v8))).toEqual({ ...v8.project, sheets: [{ id: "root" }] })
+    expect(pageless(migrateProjectFile(v8))).toEqual(unlocked({ ...v8.project, sheets: [{ id: "root" }] }))
     const read = parseProjectFile(v8, origin)
     expect(read.zones).toEqual(v8.project.zones)
     const written = JSON.parse(serializeProject(read))
@@ -685,7 +691,7 @@ const v9 = {
 
 describe("pads before the pad model (X7)", () => {
   it("opens as it was written, zones and pads untouched, and is saved as the current version", () => {
-    expect(pageless(migrateProjectFile(v9))).toEqual({ ...v9.project, sheets: [{ id: "root" }] })
+    expect(pageless(migrateProjectFile(v9))).toEqual(unlocked({ ...v9.project, sheets: [{ id: "root" }] }))
     const read = parseProjectFile(v9, origin)
     expect(read.zones).toHaveLength(1)
     expect(read.zones[0]).toMatchObject({ id: "z", net: "GND", priority: 1, connect: "thermal", thermalGap: 0.4 })
@@ -865,10 +871,10 @@ describe("version 3 is the whole KiCad import", () => {
   }
   const body = (p: Project) => JSON.parse(serializeProject(p)).project
 
-  it("a newly saved file says 7, four versions after it", () => {
-    expect(PROJECT_FILE_VERSION).toBe(7)
-    expect(JSON.parse(serializeProject(createProject("new"))).version).toBe(7)
-    expect(JSON.parse(serializeProject(rich())).version).toBe(7)
+  it("a newly saved file says 8, five versions after it", () => {
+    expect(PROJECT_FILE_VERSION).toBe(8)
+    expect(JSON.parse(serializeProject(createProject("new"))).version).toBe(8)
+    expect(JSON.parse(serializeProject(rich())).version).toBe(8)
   })
 
   it("reading a file of the current version changes nothing", () => {
@@ -881,14 +887,14 @@ describe("version 3 is the whole KiCad import", () => {
   })
 
   it("a version 2 file goes to 3 unchanged, with the root sheet listed", () => {
-    expect(pageless(migrateProjectFile(v2))).toEqual({ ...v2.project, sheets: [{ id: "root" }] })
+    expect(pageless(migrateProjectFile(v2))).toEqual(unlocked({ ...v2.project, sheets: [{ id: "root" }] }))
     const read = parseProjectFile(v2, origin)
     expect(JSON.parse(serializeProject(read)).version).toBe(PROJECT_FILE_VERSION)
     expect(pageless(read).sheets).toEqual([{ id: "root" }])
   })
 
-  it("a file at 8, 14 or 15 is newer than this editor", () => {
-    for (const version of [8, 14, 15, 16, 100]) expect(problem(() => parseProjectFile({ ...JSON.parse(serializeProject(createProject())), version }, origin))).toBe("too_new")
+  it("a file at 9, 14 or 15 is newer than this editor", () => {
+    for (const version of [9, 14, 15, 16, 100]) expect(problem(() => parseProjectFile({ ...JSON.parse(serializeProject(createProject())), version }, origin))).toBe("too_new")
   })
 })
 
@@ -1165,16 +1171,61 @@ describe("version 7: every board text has a layer", () => {
     ["put on copper", (p) => updateBoardTexts(p, ["tx_1"], { layer: "B.Cu" })],
   ]
 
-  it("is read onto its side's silkscreen and written whole at version 7, so an edit of it lands as it was made", () => {
+  it("is read onto its side's silkscreen and written whole at the current version, so an edit of it lands as it was made", () => {
     const read = parseProjectFile(v6(), origin)
     expect(read.texts[0]).toMatchObject({ layer: "B.SilkS", mirror: true, thickness: 0.21 })
     // The first copy to open a version 6 document writes it whole: that is what the bump is for.
     const written = JSON.parse(serializeProject({ ...read, ...origin }))
-    expect(written.version).toBe(7)
+    expect(written.version).toBe(PROJECT_FILE_VERSION)
     expect(written.project.texts[0]).toMatchObject({ layer: "B.SilkS", mirror: true, thickness: 0.21 })
     for (const [what, edit] of EDITS) expect(throughStore(written, edit), what).toEqual(edit(read).texts[0])
     // Applied to the version 6 document as it was stored, the same edits were lost on the next read.
     expect(throughStore(v6(), EDITS[0][1])).not.toHaveProperty("bold")
     expect(throughStore(v6(), EDITS[1][1])?.thickness).toBe(0.21)
+  })
+})
+
+describe("version 8: the locks on traces and vias are taken off, but the templates'", () => {
+  /** A version 7 document with copper locked the old way: drawn by hand (a track, an arc, a via) and from a KiCad board, beside a template's. */
+  const v7 = () => {
+    const file = JSON.parse(serializeProject(createProject("Old locks")))
+    const track = (id: string, more: object = {}) => ({ id, layer: "top", width: 0.25, points: [{ x: 0, y: 0 }, { x: 5, y: 0 }], ...more })
+    const via = (id: string, more: object = {}) => ({ id, x: 5, y: 5, diameter: 0.6, drill: 0.3, ...more })
+    return {
+      ...file,
+      version: 7,
+      project: {
+        ...file.project,
+        traces: [
+          track("tmi3k2x0001abc123", { locked: true }),
+          track("tmi3k2x0002abc123", { locked: true, arc: true, points: [{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 4, y: 0 }] }),
+          track("tmi3k2x0003abc123"),
+          track("t_8a", { locked: true }),
+        ],
+        vias: [via("vmi3k2x0004abc123", { locked: true }), via("v_8g", { locked: true }), via("vmi3k2x0005abc123")],
+      },
+    }
+  }
+  const locked = (p: Project) => [...p.traces, ...p.vias].filter((c) => c.locked).map((c) => c.id)
+
+  it("unlocks copper drawn by hand or brought from KiCad, keeps the template's, and writes 8 so it is done once", () => {
+    const read = parseProjectFile(v7(), origin)
+    expect(locked(read)).toEqual(["t_8a", "v_8g"])
+    expect(read.traces.map((t) => t.id)).toEqual(v7().project.traces.map((t: { id: string }) => t.id))
+    expect(read.traces[1]).toMatchObject({ arc: true })
+    expect(read.vias).toHaveLength(3)
+    const written = JSON.parse(serializeProject({ ...read, ...origin }))
+    expect(written.version).toBe(8)
+    expect(locked(parseProjectFile(written, origin))).toEqual(["t_8a", "v_8g"])
+  })
+
+  it("keeps every lock of a project made from an example, and leaves a version 8 lock alone", () => {
+    for (const example of EXAMPLES) {
+      const file = JSON.parse(serializeProject(example.project))
+      expect(locked(parseProjectFile({ ...file, version: 7 }, origin)), example.id).toEqual(locked(example.project))
+    }
+    expect(EXAMPLES.some((e) => locked(e.project).length)).toBe(true)
+    const v8 = { ...v7(), version: 8 }
+    expect(locked(parseProjectFile(v8, origin))).toEqual(["tmi3k2x0001abc123", "tmi3k2x0002abc123", "t_8a", "vmi3k2x0004abc123", "v_8g"])
   })
 })

@@ -201,7 +201,7 @@ describe("X23: saving and loading", () => {
     const p = full()
     const text = serializeProject(p)
     expect(JSON.parse(text).version).toBe(PROJECT_FILE_VERSION)
-    expect(PROJECT_FILE_VERSION).toBe(7)
+    expect(PROJECT_FILE_VERSION).toBe(8)
     const back = parseProjectFile(text, ORIGIN)
     expect(back.variants).toEqual({ list: [{ name: "Lite", description: "No sensor" }, { name: "Full" }], active: "Lite" })
     expect(part(back, "R1").variants).toEqual({ Lite: { dnp: true } })
