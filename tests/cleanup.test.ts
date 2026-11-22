@@ -12,6 +12,7 @@ import { findPart } from "../src/model/library"
 import { addComponent, createProject, labelPin } from "../src/model/ops"
 import { tidySchematic, type TidyResult } from "../src/model/tidy"
 import { normalizeProject, parseProjectFile } from "../src/model/projectFile"
+import { ensureTextFont } from "../src/model/textFont"
 import { useProjectStore } from "../src/store/projectStore"
 import type { Project } from "../src/model/types"
 import { randomDesign } from "./tidy-designs"
@@ -359,6 +360,9 @@ describe("after Tidy", () => {
 
   it("is one undo step back to the Tidy-made sheet", async () => {
     const after = tidied("regulator")
+    // Its board's text is drawn with KiCad's font: loaded first, so the store does not swap the project for a copy when it arrives, which
+    // Clean up would read as the sheet changing under it (it did, when the font arrived after Apply on a busy machine).
+    await ensureTextFont(after)
     useProjectStore.getState().close()
     useProjectStore.getState().open(after)
     openCleanup()
@@ -493,9 +497,11 @@ describe("what it keeps when Tidy goes wrong", () => {
 })
 
 describe("the toolbar's Clean up", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     stopCleanup()
     useProjectStore.getState().close()
+    // The examples' board text is drawn with KiCad's font: loaded first, so the store never swaps an open project for a copy mid-test.
+    for (const e of EXAMPLES) await ensureTextFont(e.project)
   })
 
   const open = (p: Project) => useProjectStore.getState().open(p)
