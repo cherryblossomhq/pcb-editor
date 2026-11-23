@@ -317,7 +317,7 @@ function notReadBeside(files: ProjectFiles): { file: string; why: string }[] {
  * The report's lines about the KiCad files themselves, which a user who gave Altium or EAGLE files never had: the fill they stored (they store
  * none), where KiCad keeps its rules, settings a converted project file has that the editor has no place for, and how KiCad's links were made.
  */
-const INTERMEDIATE = new Set(["zones-refilled", "zones-unfilled", "zones-fill-dropped", "rules-in-project-file", "rules-not-brought", "footprint-links"])
+const INTERMEDIATE = new Set(["zones-refilled", "zones-unfilled", "zones-fill-dropped", "rules-in-project-file", "rules-not-brought", "footprint-links", "layers-switched-on", "plot-layers-not-carried"])
 const own = (l: EntryLine) => !INTERMEDIATE.has(l.code)
 /** And the few that name KiCad in passing, in words that hold whatever tool the design came from. */
 const REWORDED: Record<string, (why: string) => string> = {
