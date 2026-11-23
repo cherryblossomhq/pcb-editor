@@ -68,6 +68,16 @@ const DOCK_MIME = "application/x-cherryblossom-dock-tab"
 const MIN_W = 200
 const MIN_H = 120
 
+/** The gutter between two groups, across. */
+const GUTTER = 6
+
+/** The least a node can be across (`row`) or down: its groups at their smallest, side by side or stacked. */
+function minSize(node: DockNode, row: boolean): number {
+  if (node.kind === "group") return row ? MIN_W : MIN_H
+  const mins = node.children.map((c) => minSize(c, row))
+  return (node.dir === "row") === row ? mins.reduce((a, b) => a + b, 0) + GUTTER * (mins.length - 1) : Math.max(...mins)
+}
+
 interface DockContext {
   Body: ComponentType<{ tab: DockTab }>
   available: (tab: DockTab) => boolean
@@ -140,13 +150,14 @@ function SplitView({ split }: { split: DockSplit }) {
     const aPx = size(a)
     const pairPx = aPx + size(b)
     const pair = split.sizes[i - 1] + split.sizes[i]
-    const min = row ? MIN_W : MIN_H
+    const minA = minSize(split.children[i - 1], row)
+    const minB = minSize(split.children[i], row)
     const from = row ? e.clientX : e.clientY
     const grip = e.currentTarget
     grip.setPointerCapture(e.pointerId)
     let last = split.sizes
     const move = (ev: PointerEvent) => {
-      const next = Math.min(pairPx - min, Math.max(min, aPx + (row ? ev.clientX : ev.clientY) - from))
+      const next = Math.min(pairPx - minB, Math.max(minA, aPx + (row ? ev.clientX : ev.clientY) - from))
       const share = (pair * next) / pairPx
       last = split.sizes.map((s, j) => (j === i - 1 ? share : j === i ? pair - share : s))
       setLive(last)
@@ -180,8 +191,9 @@ function SplitView({ split }: { split: DockSplit }) {
               />
             </div>
           )}
-          {/* Inline: a share of the split is a number only the layout knows. */}
-          <div ref={(el) => void (cells.current[i] = el)} className="flex" style={{ flex: `${sizes[i]} 1 0px` }}>
+          {/* Inline: a share of the split is a number only the layout knows. No minimum from what is
+              inside, or a panel's widest row (a strip of tabs, a long name) would hold the gutter back. */}
+          <div ref={(el) => void (cells.current[i] = el)} className="flex min-h-0 min-w-0" style={{ flex: `${sizes[i]} 1 0px` }}>
             <NodeView node={child} />
           </div>
         </Fragment>
@@ -217,6 +229,23 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
   const viewsShown = useDock((s) => shownTabs(s.root).filter(isViewTab).length)
   // Where a dragged tab would go among these: before the tab at this index.
   const [dropAt, setDropAt] = useState<number | null>(null)
+  // In a strip narrower than its tabs, the one shown is kept in view, as the group narrows too.
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = strip.current
+    if (!el) return
+    const reveal = () => {
+      const t = el.querySelector<HTMLElement>("[role=tab][aria-selected=true]")
+      if (!t) return
+      if (t.offsetLeft < el.scrollLeft) el.scrollLeft = t.offsetLeft
+      else if (t.offsetLeft + t.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = t.offsetLeft + t.offsetWidth - el.clientWidth
+    }
+    reveal()
+    if (typeof ResizeObserver === "undefined") return
+    const watch = new ResizeObserver(reveal)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [group.active])
 
   const over = (e: DragEvent, at: number) => {
     if (!dockApi().dragging) return
@@ -246,7 +275,7 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropAt(null)}
       onDrop={drop}
     >
-      <div className="scroll-thin flex min-w-0 items-stretch overflow-x-auto">
+      <div ref={strip} className="scroll-thin relative flex min-w-0 items-stretch overflow-x-auto">
         {tabs.map((t, i) => (
           <Tab
             key={t}
