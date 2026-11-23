@@ -200,15 +200,17 @@ export function setSizes(root: DockNode | null, splitId: string, sizes: number[]
 }
 
 /**
- * Open a tab that isn't in the dock: where it was last, or beside its kind (a view with the views,
- * a tool with the tools), or at the edge of the dock its kind keeps to (Sakura left, the tools right).
+ * Open a tab that isn't in the dock: where it was last, or beside its kind (a view with the first
+ * group of views, a tool with the last group of tools, the right panel), or at the edge of the dock
+ * its kind keeps to (Sakura left, the tools right).
  */
 export function openTab(root: DockNode | null, tab: DockTab, lastGroup?: string): DockNode {
   if (root && hasTab(root, tab)) return activate(root, tab)!
   const all = groups(root)
   const last = lastGroup ? all.find((g) => g.id === lastGroup) : undefined
-  const kin = isViewTab(tab) ? VIEW_TABS : tab === "sakura" ? [] : TOOL_TABS
-  const near = last ?? all.find((g) => g.tabs.some((t) => (kin as readonly DockTab[]).includes(t)))
+  const kin: readonly DockTab[] = isViewTab(tab) ? VIEW_TABS : tab === "sakura" ? [] : TOOL_TABS
+  const kinGroups = all.filter((g) => g.tabs.some((t) => kin.includes(t)))
+  const near = last ?? (isViewTab(tab) ? kinGroups[0] : kinGroups.at(-1))
   if (root && near) return moveToGroup(root, tab, near.id)!
   if (isViewTab(tab)) {
     // No view open: the views go in the middle, the largest group being where the canvas was.

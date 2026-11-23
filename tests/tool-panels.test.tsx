@@ -8,12 +8,13 @@ import { panelForKey, ViewsMenu } from "../src/panels/ViewsMenu"
 import { TopBar } from "../src/panels/TopBar"
 import { connectProjectStorage } from "../src/store/projectStore"
 import type { SharingSource } from "../src/store/sharing"
-import { dockApi, groupOf, useDock } from "../src/store/dock"
+import { Dock } from "../src/panels/Dock"
+import { dockApi, groupOf, groups, useDock } from "../src/store/dock"
 import { uiApi, useUi } from "../src/store/uiStore"
 import { memoryStorage } from "./memoryStorage"
 
 // The tool panels (Parts, Inspect, Checks, version history): tabs of the dock, each opened from the
-// top bar's Tools menu or (version history) its own button beside it, beside the other tools.
+// top bar's Views menu, a group's + menu or (version history) its own button beside Share.
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -149,12 +150,93 @@ describe("the top bar", () => {
     expect(host.querySelector("[role=menu][aria-label=Settings]")!.textContent).not.toContain("Share")
   })
 
+  it("has a Version history button beside Share, opening it in the right panel, lit while it shows", () => {
+    dockApi().setLayout({ kind: "split", id: "r", dir: "row", sizes: [0.4, 0.3, 0.3], children: [
+      { kind: "group", id: "left", tabs: ["parts"], active: "parts" },
+      { kind: "group", id: "views", tabs: ["schematic"], active: "schematic" },
+      { kind: "group", id: "right", tabs: ["inspect"], active: "inspect" },
+    ] })
+    connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
+    act(() => root.render(<TopBar />))
+    const history = button("Version history")!
+    const order = [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
+    expect(order.indexOf("Share") - order.indexOf("Version history")).toBe(1)
+    expect(history.getAttribute("aria-pressed")).toBe("false")
+    act(() => history.click())
+    expect(groupOf(useDock.getState().root, "history")!.id).toBe("right")
+    expect(history.getAttribute("aria-pressed")).toBe("true")
+    act(() => history.click())
+    expect(uiApi().panels).toEqual(["inspect", "parts"])
+    expect(history.getAttribute("aria-pressed")).toBe("false")
+  })
+
   it("has no Share, and no Version history in Views, where this browser keeps the projects", () => {
     act(() => root.render(<TopBar />))
     expect(button("Share")).toBeNull()
     expect(button("Export")).not.toBeNull()
     act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
     expect(host.querySelector("[role=menu][aria-label=Views]")!.textContent).not.toContain("Version history")
+    expect(button("Version history")).toBeNull()
+  })
+})
+
+describe("a group's + menu", () => {
+  let host: HTMLDivElement
+  let root: Root
+  beforeEach(() => {
+    dockApi().setLayout({ kind: "split", id: "r", dir: "row", sizes: [0.7, 0.3], children: [
+      { kind: "group", id: "views", tabs: ["schematic", "pcb"], active: "schematic" },
+      { kind: "group", id: "tools", tabs: ["inspect"], active: "inspect" },
+    ] })
+    host = document.createElement("div")
+    document.body.appendChild(host)
+    root = createRoot(host)
+    act(() => root.render(<Dock Body={() => null} available={(t) => t !== "history"} empty={null} />))
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  const plus = (group: number) => host.querySelectorAll<HTMLButtonElement>('button[aria-label="Add a tab"]')[group]
+  const menu = () => document.querySelector("[role=menu][aria-label='Add a tab']")
+  const item = (name: string) => [...menu()!.querySelectorAll<HTMLButtonElement>("[role=menuitemcheckbox]")].find((b) => b.textContent?.startsWith(name))!
+
+  it("follows each group's tabs, lists the Views menu's tabs with this group's checked, and opens a pick here", () => {
+    act(() => plus(1).click())
+    expect([...menu()!.querySelectorAll("[role=menuitemcheckbox]")].map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
+      ["Schematic", "false"],
+      ["PCB", "false"],
+      ["3D", "false"],
+      ["Sakura⌃L", "false"],
+      ["InspectI", "true"],
+      ["PartsP", "false"],
+      ["Rule checks", "false"],
+    ])
+    // Not open anywhere: it opens here.
+    act(() => item("Parts").click())
+    expect(menu()).toBeNull()
+    expect(groupOf(useDock.getState().root, "parts")).toMatchObject({ id: "tools", active: "parts" })
+    // Open in another group: it comes here, and as a view it takes the keys.
+    act(() => plus(1).click())
+    act(() => item("PCB").click())
+    expect(groupOf(useDock.getState().root, "pcb")).toMatchObject({ id: "tools", tabs: ["inspect", "parts", "pcb"], active: "pcb" })
+    expect(uiApi().view).toBe("pcb")
+    // Already here: it comes to the front, where it is.
+    act(() => plus(1).click())
+    act(() => item("Inspect").click())
+    expect(groupOf(useDock.getState().root, "inspect")).toMatchObject({ tabs: ["inspect", "parts", "pcb"], active: "inspect" })
+    expect(groups(useDock.getState().root).map((g) => g.id)).toEqual(["views", "tools"])
+  })
+
+  it("closes on Escape or a press outside it", () => {
+    act(() => plus(0).click())
+    expect(menu()).not.toBeNull()
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })))
+    expect(menu()).toBeNull()
+    act(() => plus(0).click())
+    act(() => void document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))
+    expect(menu()).toBeNull()
   })
 })
 

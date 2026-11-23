@@ -56,6 +56,8 @@ describe("the dock's layout", () => {
     expect(shape(openTab(base, "checks"))).toBe("[schematic | inspect,checks]")
     expect(shape(openTab(base, "sakura"))).toBe("[sakura | schematic | inspect]")
     expect(shape(openTab(null, "parts"))).toBe("parts")
+    // A tool goes to the right panel: the last group of tools, not the first.
+    expect(shape(openTab(row(g("a", "parts"), g("v", "schematic"), g("b", "inspect")), "history"))).toBe("[parts | schematic | inspect,history]")
   })
 
   it("reads a stored layout leniently: unknown and repeated tabs dropped, empty groups gone", () => {

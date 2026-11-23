@@ -1,7 +1,8 @@
-import { Download, Eye, Redo2, Undo2, UserPlus } from "lucide-react"
+import { Download, Eye, History, Redo2, Undo2, UserPlus } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
+import { isShown, useDock } from "../store/dock"
 import { usePresence } from "../store/presence"
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
 import { uiApi } from "../store/uiStore"
@@ -9,6 +10,7 @@ import { IconButton } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
+import { toggleTab } from "./Dock"
 import { ExportDialogHost } from "./ExportDialog"
 import { SettingsMenu } from "./SettingsMenu"
 import { ShareDialog } from "./ShareDialog"
@@ -43,6 +45,8 @@ export function TopBar() {
   }, [name])
   const [sharing, setSharing] = useState(false)
   const canShare = !!projectStorage()?.sharing
+  const hasHistory = !!projectStorage()?.history
+  const historyShown = useDock((s) => isShown(s.root, "history"))
   const [exporting, setExporting] = useState(false)
   // Someone signed out, on a project open to anyone with its link, has no projects to go back to.
   const signedOut = !!useEditorAccount()?.signIn
@@ -101,6 +105,12 @@ export function TopBar() {
         {DIVIDER}
         <OfflinePill />
         <Collaborators />
+        {hasHistory && (
+          // Opens in the right panel, with the other tools; lit while it shows.
+          <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
+            <History size={16} />
+          </IconButton>
+        )}
         {canShare && (
           <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
             <UserPlus size={16} />

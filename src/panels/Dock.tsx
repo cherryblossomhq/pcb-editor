@@ -1,10 +1,10 @@
-import { Box, CircuitBoard, Columns2, History, ListChecks, Package, Search, Sparkles, Spline, X } from "lucide-react"
+import { Box, Check, CircuitBoard, Columns2, History, ListChecks, Package, Plus, Search, Sparkles, Spline, X } from "lucide-react"
 import { createContext, Fragment, memo, useContext, useEffect, useRef, useState, type ComponentType, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { stopFollowing } from "../store/presence"
 import { dockApi, isShown, isViewTab, shownTabs, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
 import { uiApi, useUi } from "../store/uiStore"
-import { IconButton } from "../ui/controls"
+import { IconButton, Kbd } from "../ui/controls"
 
 /**
  * The dock (`store/dock.ts`) drawn: groups of tabs in rows and columns. A tab is dragged by its
@@ -21,6 +21,45 @@ export const TAB_INFO: Record<DockTab, { title: string; icon: ReactNode; shortcu
   parts: { title: "Parts", icon: <Package size={13} />, shortcut: "P" },
   checks: { title: "Rule checks", icon: <ListChecks size={13} /> },
   history: { title: "Version history", icon: <History size={13} /> },
+}
+
+/** The tabs as menus list them: the canvases, then the panels beside them. */
+const TAB_SECTIONS: { title: string; tabs: DockTab[] }[] = [
+  { title: "Canvases", tabs: ["schematic", "pcb", "3d"] },
+  { title: "Panels", tabs: ["sakura", "inspect", "parts", "checks", "history"] },
+]
+
+export const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
+const MENU_HEAD = "px-2.5 pb-1 pt-2 text-[11px] font-[650] uppercase tracking-[0.04em] text-ink-3"
+export const MENU = "z-50 w-[232px] animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu"
+const MENU_W = 232
+
+/** Every tab as a menu row, by section, checked or not: the Views menu's and a group's + menu's. */
+export function TabMenuItems({ available, checked, onPick }: { available: (tab: DockTab) => boolean; checked: (tab: DockTab) => boolean; onPick: (tab: DockTab) => void }) {
+  return TAB_SECTIONS.map((section) => (
+    <div key={section.title} role="group" aria-label={section.title}>
+      <div aria-hidden className={MENU_HEAD}>
+        {section.title}
+      </div>
+      {section.tabs.filter(available).map((t) => {
+        const info = TAB_INFO[t]
+        const on = checked(t)
+        return (
+          <button key={t} type="button" role="menuitemcheckbox" aria-checked={on} aria-keyshortcuts={info.shortcut?.replace("⌃", "Control+")} onClick={() => onPick(t)} className={MENU_ROW}>
+            <span className="text-ink-2">{info.icon}</span>
+            <span className="flex-1">{info.title}</span>
+            {/* The key is said by aria-keyshortcuts, so the row's name is the tab's alone ("Parts", not "PartsP"). */}
+            {info.shortcut && (
+              <span aria-hidden className="flex">
+                <Kbd>{info.shortcut}</Kbd>
+              </span>
+            )}
+            <Check size={14} className={`shrink-0 text-ink ${on ? "" : "invisible"}`} />
+          </button>
+        )
+      })}
+    </div>
+  ))
 }
 
 const DOCK_MIME = "application/x-cherryblossom-dock-tab"
@@ -223,6 +262,7 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
         ))}
         {dropAt === tabs.length && <span className="my-1.5 w-[2px] shrink-0 rounded-full bg-select" />}
       </div>
+      <AddTab group={group} />
       <div className="flex-1" />
       <div ref={slotRef} className="flex shrink-0 items-center" />
       <span className="flex shrink-0 items-center pr-1">
@@ -237,6 +277,59 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
         </IconButton>
       </span>
     </div>
+  )
+}
+
+/**
+ * The + after a group's tabs: the Views menu's tabs, a pick opening it in this group (brought here
+ * from another group if it is in one). Drawn over the page, since a group clips what overflows it.
+ */
+function AddTab({ group }: { group: DockGroup }) {
+  const ctx = useContext(Ctx)!
+  const anchor = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  useEffect(() => {
+    if (!at) return
+    const close = () => setAt(null)
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!menu.current?.contains(t) && !anchor.current?.contains(t)) close()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close()
+    window.addEventListener("pointerdown", onDown)
+    window.addEventListener("keydown", onKey)
+    window.addEventListener("resize", close)
+    return () => {
+      window.removeEventListener("pointerdown", onDown)
+      window.removeEventListener("keydown", onKey)
+      window.removeEventListener("resize", close)
+    }
+  }, [at])
+  const toggle = () => {
+    if (at || !anchor.current) return setAt(null)
+    const r = anchor.current.getBoundingClientRect()
+    setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_W - 8)), top: r.bottom + 4 })
+  }
+  const pick = (tab: DockTab) => {
+    setAt(null)
+    if (!group.tabs.includes(tab)) dockApi().moveTo(tab, group.id)
+    activateTab(tab)
+  }
+  return (
+    <span ref={anchor} className="flex shrink-0 items-center px-0.5">
+      <IconButton label="Add a tab" hint="Open a canvas or panel in this group" aria-haspopup="menu" aria-expanded={!!at} className={`!h-7 !w-7 ${at ? "!bg-chrome-2 !text-ink" : ""}`} onClick={toggle}>
+        <Plus size={15} />
+      </IconButton>
+      {at &&
+        createPortal(
+          // Inline: where the menu goes is the + button's place on the page, known only once it is drawn.
+          <div ref={menu} role="menu" aria-label="Add a tab" className={`fixed origin-top-left ${MENU}`} style={{ left: at.left, top: at.top }}>
+            <TabMenuItems available={ctx.available} checked={(t) => group.tabs.includes(t)} onPick={pick} />
+          </div>,
+          document.body,
+        )}
+    </span>
   )
 }
 
