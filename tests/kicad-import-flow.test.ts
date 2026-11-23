@@ -220,6 +220,21 @@ describe("the controller and a drop", () => {
     expect(c.state.step === "report" && c.state.summary.message).toMatch(/could not be read.+Import button/)
   })
 
+  it("an import that fails on the way is reported, and counted, as the tool the files were from", async () => {
+    const { storage } = fakeStorage()
+    const loadConverter = async () => () => {
+      throw new Error("converter bug")
+    }
+    const events: Record<string, unknown>[] = []
+    connectAnalytics((_name, props) => events.push(props))
+    const c = new KicadImportController(storage, { worker: fakeWorkers({ loadConverter }).create })
+    c.startFromDrop(Promise.resolve([entry("old.brd", '<?xml version="1.0" encoding="utf-8"?><eagle version="9.6.2">')]))
+    await settled(c, "report")
+    expect(c.state.step === "report" && c.state.summary.reason).toBe("failed")
+    expect(c.state.step === "report" && c.state.summary.format).toBe("eagle")
+    expect(events).toEqual([expect.objectContaining({ outcome: "failed", format: "eagle" })])
+  })
+
   it("cancel while the folder is walked ends it, and the walk's result is ignored", async () => {
     const { c, created } = make()
     let release: (f: ReturnType<typeof entry>[]) => void = () => {}

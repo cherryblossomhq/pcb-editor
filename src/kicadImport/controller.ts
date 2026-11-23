@@ -151,7 +151,7 @@ export class KicadImportController {
     was?.cancel()
     this.lookup?.abort()
     this.lookup = null
-    if (this.state.step === "working") trackImport(stoppedSummary("cancelled", "Cancelled."), 0)
+    if (this.state.step === "working") trackImport(stoppedSummary("cancelled", "Cancelled.", undefined, null, this.format), 0)
     this.set({ step: "idle" })
   }
 
@@ -182,6 +182,8 @@ export class KicadImportController {
 
     const { durationMs } = result
     let outcome = result.outcome
+    // A job that failed on the way (the worker died or stopped answering, the engine threw) does not say the tool: it is the one the import found.
+    if (!outcome.summary.format && this.format && this.format !== "kicad") outcome = { ...outcome, summary: { ...outcome.summary, format: this.format } }
     if (outcome.summary.status !== "imported" || !outcome.project) {
       trackImport(outcome.summary, durationMs)
       return this.set({ step: "report", summary: outcome.summary, projectId: null, name: reportName(outcome.summary), saveError: null })
