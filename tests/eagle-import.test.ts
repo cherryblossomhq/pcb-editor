@@ -306,6 +306,41 @@ describe("an EAGLE schematic with two libraries of one name", () => {
     expect(pinsOf(r1)).toBe(2)
     expect(pinsOf(r2)).toBe(3)
   })
+
+  it("names two devices whose names run together alike apart, so each part keeps its own pins", () => {
+    // RESISTOR + 0603 and RESISTOR0 + 603 both run together as RESISTOR0603; R2 takes the second, which has a third pin.
+    const sym = `<symbol name="R3">
+<pin name="1" x="-5.08" y="0" length="short" direction="pas"/>
+<pin name="2" x="5.08" y="0" length="short" direction="pas" rot="R180"/>
+<pin name="3" x="0" y="-5.08" length="short" direction="pas" rot="R90"/>
+</symbol>
+`
+    const set = `<deviceset name="RESISTOR0" prefix="R"><gates><gate name="G$1" symbol="R3" x="0" y="0"/></gates>
+<devices><device name="603" package="R0603"><connects><connect gate="G$1" pin="1" pad="1"/><connect gate="G$1" pin="2" pad="2"/><connect gate="G$1" pin="3" pad="3"/></connects>
+<technologies><technology name=""/></technologies></device></devices></deviceset>
+`
+    const sch = new TextDecoder()
+      .decode(fixture("blinky.sch").bytes)
+      .replace("<symbols>", `<symbols>\n${sym}`)
+      .replace("<devicesets>", `<devicesets>\n${set}`)
+      .replace('<part name="R2" library="demo" deviceset="RESISTOR" device="0603"', '<part name="R2" library="demo" deviceset="RESISTOR0" device="603"')
+    const c = convertEagle({ board: null, schematics: [{ path: "blinky.sch", bytes: new TextEncoder().encode(sch) }], project: null })
+    const text = c.schematics.map((f) => f.text).join("\n")
+    const libIdOf = (ref: string) => {
+      const at = text.indexOf(`(property "Reference" "${ref}"`)
+      return [...text.slice(0, at).matchAll(/\(lib_id "([^"]+)"\)/g)].at(-1)?.[1]
+    }
+    const pinsOf = (id: string) => {
+      const start = text.indexOf(`(symbol "${id}"`)
+      const ends = [text.indexOf('\n\t\t(symbol "', start + 1), text.indexOf("\n\t)", start)].filter((i) => i > 0)
+      return (text.slice(start, Math.min(...ends)).match(/\(pin /g) ?? []).length
+    }
+    const r1 = libIdOf("R1")!
+    const r2 = libIdOf("R2")!
+    expect(r1).not.toBe(r2)
+    expect(pinsOf(r1)).toBe(2)
+    expect(pinsOf(r2)).toBe(3)
+  })
 })
 
 describe("an EAGLE board of four layers", () => {

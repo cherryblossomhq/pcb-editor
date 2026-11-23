@@ -144,9 +144,23 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
     takenLibNames.add(name.toLowerCase())
     libNames.set(lib, name)
   }
+  // A symbol's name is its device set's and device's run together, as KiCad names them, which two devices can share (`AB` with `C`, `A` with
+  // `BC`), as two supply nets can (`A/B`, `A_B`): each device (and supply net) keeps the name it was first given, and a later one with the same
+  // name takes a number, so no part is drawn with another's pins.
+  const libIds = new Map<string, string>()
+  const takenIds = new Set<string>()
   const libIdOfPart = (r: Resolved, net: string | null) => {
-    const name = idPart(`${r.deviceset.name}${r.device.name}`.replace(/\*/g, "")) + (r.supply && net !== null ? `_${idPart(net)}` : "")
-    return `${libNames.get(r.lib) ?? idPart(r.lib.name)}:${name}`
+    const lib = libNames.get(r.lib) ?? idPart(r.lib.name)
+    const key = [lib, r.deviceset.name, r.device.name, r.supply && net !== null ? net : ""].join("\u0000")
+    const known = libIds.get(key)
+    if (known) return known
+    const base = idPart(`${r.deviceset.name}${r.device.name}`.replace(/\*/g, "")) + (r.supply && net !== null ? `_${idPart(net)}` : "")
+    let name = base
+    for (let n = 2; takenIds.has(`${lib}:${name}`); n++) name = `${base}_${n}`
+    const id = `${lib}:${name}`
+    takenIds.add(id)
+    libIds.set(key, id)
+    return id
   }
   function ensureLibSymbol(r: Resolved, net: string | null): string {
     const id = libIdOfPart(r, net)
