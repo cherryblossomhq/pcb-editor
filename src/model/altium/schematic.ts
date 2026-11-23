@@ -128,11 +128,38 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
   // ---------- the hierarchy ----------
   const byKey = new Map(sheets.map((s) => [FILE_KEY(s.source.name), s]))
   const childOf = (sym: SheetSymbol) => byKey.get(FILE_KEY(sym.file))
-  const referenced = new Set<Sheet>()
-  for (const s of sheets) for (const sym of s.symbols) {
-    const child = childOf(sym)
-    if (child && child !== s) referenced.add(child)
+  // A sheet symbol is drawn when it leads to a sheet that is not already above it: a sheet that contains itself, directly or through others,
+  // is cut there.
+  // A sheet's file is shared by all its uses, so a symbol is cut wherever the files would make a loop: a depth-first walk over the files cuts each
+  // symbol leading to a file still open above it. The walk starts at the sheets nothing names, then takes the others in the project's order, so
+  // a loop through the top sheet (Top names Sub, Sub names Top) is cut below it.
+  const cut = new Set<SheetSymbol>()
+  const open = new Set<Sheet>()
+  const done = new Set<Sheet>()
+  const visit = (sheet: Sheet) => {
+    open.add(sheet)
+    for (const sym of sheet.symbols) {
+      const child = childOf(sym)
+      if (!child) continue
+      if (open.has(child)) cut.add(sym)
+      else if (!done.has(child)) visit(child)
+    }
+    open.delete(sheet)
+    done.add(sheet)
   }
+  const referencedBy = (keep: (sym: SheetSymbol) => boolean) => {
+    const out = new Set<Sheet>()
+    for (const s of sheets) for (const sym of s.symbols) {
+      const child = childOf(sym)
+      if (child && child !== s && keep(sym)) out.add(child)
+    }
+    return out
+  }
+  const named = referencedBy(() => true)
+  for (const s of sheets) if (!named.has(s)) visit(s)
+  for (const s of sheets) if (!done.has(s)) visit(s)
+  // The top sheets are the ones no symbol left in names: every sheet is below one of them.
+  const referenced = referencedBy((sym) => !cut.has(sym))
   const tops = sheets.filter((s) => !referenced.has(s))
   const hierarchical = sheets.some((s) => s.symbols.some((sym) => childOf(sym)))
   const missing = sheets.flatMap((s) => s.symbols.filter((sym) => !childOf(sym)).map((sym) => sym.file || sym.name))
@@ -205,26 +232,6 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
   // A sheet symbol's uuid is its file's own (a sheet used twice has one file), and a use's path adds it to the path of the use it is drawn in.
   const symbolUuid = (owner: Sheet, sym: SheetSymbol, channel: number | null) => uuidFrom(`altium-sch:${projectName}:sheet:${owner.file}:${sym.record.index}:${sym.part}:${channel ?? ""}`)
   let page = 1
-  // A sheet symbol is drawn when it leads to a sheet that is not already above it: a sheet that contains itself, directly or through others,
-  // is cut there.
-  // A sheet's file is shared by all its uses, so a symbol is cut wherever the files would make a loop: a depth-first walk over the files cuts each
-  // symbol leading to a file still open above it.
-  const cut = new Set<SheetSymbol>()
-  const open = new Set<Sheet>()
-  const done = new Set<Sheet>()
-  const visit = (sheet: Sheet) => {
-    open.add(sheet)
-    for (const sym of sheet.symbols) {
-      const child = childOf(sym)
-      if (!child) continue
-      if (open.has(child)) cut.add(sym)
-      else if (!done.has(child)) visit(child)
-    }
-    open.delete(sheet)
-    done.add(sheet)
-  }
-  for (const t of tops) visit(t)
-  for (const s of sheets) if (!done.has(s)) visit(s)
   const walked = new Set<SheetSymbol>()
   const walk = (sheet: Sheet, path: string[], ids: string[], depth: number, names: string[]) => {
     if (depth > 20) return

@@ -480,6 +480,20 @@ describe("Altium import: nets and sheets of a project", () => {
     expect(r.project.components.map((c) => c.ref).filter((ref) => /^R/.test(ref)).sort()).toEqual(["R1", "R2"])
   })
 
+  it("cuts a loop through the top sheet below it, and keeps both sheets' parts", () => {
+    const out = convertAltium({
+      board: null,
+      schematics: [
+        { path: "p/Top.SchDoc", bytes: schDoc([...wired("R1", "SIG"), ...sheetSymbol(5, 300, "Sub", "Sub.SchDoc")]) },
+        { path: "p/Sub.SchDoc", bytes: schDoc([...wired("R2", "SIG"), ...sheetSymbol(5, 300, "Top", "Top.SchDoc")]) },
+      ],
+      project: prj("P"),
+    })
+    const { r } = imported(out)
+    expect(r.project.components.map((c) => c.ref).filter((ref) => /^R/.test(ref)).sort()).toEqual(["R1", "R2"])
+    expect(out.notes.find((n) => /lead back to a sheet above them/.test(n.why))?.object).toBe("1 sheet symbol")
+  })
+
   it("keeps a graphical part, or one Altium keeps out of the bill of materials, out of it", () => {
     const out = convertAltium({ board: null, schematics: [{ path: "p/S.SchDoc", bytes: schDoc(wired("LOGO1", null, 2)) }], project: null })
     expect(out.schematics[0].text).toMatch(/\(in_bom no\)/)
