@@ -160,7 +160,7 @@ describe("the top bar", () => {
     act(() => root.render(<TopBar />))
     const history = button("Version history")!
     const order = [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
-    expect(order.indexOf("Share") - order.indexOf("Version history")).toBe(1)
+    expect(order.indexOf("Version history") - order.indexOf("Share")).toBe(1)
     expect(history.getAttribute("aria-pressed")).toBe("false")
     act(() => history.click())
     expect(groupOf(useDock.getState().root, "history")!.id).toBe("right")

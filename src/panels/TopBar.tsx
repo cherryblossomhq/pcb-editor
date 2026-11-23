@@ -105,15 +105,15 @@ export function TopBar() {
         {DIVIDER}
         <OfflinePill />
         <Collaborators />
+        {canShare && (
+          <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
+            <UserPlus size={16} />
+          </IconButton>
+        )}
         {hasHistory && (
           // Opens in the right panel, with the other tools; lit while it shows.
           <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
             <History size={16} />
-          </IconButton>
-        )}
-        {canShare && (
-          <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
-            <UserPlus size={16} />
           </IconButton>
         )}
         <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
