@@ -2,7 +2,7 @@ import { Box, CircuitBoard, Columns2, History, ListChecks, Package, Search, Spar
 import { createContext, Fragment, memo, useContext, useEffect, useRef, useState, type ComponentType, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { stopFollowing } from "../store/presence"
-import { dockApi, isViewTab, shownTabs, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
+import { dockApi, isShown, isViewTab, shownTabs, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
 import { uiApi, useUi } from "../store/uiStore"
 import { IconButton } from "../ui/controls"
 
@@ -52,6 +52,12 @@ export function activateTab(tab: DockTab) {
   } else dockApi().reveal(tab)
 }
 
+/** Show or hide a tab, as the Views menu and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
+export function toggleTab(tab: DockTab) {
+  if (isShown(useDock.getState().root, tab)) dockApi().close(tab)
+  else activateTab(tab)
+}
+
 export function Dock({ Body, available, empty }: DockContext & { empty: ReactNode }) {
   const root = useDock((s) => s.root)
   const dragging = useDock((s) => !!s.dragging)
@@ -69,7 +75,7 @@ export function Dock({ Body, available, empty }: DockContext & { empty: ReactNod
   }, [dragging])
   return (
     <Ctx.Provider value={{ Body, available }}>
-      <div className="flex min-h-0 min-w-0 flex-1 p-1.5">{root ? <NodeView node={root} /> : empty}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 px-1.5 pb-1.5">{root ? <NodeView node={root} /> : empty}</div>
     </Ctx.Provider>
   )
 }

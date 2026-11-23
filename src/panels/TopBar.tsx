@@ -1,36 +1,32 @@
-import { Eye, History, Redo2, Undo2, UserPlus } from "lucide-react"
+import { Download, Eye, Redo2, Undo2, UserPlus } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
-import { stopFollowing, usePresence } from "../store/presence"
+import { usePresence } from "../store/presence"
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
-import { uiApi, useUi, type View } from "../store/uiStore"
-import { IconButton, Segmented } from "../ui/controls"
+import { uiApi } from "../store/uiStore"
+import { IconButton } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
+import { ExportDialogHost } from "./ExportDialog"
 import { SettingsMenu } from "./SettingsMenu"
 import { ShareDialog } from "./ShareDialog"
-import { ToolsMenu } from "./ToolsMenu"
+import { ViewsMenu } from "./ViewsMenu"
 
 /** The logo and the name at the top bar's left end, where a click leads back to every project. */
-const BRAND = "flex h-8 shrink-0 items-center gap-1.5 px-1.5 text-[15px] font-[750] tracking-[-0.01em] text-ink"
+const BRAND = "flex size-7 shrink-0 items-center justify-center"
 
 function BrandMark() {
-  return (
-    <>
-      <img src="/logo.svg" alt="" className="size-5" />
-      <span className="hidden lg:inline">Cherry Blossom</span>
-    </>
-  )
+  return <img src="/logo.svg" alt="" className="size-[18px]" />
 }
+
+const DIVIDER = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line" />
 
 export function TopBar() {
   const name = useProjectStore((s) => s.project?.name ?? "")
   const canUndo = useProjectStore((s) => s.past.length > 0)
   const canRedo = useProjectStore((s) => s.future.length > 0)
-  const view = useUi((s) => s.view)
-  const setView = useUi((s) => s.setView)
   const viewer = useProjectStore((s) => s.role === "viewer")
   // Looking at an older version reads as a viewer, but the banner says so, and the project is not view only.
   const previewing = useProjectStore((s) => !!s.preview)
@@ -47,30 +43,32 @@ export function TopBar() {
   }, [name])
   const [sharing, setSharing] = useState(false)
   const canShare = !!projectStorage()?.sharing
-  const hasHistory = !!projectStorage()?.history
-  const historyOpen = useUi((s) => s.panels.includes("history"))
+  const [exporting, setExporting] = useState(false)
   // Someone signed out, on a project open to anyone with its link, has no projects to go back to.
   const signedOut = !!useEditorAccount()?.signIn
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-2.5">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+    // One slim row on the dock's own ground, so the canvases start right under it: the views and
+    // panels are the dock's tabs, chosen there or from Views.
+    <header className="flex h-10 shrink-0 items-center gap-2 bg-chrome px-2">
+      <div className="flex min-w-0 flex-1 items-center gap-0.5">
         {signedOut ? (
           <span className={BRAND}>
             <BrandMark />
           </span>
         ) : (
           <Tooltip label="All projects">
-            <button aria-label="All projects" onClick={goHome} className={`${BRAND} rounded-[6px] hover:bg-chrome`}>
+            <button aria-label="All projects" onClick={goHome} className={`${BRAND} rounded-[6px] hover:bg-chrome-2`}>
               <BrandMark />
             </button>
           </Tooltip>
         )}
-        <span className="mx-1 h-4 w-px shrink-0 bg-line" />
+        <ViewsMenu />
+        {DIVIDER}
         <input
           aria-label="Project name"
           readOnly={viewer}
-          className={`h-8 min-w-[6ch] max-w-[260px] truncate rounded-[6px] [field-sizing:content] border border-transparent bg-transparent px-2 font-[600] text-ink outline-none ${viewer ? "" : "hover:border-line focus:border-select focus:bg-surface"}`}
+          className={`h-7 min-w-[6ch] max-w-[260px] truncate rounded-[6px] [field-sizing:content] border border-transparent bg-transparent px-2 text-[13px] font-[600] text-ink outline-none ${viewer ? "" : "hover:border-line focus:border-select focus:bg-surface"}`}
           value={draft}
           onChange={(e) => {
             typed.current = true
@@ -98,49 +96,30 @@ export function TopBar() {
         )}
       </div>
 
-      <Segmented<View>
-        value={view}
-        onChange={(v) => {
-          // Taking another view is taking the view back from whoever this tab follows.
-          stopFollowing()
-          setView(v)
-        }}
-        options={[
-          { value: "schematic", label: "Schematic" },
-          { value: "pcb", label: "PCB" },
-          { value: "3d", label: "3D" },
-        ]}
-      />
-
-      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools, which would slide over the views and Undo. */}
-      <div className="flex flex-1 items-center gap-1.5">
-        {/* Tools, Version history and Share, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
-        <div className="flex flex-1 items-center justify-center gap-1 pr-1.5">
-          <ToolsMenu />
-          {hasHistory && (
-            <IconButton label="Version history" active={historyOpen} onClick={() => uiApi().togglePanel("history")}>
-              <History size={17} />
-            </IconButton>
-          )}
-          {canShare && (
-            <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
-              <UserPlus size={17} />
-            </IconButton>
-          )}
-        </div>
+      <div className="flex shrink-0 items-center gap-0.5">
         <OfflinePill />
         <Collaborators />
+        {canShare && (
+          <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
+            <UserPlus size={16} />
+          </IconButton>
+        )}
+        <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
+          <Download size={16} />
+        </IconButton>
+        {DIVIDER}
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
-          <Undo2 size={17} />
+          <Undo2 size={16} />
         </IconButton>
         <IconButton label="Redo" shortcut="⇧⌘Z" disabled={!canRedo || viewer} onClick={() => projectApi().redo()}>
-          <Redo2 size={17} />
+          <Redo2 size={16} />
         </IconButton>
-        <span className="mx-1 h-4 w-px bg-line" />
+        {DIVIDER}
         <SettingsMenu onShortcuts={() => uiApi().setShortcutsOpen(true)} />
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}
+      <ExportDialogHost open={exporting} onClose={() => setExporting(false)} />
     </header>
   )
 }

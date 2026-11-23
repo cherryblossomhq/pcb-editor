@@ -155,7 +155,7 @@ function listRefs(refs: string[], most = 6): string {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
- * The Export dialog as the top bar's Tools menu opens it, and after a download a line saying what was exported, and nothing more: the
+ * The Export dialog as the top bar's Export button opens it, and after a download a line saying what was exported, and nothing more: the
  * exporters' notes (what does not carry over) are for the tests and the docs, not a wall of fine print after every download.
  */
 export function ExportDialogHost({ open, onClose }: { open: boolean; onClose: () => void }) {
