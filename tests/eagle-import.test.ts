@@ -450,6 +450,16 @@ describe("an EAGLE schematic's wires, joined by the net they are drawn in", () =
     expect(c.notes.find((n) => /ending on another net's wire/.test(n.object))?.object).toBe("2 wires ending on another net's wire")
   })
 
+  it("says where two nets' wires end at one point, which joins them", () => {
+    const meet = sch.slice(0, sch.indexOf("<nets>") + "<nets>".length) +
+      `<net name="A" class="0"><segment>${wire(5.08, 0, 20.32, -10.16)}${wire(20.32, -10.16, 35.56, 0)}${pin("R1", "2")}${pin("R3", "1")}</segment></net>` +
+      `<net name="B" class="0"><segment>${wire(5.08, -20.32, 20.32, -10.16)}${wire(20.32, -10.16, 35.56, -20.32)}${pin("R2", "2")}${pin("R4", "1")}</segment></net>` +
+      "</nets></sheet></sheets></schematic></drawing></eagle>"
+    const out = convertEagle({ board: null, schematics: [{ path: "meet.sch", bytes: new TextEncoder().encode(meet) }], project: null })
+    expect(out.notes.find((n) => /different nets end together/.test(n.object))?.object).toBe("1 point where wires of different nets end together (A, B)")
+    expect(c.notes.find((n) => /different nets end together/.test(n.object))).toBeUndefined()
+  })
+
   it("draws the junction where a wire ends on the side of another of its net, so the sheet joins as EAGLE's does", () => {
     expect(net("R3", "2")).toBeDefined()
     expect(net("R3", "2")).toBe(net("R4", "2"))

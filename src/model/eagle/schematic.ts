@@ -444,6 +444,8 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
       !seg.junctions.some((j) => samePt(j, p))
     let pulled = 0
     const teeJunctions: Pt[] = []
+    /** The nets whose drawn wires end at each point, to find two nets that meet end to end. */
+    const endsAt = new Map<string, Set<string>>()
     for (const n of sheet.nets) {
       const joinedByName = (netSegments.get(n.name) ?? 0) > 1 || (sheetsOfNet.get(n.name)?.size ?? 0) > 1
       for (const seg of n.segments) {
@@ -465,6 +467,10 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
           }
           if (w.curve) curved++
           segs.push([a, b])
+          for (const e of [a, b]) {
+            const key = `${round6(e.x)},${round6(e.y)}`
+            ;(endsAt.get(key) ?? endsAt.set(key, new Set()).get(key)!).add(n.name)
+          }
           items.push(["wire", ["pts", sxy(a), sxy(b)], ["stroke", ["width", 0], ["type", "default"]], ["uuid", q(id("wire", ++wireN))]])
         }
         for (const j of seg.junctions) items.push(["junction", ["at", ...at(j.x, j.y)], ["diameter", 0], ["color", 0, 0, 0, 0], ["uuid", q(id("junction", ++wireN))]])
@@ -501,6 +507,13 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
         if (w) return w
       }
       return null
+    }
+    // Wires of two nets that both end at one point (a corner of each, drawn on one spot) are joined there by Cherry Blossom, as by KiCad: said, since
+    // no grid step pulls apart a corner whose two wires are both its net's.
+    const meetings = [...endsAt.values()].filter((nets) => nets.size > 1)
+    if (meetings.length) {
+      const named = [...new Set(meetings.flatMap((nets) => [...nets]))].slice(0, 4).map(netName).join(", ")
+      notes.add("sch-nets-meet", (n) => ({ object: `${counted(n, "point")} where wires of different nets end together (${named})`, why: "EAGLE keeps nets apart wherever their wires are drawn, and Cherry Blossom joins wires that end at one point, so the schematic joins these nets there and they differ from the board's. Move one net's wire off the point." }), meetings.length)
     }
     if (pulled) notes.add("sch-loose-ends", (n) => ({ object: `${counted(n, "wire")} ending on another net's wire`, why: "EAGLE keeps wires of different nets apart where they touch, and Cherry Blossom joins them: the loose end of each was pulled back off the other net's wire, a grid step, so the two nets stay apart." }), pulled)
     if (curved) notes.add("sch-curved-wire", (n) => ({ object: `${counted(n, "curved net wire")}`, why: "Wires are straight in Cherry Blossom, so each was drawn straight between its ends; the connection is the same." }), curved)
