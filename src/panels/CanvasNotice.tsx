@@ -22,7 +22,7 @@ export function CanvasNotice() {
   return (
     <div
       role={notice.info ? "status" : "alert"}
-      className={`absolute ${AT_MIDDLE} top-3 z-20 flex max-w-[min(640px,calc(100%_-_24px_-_var(--canvas-inset,0px)))] -translate-x-1/2 animate-fade-in items-start gap-2 rounded-[8px] border px-3 py-2 text-[12.5px] shadow-float ${
+      className={`absolute ${AT_MIDDLE} top-3 z-20 flex max-w-[min(640px,calc(100%_-_24px_-_var(--canvas-inset,0px)_-_var(--canvas-inset-right,0px)))] -translate-x-1/2 animate-fade-in items-start gap-2 rounded-[8px] border px-3 py-2 text-[12.5px] shadow-float ${
         notice.info ? "border-line bg-surface text-ink-2" : "border-danger/25 bg-danger-soft text-danger"
       }`}
     >

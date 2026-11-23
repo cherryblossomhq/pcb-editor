@@ -133,27 +133,30 @@ describe("the top bar beside Tools", () => {
     connectProjectStorage(null)
   })
 
-  const button = (name: string) => host.querySelector<HTMLButtonElement>(`header button[aria-label="${name}"]`)
-  const order = () => [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
+  // A button by its name: its label, or the words on it (Tools, Share).
+  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("header button")]
+  const nameOf = (b: HTMLButtonElement) => b.getAttribute("aria-label") ?? b.textContent
+  const button = (name: string) => buttons().find((b) => nameOf(b) === name) ?? null
+  const order = () => buttons().map(nameOf)
+  const lineBetween = (a: Element, b: Element) =>
+    [...host.querySelectorAll("header span.w-px")].some((s) => a.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING && s.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-  it("puts Tools, Share, Version history and Export on the right, after the views, a line before Undo and Redo", () => {
+  it("puts Tools, Version history and Export on the right, a line, Undo and Redo, a line, then Share before Settings", () => {
     connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
     act(() => root.render(<TopBar />))
-    const buttons = [...host.querySelectorAll("header button")]
-    const names = buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent)
+    const names = order()
     const tools = names.indexOf("Tools")
     expect(names.indexOf("3D")).toBeLessThan(tools)
-    expect(names.slice(tools, tools + 6)).toEqual(["Tools", "Share", "Version history", "Export", "Undo", "Redo"])
+    expect(names.slice(tools, tools + 7)).toEqual(["Tools", "Version history", "Export", "Undo", "Redo", "Share", "Settings"])
     // The Tools button has no outline of its own, as the icon buttons beside it have none.
-    expect(buttons[tools].className).not.toMatch(/\bborder\b/)
-    const [exportButton, undo] = [button("Export")!, button("Undo")!]
-    const line = [...host.querySelectorAll("header span.w-px")].find(
-      (s) => exportButton.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING && s.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING,
-    )
-    expect(line).toBeTruthy()
+    expect(button("Tools")!.className).not.toMatch(/\bborder\b/)
+    expect(lineBetween(button("Export")!, button("Undo")!)).toBe(true)
+    expect(lineBetween(button("Redo")!, button("Share")!)).toBe(true)
+    // Share is the one cherry button, as the way to bring someone in.
+    expect(button("Share")!.className).toMatch(/\bbg-brand\b/)
   })
 
-  it("has Share, Version history and Export as buttons of their own, in that order, where storage keeps a history and shares", () => {
+  it("has Share, Version history and Export as buttons of their own, where storage keeps a history and shares", () => {
     dockApi().setLayout({ kind: "split", id: "c", dir: "col", sizes: [0.5, 0.5], children: [
       { kind: "group", id: "top", tabs: ["inspect"], active: "inspect" },
       { kind: "group", id: "bottom", tabs: ["parts"], active: "parts" },
@@ -161,8 +164,8 @@ describe("the top bar beside Tools", () => {
     connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
     act(() => root.render(<TopBar />))
     const at = order()
-    expect(at.indexOf("Version history") - at.indexOf("Share")).toBe(1)
     expect(at.indexOf("Export") - at.indexOf("Version history")).toBe(1)
+    expect(at.indexOf("Settings") - at.indexOf("Share")).toBe(1)
     // Version history opens in the right panel, lit while it shows.
     const history = button("Version history")!
     expect(history.getAttribute("aria-pressed")).toBe("false")

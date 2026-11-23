@@ -30,10 +30,11 @@ import { followLeader, guestName, guestUserId, startPresence, stopFollowing, use
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
 import { sheetUses } from "../model/sheets"
 import { clampLayer } from "../model/stack"
-import { useDock, type DockNode, type DockTab } from "../store/dock"
+import { useDock, type DockTab } from "../store/dock"
 import { COPILOT_WIDTH, TOOLS_WIDTH } from "../store/settings"
 import { uiApi, useUi } from "../store/uiStore"
 import { ReadOnly } from "../ui/form"
+import { AT_RIGHT } from "../ui/canvasInset"
 import { PanelResizer } from "../ui/PanelResizer"
 
 // three.js is large, and the copilot is only needed once its panel opens; load each when it does.
@@ -51,7 +52,7 @@ function StatusBar() {
   if (view === "3d") return null
   const unit = view === "pcb" ? "mm" : ""
   return (
-    <div className="mono pointer-events-none absolute bottom-3 right-3 z-10 flex gap-3 rounded-[8px] bg-surface/90 px-2.5 py-1 text-[11.5px] text-ink-2 shadow-float">
+    <div className={`mono pointer-events-none absolute bottom-3 ${AT_RIGHT} z-10 flex gap-3 rounded-[8px] bg-surface/90 px-2.5 py-1 text-[11.5px] text-ink-2 shadow-float`}>
       <span>
         {cursor ? `${cursor.x.toFixed(view === "pcb" ? 2 : 1)}, ${cursor.y.toFixed(view === "pcb" ? 2 : 1)} ${unit}` : " "}
       </span>
@@ -101,28 +102,25 @@ const tabAvailable = (tab: DockTab) => tab !== "history" || !!projectStorage()?.
 
 /**
  * The right panel: the tool panels as tabs of a dock (`store/dock.ts`, drawn by `panels/Dock.tsx`),
- * opened from the top bar (Tools, or the clock beside Share), as wide as its left edge is dragged
- * (kept in this browser's settings, `toolsWidth`), and never narrower than its groups side by side.
- * `room` is how wide it may go from the width it is drawn at, so the canvas keeps its room.
+ * opened from the top bar (Tools, or the clock beside it). It lies over the canvas's right side, as
+ * Sakura lies over its left, so opening or closing it moves nothing on the canvas (the 3D board
+ * included). As wide as its left edge is dragged (kept in this browser's settings, `toolsWidth`), and
+ * never narrower than its groups side by side; `max` is how wide it may go, so the canvas keeps its room.
  */
-function ToolsColumn({ root, room }: { root: DockNode; room: (drawn: number) => number }) {
-  const saved = useUi((s) => s.settings.toolsWidth)
-  const [dragWidth, setDragWidth] = useState<number | null>(null)
-  const least = Math.max(TOOLS_WIDTH.min, minSize(root, true))
-  const width = Math.max(least, dragWidth ?? saved)
+function ToolsPanel({ width, least, max, onResize }: { width: number; least: number; max: () => number; onResize: (w: number | null) => void }) {
   return (
-    <div className="relative flex shrink-0 border-l border-line bg-surface" style={{ width }}>
+    <div className="absolute inset-y-0 right-0 z-40 flex border-l border-line bg-surface shadow-float" style={{ width }}>
       <Dock Body={TabBody} available={tabAvailable} />
       <PanelResizer
         edge="left"
         label="Resize tool panels"
         width={width}
         min={least}
-        max={(drawn) => Math.min(Math.max(TOOLS_WIDTH.max, least), room(drawn))}
+        max={max}
         initial={TOOLS_WIDTH.initial}
-        onResize={setDragWidth}
+        onResize={onResize}
         onDone={(w) => {
-          setDragWidth(null)
+          onResize(null)
           useUi.getState().updateSettings({ toolsWidth: w })
         }}
       />
@@ -151,7 +149,7 @@ const TabBody = memo(function TabBody({ tab }: { tab: DockTab }) {
   )
 })
 
-/** The canvas keeps at least this much room beside Sakura and the tool panels when either is dragged wider. */
+/** The canvas keeps at least this much room between Sakura and the right panel when either is dragged wider. */
 const MIN_CANVAS = 360
 
 /** However wide Sakura's panel was saved, a narrow canvas still shows this much beside it. */
@@ -176,7 +174,7 @@ export function Editor() {
   const view = useUi((s) => s.view)
   const copilotOpen = useUi((s) => s.copilotOpen)
   const viewer = useProjectStore((s) => s.role === "viewer")
-  // The right panel's tabs; with every tab closed it is gone and the canvas takes the room.
+  // The right panel's tabs; with every tab closed it is gone.
   const dock = useDock((s) => s.root)
   // Sakura's width: the saved one, or where the pointer has it while its edge is dragged.
   const savedWidth = useUi((s) => s.settings.copilotWidth)
@@ -184,13 +182,20 @@ export function Editor() {
   const copilotWidth = dragWidth ?? savedWidth
   const mainRef = useRef<HTMLElement>(null)
   const mainWidth = useDrawnWidth(mainRef)
-  // Sakura as drawn: a width saved in a wider window, or with fewer panels open, gives way to the canvas.
-  const drawnCopilot = mainWidth ? Math.max(0, Math.min(copilotWidth, mainWidth - CANVAS_PEEK)) : copilotWidth
-  // How much of the canvas Sakura's panel lies over: chrome anchored at the canvas's left or centre
-  // is placed beside it (`ui/canvasInset.ts`), and a fit or a jump frames the room left.
+  // The right panel's width: the saved one, or where the pointer has it while its edge is dragged,
+  // never narrower than its groups side by side at their smallest.
+  const savedTools = useUi((s) => s.settings.toolsWidth)
+  const [toolsDrag, setToolsDrag] = useState<number | null>(null)
+  const leastTools = dock ? Math.max(TOOLS_WIDTH.min, minSize(dock, true)) : 0
+  const toolsWidth = Math.max(leastTools, toolsDrag ?? savedTools)
+  // Both panels as drawn: a width saved in a wider window gives way to the canvas, Sakura first.
+  const drawnTools = !dock ? 0 : mainWidth ? Math.max(0, Math.min(toolsWidth, mainWidth - CANVAS_PEEK)) : toolsWidth
+  const drawnCopilot = mainWidth ? Math.max(0, Math.min(copilotWidth, mainWidth - drawnTools - CANVAS_PEEK)) : copilotWidth
+  // How much of the canvas each panel lies over: chrome anchored at the canvas's sides or centre is
+  // placed between them (`ui/canvasInset.ts`), and a fit or a jump frames the room left.
   const inset = copilotOpen ? drawnCopilot : 0
-  // How wide a tool panel may go from the width it is drawn at: the canvas beside Sakura keeps its room.
-  const panelRoom = (drawn: number) => drawn + (mainRef.current?.clientWidth ?? 0) - inset - MIN_CANVAS
+  const insetRight = drawnTools
+  const canvasWidth = () => mainRef.current?.clientWidth ?? 0
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -272,9 +277,14 @@ export function Editor() {
     <div className="flex h-full flex-col">
       <TopBar />
       <SaveNotice />
-      <div className="flex min-h-0 flex-1">
-        <main ref={mainRef} className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden" style={{ "--canvas-inset": `${inset}px` } as CSSProperties}>
-          {/* Sakura lies over the canvas's left side rather than beside it, so opening it moves nothing on the canvas. */}
+      {/* Isolated, so the panels over the canvas stay under the top bar's menus. */}
+      <div className="relative isolate flex min-h-0 flex-1">
+        <main
+          ref={mainRef}
+          className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden"
+          style={{ "--canvas-inset": `${inset}px`, "--canvas-inset-right": `${insetRight}px` } as CSSProperties}
+        >
+          {/* Sakura lies over the canvas's left side rather than beside it, so opening it moves nothing on the canvas; the right panel does the same on the right. */}
           {copilotOpen && (
             <aside
               aria-label="Sakura"
@@ -288,7 +298,7 @@ export function Editor() {
                 label="Resize Sakura"
                 width={drawnCopilot}
                 min={COPILOT_WIDTH.min}
-                max={() => Math.min(COPILOT_WIDTH.max, (mainRef.current?.clientWidth ?? 0) - MIN_CANVAS)}
+                max={() => Math.min(COPILOT_WIDTH.max, canvasWidth() - insetRight - MIN_CANVAS)}
                 initial={COPILOT_WIDTH.initial}
                 onResize={setDragWidth}
                 onDone={(w) => {
@@ -333,7 +343,15 @@ export function Editor() {
           {/* A project with sheets below Main: the sheets as tabs under the schematic, which open and close the tree (⌘B) too. */}
           {view === "schematic" && <SheetTabs />}
         </main>
-        {dock && <ToolsColumn root={dock} room={panelRoom} />}
+        {/* The right panel lies over the canvas's right side, as Sakura over its left. */}
+        {dock && (
+          <ToolsPanel
+            width={drawnTools}
+            least={leastTools}
+            max={() => Math.min(Math.max(TOOLS_WIDTH.max, leastTools), canvasWidth() - inset - MIN_CANVAS)}
+            onResize={setToolsDrag}
+          />
+        )}
       </div>
       <PartEditor />
       <ShortcutsDialog />

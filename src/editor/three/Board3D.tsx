@@ -11,7 +11,7 @@ import { IconButton } from "../../ui/controls"
 import { Tooltip } from "../../ui/Tooltip"
 import { backdropCss, BoardScene, type CameraPreset, type ModelStatus } from "./boardScene"
 import { placedComponents } from "./buildBoard"
-import { AT_LEFT, AT_MIDDLE, OVER_VISIBLE } from "../../ui/canvasInset"
+import { AT_LEFT, AT_MIDDLE, AT_RIGHT, OVER_VISIBLE } from "../../ui/canvasInset"
 
 const REBUILD_DEBOUNCE_MS = 120
 const shell =
@@ -235,7 +235,7 @@ export function Board3D() {
             </div>
           )}
 
-          <div ref={cubeRef} className="absolute right-3 top-3 z-10 h-[104px] w-[104px]" aria-label="View cube: click a face, edge or corner to look from there" />
+          <div ref={cubeRef} className={`absolute ${AT_RIGHT} top-3 z-10 h-[104px] w-[104px]`} aria-label="View cube: click a face, edge or corner to look from there" />
 
           {building && (
             <div role="status" className={`absolute ${AT_MIDDLE} top-16 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
@@ -245,7 +245,7 @@ export function Board3D() {
           )}
 
           {showParts && modelStatus && (modelStatus.loading > 0 || modelStatus.failed.length > 0 || modelStatus.missing.length > 0) && (
-            <div className={`absolute bottom-3 right-3 z-10 flex ${pillShown ? "max-w-[calc(100%-13rem)]" : "max-w-[calc(100%-1.5rem)]"} items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
+            <div className={`absolute bottom-3 ${AT_RIGHT} z-10 flex ${pillShown ? "max-w-[calc(100%_-_13rem_-_var(--canvas-inset-right,0px))]" : "max-w-[calc(100%_-_1.5rem_-_var(--canvas-inset,0px)_-_var(--canvas-inset-right,0px))]"} items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
               {modelStatus.loading > 0 ? (
                 <>
                   <LoaderCircle size={13} className="animate-spin" />
@@ -273,7 +273,7 @@ export function Board3D() {
           )}
 
           {project && placedCount === 0 && (
-            <div className="pointer-events-none absolute bottom-6 left-[var(--canvas-inset,0px)] right-0 flex justify-center px-4">
+            <div className="pointer-events-none absolute bottom-6 left-[var(--canvas-inset,0px)] right-[var(--canvas-inset-right,0px)] flex justify-center px-4">
               <p className="rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur">
                 Place parts on the PCB to see them here.
               </p>

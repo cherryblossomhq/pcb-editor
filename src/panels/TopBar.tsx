@@ -1,4 +1,4 @@
-import { Download, Eye, History, Redo2, Undo2, UserPlus } from "lucide-react"
+import { Download, Eye, History, Redo2, Undo2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
@@ -13,7 +13,7 @@ import { Collaborators, OfflinePill } from "./Collaborators"
 import { toggleTab } from "./Dock"
 import { ExportDialogHost } from "./ExportDialog"
 import { SettingsMenu } from "./SettingsMenu"
-import { ShareDialog } from "./ShareDialog"
+import { ShareButton, ShareDialog } from "./ShareDialog"
 import { ToolsMenu } from "./ToolsMenu"
 
 /** The logo and the name at the top bar's left end, where a click leads back to every project. */
@@ -121,11 +121,6 @@ export function TopBar() {
         <OfflinePill />
         <Collaborators />
         <ToolsMenu />
-        {canShare && (
-          <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
-            <UserPlus size={17} />
-          </IconButton>
-        )}
         {hasHistory && (
           // A tab of the right panel, with the tools; lit while it shows.
           <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
@@ -143,6 +138,7 @@ export function TopBar() {
           <Redo2 size={17} />
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
+        {canShare && <ShareButton onClick={() => setSharing(true)} />}
         <SettingsMenu onShortcuts={() => uiApi().setShortcutsOpen(true)} />
         <AccountMenu />
       </div>

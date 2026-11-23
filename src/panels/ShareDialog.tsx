@@ -6,6 +6,7 @@ import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { MemberRole, ShareInvite, ShareMember, SharingSource, SharingState } from "../store/sharing"
 import { Avatar } from "../ui/Avatar"
 import { Button, IconButton } from "../ui/controls"
+import { Tooltip } from "../ui/Tooltip"
 
 /**
  * Sharing the open project: invite people by email as editors or viewers, see who has it, (for the
@@ -557,3 +558,14 @@ function CopyProjectLink({ url }: { url: string }) {
 }
 
 const listOf = (items: string[]) => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`)
+
+/** The top bar's Share button, between Redo and Settings: brand-coloured, as the way to bring someone in. */
+export function ShareButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Tooltip label="Share" hint="Invite people by email, or share a link, to work on this board with you">
+      <button onClick={onClick} className="flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-ctl)] bg-brand px-3 text-[12.5px] font-[650] text-white transition-[filter] hover:brightness-110">
+        Share
+      </button>
+    </Tooltip>
+  )
+}

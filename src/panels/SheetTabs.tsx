@@ -92,7 +92,7 @@ export function SheetTabs() {
   }
 
   return (
-    <nav ref={nav} aria-label="Sheet tabs" className="relative flex h-9 shrink-0 items-center gap-1 border-t border-line bg-chrome pl-[calc(var(--canvas-inset,0px)_+_0.25rem)] pr-2">
+    <nav ref={nav} aria-label="Sheet tabs" className="relative flex h-9 shrink-0 items-center gap-1 border-t border-line bg-chrome pl-[calc(var(--canvas-inset,0px)_+_0.25rem)] pr-[calc(var(--canvas-inset-right,0px)_+_0.5rem)]">
       {several && (
         <>
           <div ref={menu} className="relative">

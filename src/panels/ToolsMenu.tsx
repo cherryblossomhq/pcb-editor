@@ -15,7 +15,7 @@ export const toolShortcut = (panel: ToolPanel) => TAB_INFO[panel].shortcut
 /** The tool panel a key (lowercased, pressed alone) shows or hides: I for Inspect, P for Parts. */
 export const panelForKey = (key: string) => (Object.keys(TAB_INFO) as ToolPanel[]).find((p) => TAB_INFO[p].shortcut?.toLowerCase() === key)
 
-/** The menu's order, the tools used most first. Version history is a button of its own beside Share (`TopBar`). */
+/** The menu's order, the tools used most first. Version history is a button of its own beside Export (`TopBar`). */
 const MENU: ToolPanel[] = ["inspect", "parts", "checks"]
 
 /** A tool panel's own actions: its tab names it and closes it, so they go at the right of its group's tabs. */
@@ -24,7 +24,7 @@ export function PanelHeader({ children }: { children?: ReactNode }) {
 }
 
 /**
- * The top bar's Tools menu, on the right before Share: Inspect, the parts library and Rule checks,
+ * The top bar's Tools menu, on the right before Version history and Export: Inspect, the parts library and Rule checks,
  * each a tab of the right panel that the menu shows or hides, and Reset layout, which puts the right
  * panel back as it first opens.
  */

@@ -26,7 +26,7 @@ export function PreviewBanner() {
     <div
       role="status"
       aria-label="Viewing an older version"
-      className={`absolute ${AT_MIDDLE} top-3 z-20 flex max-w-[min(720px,calc(100%_-_24px_-_var(--canvas-inset,0px)))] -translate-x-1/2 flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-3 py-2 text-[12.5px] shadow-float`}
+      className={`absolute ${AT_MIDDLE} top-3 z-20 flex max-w-[min(720px,calc(100%_-_24px_-_var(--canvas-inset,0px)_-_var(--canvas-inset-right,0px)))] -translate-x-1/2 flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-3 py-2 text-[12.5px] shadow-float`}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <History size={15} className="shrink-0 text-brand" />
