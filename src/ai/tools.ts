@@ -1890,6 +1890,11 @@ const setBoardTool: ToolSpec = {
       changed.push(preset ? `${preset.label} mounting holes` : "no mounting holes")
     }
     // The fab decides the stackup, the thickness and the rules first; the fields given with it then win, and get_design's fab_issues says what no longer matches.
+    // The thickness and copper given pick the fab's stackup and size its rows: "PCBWay, 1 mm thick" takes its 1 mm stackup, not the old thickness's.
+    const sized = (q: Project): Project =>
+      given.has("thickness") || given.has("copperWeight")
+        ? { ...q, board: { ...q.board, ...(given.has("thickness") ? { thickness: b.thickness } : {}), ...(given.has("copperWeight") ? { copperWeight: b.copperWeight } : {}) } }
+        : q
     let base = layered ?? project
     if (input.fab === "none") {
       base = forgetFab(base)
@@ -1897,13 +1902,14 @@ const setBoardTool: ToolSpec = {
     } else if (input.fab !== undefined || input.fab_stackup !== undefined) {
       const id = input.fab === undefined ? base.board.fab?.id : String(input.fab)
       if (!id) return fail(project, "fab_stackup is a stackup of the board's fab: give fab too")
-      const res = applyFab(base, id, { stackup: input.fab_stackup === undefined ? undefined : String(input.fab_stackup) })
+      const res = applyFab(sized(base), id, { stackup: input.fab_stackup === undefined ? undefined : String(input.fab_stackup) })
       if ("error" in res) return fail(project, res.error)
       base = res.project
       changed.push(...res.changed)
     } else if (layered && base.board.fab) {
-      const refit = refitFab(base, copperLayers(project.board).length)
-      if (refit !== base) changed.push(`${boardFab(refit.board)?.fab.name}'s ${refit.board.fab?.stackup} stackup`)
+      const from = sized(base)
+      const refit = refitFab(from, copperLayers(project.board).length)
+      if (refit !== from) changed.push(`${boardFab(refit.board)?.fab.name}'s ${refit.board.fab?.stackup} stackup`)
       base = refit
     }
     const board = { ...base.board }

@@ -218,6 +218,18 @@ describe("set_board fab", () => {
     expect(JSON.parse(runTool(out.project, "get_design", {}).result).board_mm.fab_issues.join()).toContain("1.2 mm")
   })
 
+  it("a thickness or copper given with the fab picks its stackup for them and sizes its rows", () => {
+    const four = runTool(layered(4), "set_board", { fab: "pcbway", thickness: 1 })
+    expect([four.project.board.fab?.stackup, four.project.board.thickness]).toEqual(["PCBWay 4L 1mm", 1])
+    expect(fabIssues(four.project)).toEqual([])
+    const two = runTool(createProject("t"), "set_board", { fab: "jlcpcb", thickness: 0.8, copper_oz: 2 })
+    expect([two.project.board.thickness, two.project.board.copperWeight]).toEqual([0.8, 2])
+    expect(fabIssues(two.project)).toEqual([])
+    const six = runTool(runTool(createProject("t"), "set_board", { fab: "pcbway" }).project, "set_board", { copper_layers: 6, thickness: 1.2 })
+    expect(six.project.board.fab?.stackup).toBe("PCBWay 6L 1.2mm")
+    expect(fabIssues(six.project)).toEqual([])
+  })
+
   it("copper_layers with a fab set takes the fab's stackup for the new count", () => {
     const p = runTool(createProject("t"), "set_board", { fab: "jlcpcb" }).project
     const out = runTool(p, "set_board", { copper_layers: 6 })
