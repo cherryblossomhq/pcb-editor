@@ -324,6 +324,7 @@ const REWORDED: Record<string, (why: string) => string> = {
   "unconnected-pins-marked": (why) => why.replace(/^KiCad puts no net on these pads, which is how a pin left unconnected looks\./, "Nothing connects to these pads."),
   "zones-in-parts": (why) => why.replace(", as KiCad's do,", ","),
   "rules-from-project-file": (why) => why.replace("Brought in from the project file (.kicad_pro):", "Brought in from the design's rules:"),
+  "lone-labels-accepted": (why) => why.replace(/In KiCad that is how a net with one pad looks \(.*?by hand\), /, "That is how a net with one pad looks in the design, "),
 }
 const reword = (l: EntryLine): EntryLine => (REWORDED[l.code] ? { ...l, why: REWORDED[l.code](l.why) } : l)
 
