@@ -64,5 +64,10 @@ describe("EAGLE's values", () => {
     expect(eagleText("!CS!/SCK")).toBe("~{CS}/SCK")
     expect(eagleText("Hello\\!")).toBe("Hello!")
     expect(eagleText("plain")).toBe("plain")
+    // a `!` before a space, a closing bracket or a quote, or at the end, is a plain `!`, and a comma ends an overbar
+    expect(eagleText("Hello!")).toBe("Hello!")
+    expect(eagleText("WARNING! 230V")).toBe("WARNING! 230V")
+    expect(eagleText("(!)")).toBe("(!)")
+    expect(eagleText("!WR,!RD")).toBe("~{WR},~{RD}")
   })
 })

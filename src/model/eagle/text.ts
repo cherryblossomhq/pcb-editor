@@ -42,8 +42,40 @@ export function textPose(align: string, rot: Rot, parent: Rot): TextPose {
   return { angle: normDeg(deg), h, v, mirror }
 }
 
-/** EAGLE's text markup in KiCad's: `!RESET!` (an overbar from one `!` to the next, or to the end) is `~{RESET}`, and `\!` is a plain `!`. An overbar over nothing is dropped. */
-export const eagleText = (s: string): string => markup(s).replace(/~\{\}/g, "")
+/**
+ * EAGLE's text markup in KiCad's: `!RESET!` (an overbar from one `!` to the next, a comma or the end) is `~{RESET}`, and `\!` is a plain `!`. A `!`
+ * before a space, a closing bracket or a quote, or at the end, is a plain `!` too ("Hello!", "WARNING! 230V"), as EAGLE draws it and KiCad's own
+ * importer reads it. An overbar over nothing is dropped.
+ */
+export const eagleText = (s: string): string => textMarkup(s).replace(/~\{\}/g, "")
+
+/** A `!` that would open an overbar is a plain `!` when one of these follows it. */
+const PLAIN_AFTER = " )]}'\""
+
+function textMarkup(s: string): string {
+  if (!s.includes("!")) return s
+  let out = ""
+  let open = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === "\\" && s[i + 1] === "!") {
+      out += "!"
+      i++
+    } else if (c === "!") {
+      if (open) {
+        out += "}"
+        open = false
+      } else if (i + 1 < s.length && !PLAIN_AFTER.includes(s[i + 1])) {
+        out += "~{"
+        open = true
+      } else out += "!"
+    } else if (c === "," && open) {
+      out += "},"
+      open = false
+    } else out += c
+  }
+  return open ? `${out}}` : out
+}
 
 function markup(s: string): string {
   if (!s.includes("!")) return s
