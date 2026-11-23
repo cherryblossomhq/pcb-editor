@@ -136,6 +136,23 @@ describe("the top bar beside Tools", () => {
   const button = (name: string) => host.querySelector<HTMLButtonElement>(`header button[aria-label="${name}"]`)
   const order = () => [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
 
+  it("puts Tools, Share, Version history and Export on the right, after the views, a line before Undo and Redo", () => {
+    connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
+    act(() => root.render(<TopBar />))
+    const buttons = [...host.querySelectorAll("header button")]
+    const names = buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent)
+    const tools = names.indexOf("Tools")
+    expect(names.indexOf("3D")).toBeLessThan(tools)
+    expect(names.slice(tools, tools + 6)).toEqual(["Tools", "Share", "Version history", "Export", "Undo", "Redo"])
+    // The Tools button has no outline of its own, as the icon buttons beside it have none.
+    expect(buttons[tools].className).not.toMatch(/\bborder\b/)
+    const [exportButton, undo] = [button("Export")!, button("Undo")!]
+    const line = [...host.querySelectorAll("header span.w-px")].find(
+      (s) => exportButton.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING && s.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(line).toBeTruthy()
+  })
+
   it("has Share, Version history and Export as buttons of their own, in that order, where storage keeps a history and shares", () => {
     dockApi().setLayout({ kind: "split", id: "c", dir: "col", sizes: [0.5, 0.5], children: [
       { kind: "group", id: "top", tabs: ["inspect"], active: "inspect" },

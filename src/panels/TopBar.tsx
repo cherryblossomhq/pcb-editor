@@ -116,28 +116,26 @@ export function TopBar() {
         ]}
       />
 
-      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not Tools, which would slide over the views and Undo. */}
-      <div className="flex flex-1 items-center gap-1.5">
-        {/* Tools, Share, Version history and Export, centred in the room between the views and Undo (pr-1.5 evens the header's wider gap on the left). */}
-        <div className="flex flex-1 items-center justify-center gap-1 pr-1.5">
-          <ToolsMenu />
-          {canShare && (
-            <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
-              <UserPlus size={17} />
-            </IconButton>
-          )}
-          {hasHistory && (
-            // A tab of the right panel, with the tools; lit while it shows.
-            <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
-              <History size={17} />
-            </IconButton>
-          )}
-          <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
-            <Download size={17} />
-          </IconButton>
-        </div>
+      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not these, which would slide over the views. */}
+      <div className="flex flex-1 items-center justify-end gap-1.5">
         <OfflinePill />
         <Collaborators />
+        <ToolsMenu />
+        {canShare && (
+          <IconButton label="Share" hint="Invite people, or share the project's link" onClick={() => setSharing(true)}>
+            <UserPlus size={17} />
+          </IconButton>
+        )}
+        {hasHistory && (
+          // A tab of the right panel, with the tools; lit while it shows.
+          <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
+            <History size={17} />
+          </IconButton>
+        )}
+        <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
+          <Download size={17} />
+        </IconButton>
+        <span className="mx-1 h-4 w-px shrink-0 bg-line" />
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
           <Undo2 size={17} />
         </IconButton>

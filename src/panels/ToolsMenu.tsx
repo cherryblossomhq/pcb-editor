@@ -24,7 +24,7 @@ export function PanelHeader({ children }: { children?: ReactNode }) {
 }
 
 /**
- * The top bar's Tools menu, between the views and Share: Inspect, the parts library and Rule checks,
+ * The top bar's Tools menu, on the right before Share: Inspect, the parts library and Rule checks,
  * each a tab of the right panel that the menu shows or hides, and Reset layout, which puts the right
  * panel back as it first opens.
  */
@@ -40,7 +40,7 @@ export function ToolsMenu() {
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className={`flex h-8 items-center gap-1 whitespace-nowrap rounded-[var(--radius-ctl)] border border-line pl-3 pr-2 text-[12.5px] font-[650] text-ink transition-colors ${open ? "bg-chrome-2" : "bg-surface hover:bg-chrome"}`}
+          className={`flex h-8 items-center gap-1 whitespace-nowrap rounded-[var(--radius-ctl)] pl-2.5 pr-1.5 text-[12.5px] font-[650] text-ink transition-colors ${open ? "bg-chrome-2" : "hover:bg-chrome-2"}`}
         >
           Tools
           <ChevronDown size={14} className={`text-ink-3 transition-transform ${open ? "rotate-180" : ""}`} />
