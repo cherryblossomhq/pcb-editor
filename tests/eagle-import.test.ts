@@ -222,6 +222,14 @@ describe("an EAGLE board's classes and keepouts", () => {
     expect(c.notes.find((n) => /stub of the board outline/.test(n.object))?.object).toBe("1 stub of the board outline")
   })
 
+  it("fills EAGLE's own placeholders on the board: the drawing's name, and no date it cannot know", () => {
+    const text = blinky.replace('<text x="38" y="2" size="1.27" layer="22" rot="MR0">REV A</text>', '<text x="38" y="2" size="1.27" layer="22" rot="MR0">REV A</text>\n<text x="5" y="5" size="1" layer="21">&gt;DRAWING_NAME</text>\n<text x="5" y="8" size="1" layer="21">&gt;LAST_DATE_TIME</text>')
+    const c = convertEagle({ board: { path: "boards/blinky.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })
+    expect(c.board!.text).toMatch(/\(gr_text "blinky"/)
+    expect(c.board!.text).not.toMatch(/DRAWING_NAME|LAST_DATE_TIME/)
+    expect(c.notes.find((n) => /date EAGLE fills in/.test(n.object))?.object).toBe("1 text showing a date EAGLE fills in (>LAST_DATE_TIME)")
+  })
+
   it("keeps a class's clearance to the default class that class's own, not every net's", () => {
     const text = blinky.replace('<clearance class="1" value="0.3"/>', '<clearance class="0" value="2"/>\n<clearance class="1" value="0.3"/>')
     const c = convertEagle({ board: { path: "hv.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })

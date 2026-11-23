@@ -17,7 +17,16 @@ export const BOARD_VERSION = 20241229
 export interface BoardOptions {
   /** The schematic path of each element's symbol (`/<sheet uuid>/<symbol uuid>`), by element name in upper case (EAGLE compares names without case), so footprints link to symbols by path. */
   paths?: ReadonlyMap<string, string>
+  /** The drawing's name, which EAGLE's `>DRAWING_NAME` shows: the board file's, without its extension. */
+  drawingName?: string
 }
+
+/**
+ * What EAGLE shows for one of its own placeholders, which it fills itself rather than from an attribute: the drawing's name, or null for the
+ * dates it was saved and plotted, which the file does not hold. Undefined for any other name.
+ */
+const builtInText = (key: string, drawingName: string): string | null | undefined =>
+  key === "DRAWING_NAME" ? drawingName : key === "LAST_DATE_TIME" || key === "PLOT_DATE_TIME" ? null : undefined
 
 const MASK_DEFAULT = 0.1016 // 4 mil, EAGLE's default stop frame
 
@@ -205,6 +214,9 @@ const descriptionText = (html: string) =>
 const RESERVED_FIELDS: Record<string, string> = { datasheet: "Datasheet", description: "Description", footprint: "Footprint", reference: "Reference", value: "Value" }
 
 export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: BoardOptions = {}): string {
+  const drawingName = opts.drawingName ?? ""
+  const dateLeftOut = (raw: string) =>
+    notes.add("placeholder-date", (n) => ({ object: `${counted(n, "text")} showing a date EAGLE fills in (${raw})`, why: "EAGLE writes the date the board was saved or plotted there, which the file does not hold; they were left out." }))
   const stack = copperStack(board)
   const rules = readRules(board)
   const id = ids("eagle-board")
@@ -490,11 +502,16 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
         // EAGLE fills a placeholder from the part's attribute of that name, else the board's.
         const key = raw.slice(1).toUpperCase()
         const a = attrByName.get(key) ?? (board.attributes.has(key) ? { value: board.attributes.get(key)! } : undefined)
-        if (!a?.value) {
+        const builtIn = a?.value ? undefined : builtInText(key, drawingName)
+        if (builtIn === null) {
+          dateLeftOut(raw)
+          continue
+        }
+        if (!a?.value && builtIn === undefined) {
           notes.add("placeholder", (n) => ({ object: `${counted(n, "package text")} naming an attribute the part does not have (${raw})`, why: "EAGLE draws nothing for such a text, and neither does the board." }))
           continue
         }
-        shown = a.value
+        shown = a?.value || builtIn!
       }
       body.push(textNode("fp_text", shown, f.local({ x: t.x, y: t.y }), textPose(t.align, t.rot, e.rot), layer, t, ["user"]))
     }
@@ -701,9 +718,14 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
       unmapped(t.layer, "text")
       continue
     }
-    // A board text that is a placeholder (`>REV`) shows the board's attribute of that name.
+    // A board text that is a placeholder (`>REV`) shows the board's attribute of that name, or what EAGLE fills in itself (`>DRAWING_NAME`).
     const placeholder = /^>(\S+)$/.exec(t.text.trim())?.[1]?.toUpperCase()
-    const shown = placeholder && board.attributes.has(placeholder) ? board.attributes.get(placeholder)! : t.text
+    const builtIn = placeholder && !board.attributes.has(placeholder) ? builtInText(placeholder, drawingName) : undefined
+    if (builtIn === null) {
+      dateLeftOut(t.text.trim())
+      continue
+    }
+    const shown = placeholder && board.attributes.has(placeholder) ? board.attributes.get(placeholder)! : (builtIn ?? t.text)
     graphics.push(textNode("gr_text", shown, kp({ x: t.x, y: t.y }), textPose(t.align, t.rot, NO_PARENT), layer, t))
   }
   for (const layer of [RESTRICT.top, RESTRICT.bottom, RESTRICT.via]) for (const ring of keepoutRings(restrictPlain, layer)) zones.push(keepoutZone(ring, layer, boardMap))

@@ -96,7 +96,7 @@ export function convertEagle(input: ForeignInput): ConvertedDesign {
       notes.once("schematic-failed", "the schematic", `It could not be converted (${e instanceof Error ? e.message.split("\n")[0] : String(e)}), so the board came in alone, with a schematic drawn from its connections.`)
     }
   }
-  const board = boardDoc?.board ? { path: `${base}.kicad_pcb`, text: writeBoard(boardDoc, boardDoc.board, notes, { paths }) } : null
+  const board = boardDoc?.board ? { path: `${base}.kicad_pcb`, text: writeBoard(boardDoc, boardDoc.board, notes, { paths, drawingName: stem((input.board ?? given[0]).path) }) } : null
   // The design rules and net classes belong to the board, and are read with it.
   const project = boardDoc?.board ? writeProject(boardDoc.board, notes, base) : null
   return { board, schematics, project, notes: notes.list(), generator }
