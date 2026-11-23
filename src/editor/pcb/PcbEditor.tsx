@@ -446,15 +446,21 @@ export function PcbEditor() {
   const designators = getDesignators(project)
   const imagesRead = useImages(project.images)
 
-  // Place the parts this tab added in the schematic since the last visit. Not someone else's: an assistant over MCP places
-  // parts one call at a time, and a tab that placed every unplaced part as its PCB view opened put all the ones it hadn't
-  // reached yet on the board between two of its calls. Those wait, and the toolbar offers to place them. Not for a viewer, who can't.
+  // Place the parts this tab added in the schematic since the last visit: as the view opens, and as it takes the keys, since
+  // it can stay open beside the schematic in the dock. Not on every edit, nor as it hands the keys on: an undone placement
+  // would be placed again. Not someone else's: an assistant over MCP places parts one call at a time, and a tab that placed
+  // every unplaced part as its PCB view opened put all the ones it hadn't reached yet on the board between two of its calls.
+  // Those wait, and the toolbar offers to place them. Not for a viewer, who can't.
+  const hasKeys = useUi((s) => s.view === "pcb")
+  const opened = useRef(false)
   useEffect(() => {
+    if (opened.current && !hasKeys) return
+    opened.current = true
     const p = projectApi().project
     if (!p || projectApi().role === "viewer") return
     const mine = new Set(unplacedParts(p).filter((c) => isCreatedHere(c.id)).map((c) => c.id))
     if (mine.size) projectApi().commit((x) => autoPlacePcb(x, false, { only: mine }))
-  }, [])
+  }, [hasKeys])
 
   useEffect(() => {
     const vp = vpRef.current
