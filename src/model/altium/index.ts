@@ -36,7 +36,8 @@ function openDocument(file: ForeignFile, kind: "board" | "schematic"): Map<strin
   try {
     return readCfb(file.bytes)
   } catch (e) {
-    if (e instanceof CfbError) throw new ForeignReadError(`${name} could not be read: the file is damaged (${e.message}).`)
+    // A RangeError is a read past what the bytes hold, or a size no array can take: damage too.
+    if (e instanceof CfbError || e instanceof RangeError) throw new ForeignReadError(`${name} could not be read: the file is damaged (${e.message}).`)
     throw e
   }
 }
@@ -44,20 +45,19 @@ function openDocument(file: ForeignFile, kind: "board" | "schematic"): Map<strin
 /** A failure to read a document's records, as the sentence for the user. */
 function damaged(file: ForeignFile, e: unknown): ForeignReadError {
   if (e instanceof ForeignReadError) return e
-  if (e instanceof AltiumFormatError) return new ForeignReadError(`${baseName(file.path)} could not be read: ${e.message}. The file may be damaged or from a version of Altium this importer does not know.`)
+  if (e instanceof AltiumFormatError || e instanceof RangeError) return new ForeignReadError(`${baseName(file.path)} could not be read: ${e.message}. The file may be damaged or from a version of Altium this importer does not know.`)
   throw e
 }
 
-/** "Altium Designer 23.6 or later", from the newest Altium release whose features the board records. */
-function generatorOf(pcb: AltiumPcb | null, sheets: AltiumSheet[]): string {
+/** "Altium Designer 23.6 or later", from the newest Altium release whose features the board records; a schematic does not say. */
+function generatorOf(pcb: AltiumPcb | null): string {
   const release = pcb?.release
   if (release) {
     const r = /^Release\s+(\d+(?:\.\d+)?)/i.exec(release)
     if (r) return `Altium Designer ${r[1]} or later`
     if (/^(Summer|Winter)\s+\d+$/i.test(release)) return `Altium Designer ${release} or later`
   }
-  const version = sheets.map((s) => s.version).find((v) => v)
-  return version ? `Altium Designer (${version})` : "Altium Designer"
+  return "Altium Designer"
 }
 
 export function convertAltium(input: ForeignInput): ConvertedDesign {
@@ -112,5 +112,5 @@ export function convertAltium(input: ForeignInput): ConvertedDesign {
   const board = pcb ? writeBoard(pcb, notes, name, schematics.length ? netNames : new Map(), schematicRefs) : null
   const boardFile: GeneratedFile | null = board ? { path: `${name}.kicad_pcb`, text: board.text } : null
   const projectFile: GeneratedFile | null = board ? { path: `${name}.kicad_pro`, text: board.project } : null
-  return { board: boardFile, schematics, project: projectFile, notes: notes.list(), generator: generatorOf(pcb, sheets) }
+  return { board: boardFile, schematics, project: projectFile, notes: notes.list(), generator: generatorOf(pcb) }
 }

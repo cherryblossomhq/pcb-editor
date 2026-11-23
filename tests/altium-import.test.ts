@@ -4,7 +4,7 @@ import { altiumFiles } from "../src/export/altium"
 import { writeCfb } from "../src/export/altium/cfb"
 import { Bytes, propRecord, props } from "../src/export/altium/records"
 import { convertAltium } from "../src/model/altium"
-import { readCfb } from "../src/model/altium/cfb"
+import { CfbError, readCfb } from "../src/model/altium/cfb"
 import { readPcbDoc } from "../src/model/altium/pcbDoc"
 import { kicadReference, overbar } from "../src/model/altium/text"
 import { computeConnectivity } from "../src/model/connectivity"
@@ -349,5 +349,67 @@ describe("Altium import: records", () => {
     expect(overbar("\\RTS")).toBe("RTS")
     expect(kicadReference("12")).toBe("UNK12")
     expect(kicadReference("R3")).toBe("R3")
+  })
+})
+
+describe("Altium import: schematic texts and sheet files", () => {
+  /** A schematic of records written by hand, in a compound file. */
+  const schDoc = (records: [string, string][][]) => {
+    const w = new Bytes()
+    propRecord(w, props([["HEADER", "Protel for Windows - Schematic Capture Binary File Version 5.0"], ["WEIGHT", String(records.length)]]))
+    for (const r of records) propRecord(w, props(r))
+    return writeCfb({ FileHeader: w.done() })
+  }
+  /** A one-pin part at index `first`: its designator turned a half turn, and a text inside its symbol turned a quarter turn. */
+  const part = (ref: string, first: number): [string, string][][] => [
+    [["RECORD", "1"], ["LIBREFERENCE", "RES"], ["CURRENTPARTID", "1"], ["PARTCOUNT", "2"], ["LOCATION.X", "100"], ["LOCATION.Y", "100"]],
+    [["RECORD", "2"], ["OWNERINDEX", String(first)], ["OWNERPARTID", "1"], ["LOCATION.X", "100"], ["LOCATION.Y", "100"], ["PINLENGTH", "2"], ["DESIGNATOR", "1"], ["NAME", "A"]],
+    [["RECORD", "34"], ["OWNERINDEX", String(first)], ["TEXT", ref], ["LOCATION.X", "110"], ["LOCATION.Y", "110"], ["ORIENTATION", "2"], ["JUSTIFICATION", "0"]],
+    [["RECORD", "4"], ["OWNERINDEX", String(first)], ["OWNERPARTID", "1"], ["TEXT", "HELLO"], ["LOCATION.X", "105"], ["LOCATION.Y", "105"], ["ORIENTATION", "1"]],
+  ]
+  const top = schDoc([
+    ...part("R1", 0),
+    [["RECORD", "15"], ["LOCATION.X", "300"], ["LOCATION.Y", "300"], ["XSIZE", "50"], ["YSIZE", "50"]],
+    [["RECORD", "32"], ["OWNERINDEX", "4"], ["TEXT", "Child"]],
+    [["RECORD", "33"], ["OWNERINDEX", "4"], ["TEXT", "Sheets\\Child.SchDoc"]],
+  ])
+  const out = convertAltium({ board: null, schematics: [{ path: "p/Top.SchDoc", bytes: top }, { path: "p/Sheets/Child.SchDoc", bytes: schDoc(part("R2", 0)) }], project: null })
+  const text = out.schematics.map((f) => f.text).join("\n")
+
+  it("finds a sheet symbol's file by a name with a folder in it, which is no overbar", () => {
+    expect(out.notes).toEqual([])
+    expect(out.schematics.map((f) => f.path)).toEqual(["Top.kicad_sch", "Child.kicad_sch"])
+  })
+
+  it("turns a text inside a symbol in tenths of a degree, as KiCad reads it there", () => {
+    expect(text).toMatch(/\(text "HELLO"\s+\(at [\d.-]+ [\d.-]+ 900\)/)
+  })
+
+  it("anchors a text Altium turns a half turn at its other corner, upright", () => {
+    expect(text).toMatch(/\(property "Reference" "R1"\s+\(at [\d.-]+ [\d.-]+ 0\)[\s\S]*?\(justify right top\)/)
+  })
+})
+
+describe("Altium import: a damaged compound file", () => {
+  const good = () => writeCfb({ FileHeader: Uint8Array.of(1, 2, 3), Board6: { Data: new Uint8Array(5000) } })
+
+  it("says a FAT list that runs on without end is damage", () => {
+    const bad = good()
+    const v = new DataView(bad.buffer, bad.byteOffset, bad.byteLength)
+    v.setUint32(0x2c, 0xffffffff, true)
+    v.setUint32(0x44, 0, true)
+    v.setUint32(0x48, 0xffffffff, true)
+    v.setUint32(512 + 508, 0, true)
+    expect(() => readCfb(bad)).toThrow(CfbError)
+  })
+
+  it("says a stream larger than the file is damage, before making room for it", () => {
+    const bad = good()
+    const v = new DataView(bad.buffer, bad.byteOffset, bad.byteLength)
+    // the root entry, first in the directory: its size, which is the mini stream's
+    const dir = (v.getUint32(0x30, true) + 1) * 512
+    v.setUint32(dir + 120, 0xfffffff0, true)
+    expect(() => readCfb(bad)).toThrow(CfbError)
+    expect(() => convertAltium({ board: { path: "b.PcbDoc", bytes: bad }, schematics: [], project: null })).toThrow(ForeignReadError)
   })
 })

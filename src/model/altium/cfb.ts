@@ -31,7 +31,8 @@ export function readCfb(bytes: Uint8Array): Map<string, Uint8Array> {
   const sectorSize = 1 << sectorShift
   const miniSize = 1 << miniShift
   const sectorCount = Math.max(0, Math.floor((bytes.length - sectorSize) / sectorSize) + (bytes.length % sectorSize ? 1 : 0))
-  const fatSectors = u32(0x2c)
+  // No table can have more sectors than the file has: a damaged header that says so would otherwise read on without end.
+  const fatSectors = Math.min(u32(0x2c), sectorCount)
   const firstDir = u32(0x30)
   const cutoff = u32(0x38)
   const firstMiniFat = u32(0x3c)
@@ -49,8 +50,11 @@ export function readCfb(bytes: Uint8Array): Map<string, Uint8Array> {
   const fatList: number[] = []
   for (let i = 0; i < 109 && fatList.length < fatSectors; i++) fatList.push(u32(0x4c + i * 4))
   const perDifat = sectorSize / 4 - 1
+  const difatSeen = new Set<number>()
   for (let d = 0; d < difatCount && fatList.length < fatSectors; d++) {
     if (difatSector === END_OF_CHAIN || difatSector === FREE) break
+    if (difatSeen.has(difatSector)) throw new CfbError("a broken sector chain")
+    difatSeen.add(difatSector)
     const base = sectorAt(difatSector)
     for (let i = 0; i < perDifat && fatList.length < fatSectors; i++) fatList.push(u32(base + i * 4))
     difatSector = u32(base + perDifat * 4)
@@ -74,6 +78,8 @@ export function readCfb(bytes: Uint8Array): Map<string, Uint8Array> {
     return out
   }
   const readChain = (first: number, size: number): Uint8Array => {
+    // A stream is never larger than the file that holds it: a size past that is damage, said before it is made room for.
+    if (size > bytes.length) throw new CfbError("a stream is larger than the file")
     const out = new Uint8Array(size)
     let at = 0
     for (const s of chainOf(fat, first, sectorCount)) {
@@ -128,6 +134,7 @@ export function readCfb(bytes: Uint8Array): Map<string, Uint8Array> {
   const miniFat = new Uint32Array(miniFatBytes.length / 4)
   for (let i = 0; i < miniFat.length; i++) miniFat[i] = miniFatView.getUint32(i * 4, true)
   const readMini = (first: number, size: number): Uint8Array => {
+    if (size > miniStream.length) throw new CfbError("a short stream is larger than the mini stream")
     const out = new Uint8Array(size)
     let at = 0
     for (const s of chainOf(miniFat, first, Math.ceil(miniStream.length / miniSize))) {

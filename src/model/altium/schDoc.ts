@@ -68,7 +68,6 @@ export interface AltiumSheet {
   path: string
   /** The file's name with no folder or extension. */
   name: string
-  version: string | null
   records: SchRecord[]
   /** The sheet's own record (page size, fonts), when it has one. */
   sheet: Props | null
@@ -127,15 +126,21 @@ function sheetOf(header: Props, lists: (Props | null)[], path: string, expect: R
       return
     }
     const type = props.int("RECORD", -1)
-    const p = type === SCH.label ? props : withOverbars(props)
+    const p = PLAIN_TEXT.has(type) ? props : withOverbars(props)
     records.push({ index, type, props: p, owner: p.int("OWNERINDEX", -1), ownerPart: p.int("OWNERPARTID", -1), displayMode: p.int("OWNERPARTDISPLAYMODE", 0) })
     if (type === SCH.sheet) sheet = p
   })
   const name = (path.split("/").pop() ?? path).replace(/\.[^.]*$/, "")
-  return { path, name, version: null, records, sheet }
+  return { path, name, records, sheet }
 }
 
-/** KiCad reads Altium's overbar in a record's designator, name and text, except a free text's (`RECORD=4`). */
+/**
+ * The records whose text is the user's own words or a file's name, where a backslash is a backslash (`Sheets\Power.SchDoc`, a datasheet's path):
+ * a free text, a text frame, a note, a sheet symbol's file name and a parameter's value.
+ */
+const PLAIN_TEXT = new Set<number>([SCH.label, SCH.textFrame, SCH.note, SCH.fileName, SCH.parameter])
+
+/** KiCad reads Altium's overbar in a record's designator, name and text, except in the records of `PLAIN_TEXT`. */
 function withOverbars(p: Props): Props {
   let changed = false
   const map = new Map<string, string>()

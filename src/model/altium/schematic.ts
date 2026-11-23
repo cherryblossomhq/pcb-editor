@@ -514,11 +514,7 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
       const fields: Sx[] = []
       const field = (name: string, value: string, rec: SchRecord | null, hidden: boolean) => {
         const pos = rec ? { x: coord(rec.props, "LOCATION.X"), y: coord(rec.props, "LOCATION.Y") } : at
-        const angle = rec ? 90 * (rec.props.int("ORIENTATION") % 2) : 0
-        const j = rec ? rec.props.int("JUSTIFICATION") : 0
-        const h = ["left", "", "right"][j % 3]
-        const v = ["bottom", "", "top"][Math.floor(j / 3)]
-        const justify: Sx[] = ["justify", ...(h ? [h] : []), ...(v ? [v] : [])]
+        const { angle, justify } = rec ? textPlacement(rec.props) : { angle: 0, justify: ["justify"] as Sx[] }
         fields.push(["property", q(name), q(value), ["at", ...P(pos.x, pos.y), angle], ["effects", FONT, ...(justify.length > 1 ? [justify] : []), ...(hidden ? [["hide", "yes"] as Sx[]] : [])]])
       }
       const designatorRec = part.children.find((c) => c.type === SCH.designator) ?? null
@@ -918,15 +914,32 @@ function drawing(r: SchRecord, P: (x: number, y: number) => [number, number], li
     case SCH.label: {
       const text = p.str("TEXT")
       if (!text.trim()) return []
-      const j = p.int("JUSTIFICATION")
-      const h = ["left", "", "right"][j % 3]
-      const v = ["bottom", "", "top"][Math.floor(j / 3)]
-      const justify: Sx[] = ["justify", ...(h ? [h] : []), ...(v ? [v] : [])]
-      return [["text", q(text), ["at", ...P(coord(p, "LOCATION.X"), coord(p, "LOCATION.Y")), 90 * (p.int("ORIENTATION") % 2)], ["effects", FONT, ...(justify.length > 1 ? [justify] : [])]]]
+      const { angle, justify } = textPlacement(p)
+      // A text inside a library symbol has its angle in tenths of a degree, as KiCad reads it there; on a sheet, in degrees.
+      return [["text", q(text), ["at", ...P(coord(p, "LOCATION.X"), coord(p, "LOCATION.Y")), lib ? angle * 10 : angle], ["effects", FONT, ...(justify.length > 1 ? [justify] : [])]]]
     }
     default:
       return []
   }
+}
+
+/**
+ * A text's angle and justification from Altium's orientation (0 to 3 quarter turns) and justification (0 to 8, bottom-left to top-right). KiCad
+ * keeps a text readable, at 0 or 90 degrees: one Altium turns a half turn more is anchored at its other corner, so both justifications swap,
+ * as KiCad's own Altium importer does.
+ */
+function textPlacement(p: Props): { angle: number; justify: Sx[] } {
+  const o = ((p.int("ORIENTATION") % 4) + 4) % 4
+  const j = p.int("JUSTIFICATION")
+  let hi = j % 3
+  let vi = Math.floor(j / 3) % 3
+  if (o >= 2) {
+    hi = 2 - hi
+    vi = 2 - vi
+  }
+  const h = ["left", "", "right"][hi]
+  const v = ["bottom", "", "top"][vi]
+  return { angle: 90 * (o % 2), justify: ["justify", ...(h ? [h] : []), ...(v ? [v] : [])] }
 }
 
 /** A border's width: Altium's small, medium and large lines (0, 1, 2, 3 for 1, 10, 30 and 50 mils) or a width of its own in the newest files. */
