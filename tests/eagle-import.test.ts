@@ -190,6 +190,17 @@ describe("an EAGLE board and its schematic", () => {
 describe("an EAGLE board's classes and keepouts", () => {
   const blinky = new TextDecoder().decode(fixture("blinky.brd").bytes)
 
+  it("leaves out a stub of the outline shorter than its line, which would leave the outline open", () => {
+    // a corner of the outline with a 0.127 mm stub drawn with a 0.2 mm line, as SparkFun's RTK Express has one
+    const text = blinky.replace('<wire x1="0" y1="30" x2="0" y2="0" width="0" layer="20"/>', '<wire x1="0" y1="30" x2="0" y2="0" width="0.2032" layer="20"/>\n<wire x1="0" y1="30" x2="0" y2="30.127" width="0.2032" layer="20"/>')
+    const c = convertEagle({ board: { path: "spur.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })
+    const r = importKicadBoard(c.board!.text, { name: "spur" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    expect(r.report.entries.filter((e) => /^outline-(open|gap)$/.test(e.code))).toEqual([])
+    expect(c.notes.find((n) => /stub of the board outline/.test(n.object))?.object).toBe("1 stub of the board outline")
+  })
+
   it("keeps a class's clearance to the default class that class's own, not every net's", () => {
     const text = blinky.replace('<clearance class="1" value="0.3"/>', '<clearance class="0" value="2"/>\n<clearance class="1" value="0.3"/>')
     const c = convertEagle({ board: { path: "hv.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })

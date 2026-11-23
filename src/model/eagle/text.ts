@@ -42,8 +42,10 @@ export function textPose(align: string, rot: Rot, parent: Rot): TextPose {
   return { angle: normDeg(deg), h, v, mirror }
 }
 
-/** EAGLE's text markup in KiCad's: `!RESET!` (an overbar from one `!` to the next, or to the end) is `~{RESET}`, and `\!` is a plain `!`. */
-export function eagleText(s: string): string {
+/** EAGLE's text markup in KiCad's: `!RESET!` (an overbar from one `!` to the next, or to the end) is `~{RESET}`, and `\!` is a plain `!`. An overbar over nothing is dropped. */
+export const eagleText = (s: string): string => markup(s).replace(/~\{\}/g, "")
+
+function markup(s: string): string {
   if (!s.includes("!")) return s
   let out = ""
   let open = false
@@ -57,8 +59,11 @@ export function eagleText(s: string): string {
       open = !open
     } else out += c
   }
-  return (open ? `${out}}` : out).replace(/~\{\}/g, "")
+  return open ? `${out}}` : out
 }
 
-/** A net's name as KiCad has it: EAGLE's overbar markup in KiCad's, as for any text, so a board and its schematic name the net alike. */
-export const netName = (eagle: string) => eagleText(eagle)
+/**
+ * A net's name as KiCad has it: EAGLE's overbar markup in KiCad's, as for any text, so a board and its schematic name the net alike. An overbar over
+ * nothing is kept (`CLK_!` is `CLK_~{}`), as KiCad keeps it: dropped, it would make the net one with `CLK_`, which EAGLE keeps apart.
+ */
+export const netName = (eagle: string) => markup(eagle)

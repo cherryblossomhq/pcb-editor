@@ -621,7 +621,25 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
   const restrictPlain = { wires: [] as EWire[], circles: [] as ECircle[], rects: [] as ERect[], polygons: [] as EPolygon[] }
   const boardLayer = (n: number) => (n >= 1 && n <= 16 ? (stack.names.get(n) ?? null) : (LAYER_MAP[n] ?? null))
   const isRestrict = (n: number) => n === RESTRICT.top || n === RESTRICT.bottom || n === RESTRICT.via
+  // A spur of the outline no longer than the line it is drawn with (a stub left at a corner, 0.127 mm of a 0.2 mm line) cuts nothing beyond the
+  // corner's own cut, as the board is milled along the line; kept, it leaves the outline open, which made a board whose only closed shapes are its
+  // slots read as one of them. Such a spur is left out, and so is one it was the only way on to.
+  const spurs = new Set<EWire>()
+  const outlineWires = board.plain.wires.filter((w) => w.layer === DIMENSION)
+  const touches = (p: Pt, w: EWire) => samePt(p, { x: w.x1, y: w.y1 }, 1e-3) || samePt(p, { x: w.x2, y: w.y2 }, 1e-3)
+  for (let changed = true; changed; ) {
+    changed = false
+    for (const w of outlineWires) {
+      if (spurs.has(w) || Math.hypot(w.x2 - w.x1, w.y2 - w.y1) > Math.max(w.width, 0)) continue
+      const loose = [{ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 }].filter((p) => !outlineWires.some((o) => o !== w && !spurs.has(o) && touches(p, o)))
+      if (loose.length !== 1) continue
+      spurs.add(w)
+      changed = true
+    }
+  }
+  if (spurs.size) notes.add("outline-spur", (n) => ({ object: counted(n, "stub of the board outline", "stubs of the board outline"), why: "Each is shorter than the line it is drawn with and leads nowhere, so it cuts nothing; it was left out, which leaves the outline closed." }), spurs.size)
   for (const w of board.plain.wires) {
+    if (spurs.has(w)) continue
     if (w.layer === MILLING) plainMilling.push(w)
     else if (isRestrict(w.layer)) restrictPlain.wires.push(w)
     else {
