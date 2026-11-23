@@ -26,9 +26,9 @@ export const ALTIUM_EXTENSIONS = [".PrjPcb", ".PcbDoc", ".SchDoc", ".zip"] as co
 export const EAGLE_EXTENSIONS = [".brd", ".sch", ".zip"] as const
 
 export const IMPORT_FORMATS: readonly ImportFormat[] = [
-  { id: "kicad", label: "KiCad", files: "A .kicad_pro, .kicad_pcb or .kicad_sch, or the project folder zipped", extensions: KICAD_EXTENSIONS },
-  { id: "altium", label: "Altium Designer", files: "A .PrjPcb with its .PcbDoc and .SchDoc files, or the project folder zipped", extensions: ALTIUM_EXTENSIONS },
-  { id: "eagle", label: "EAGLE", files: "A .brd and its .sch, or the folder zipped. Fusion Electronics designs too, exported as EAGLE files", extensions: EAGLE_EXTENSIONS },
+  { id: "kicad", label: "KiCad", files: ".kicad_pro, .kicad_pcb or .kicad_sch, or the folder zipped", extensions: KICAD_EXTENSIONS },
+  { id: "altium", label: "Altium Designer", files: ".PrjPcb with its .PcbDoc and .SchDoc, or the folder zipped", extensions: ALTIUM_EXTENSIONS },
+  { id: "eagle", label: "EAGLE", files: ".brd and .sch, or the folder zipped. Fusion designs too, exported as EAGLE", extensions: EAGLE_EXTENSIONS },
 ]
 
 /** Every extension any of them reads, for a picker that takes them all. */
