@@ -19,6 +19,7 @@ import {
   type PadShape,
   type Vec,
 } from "./pcbDoc"
+import { outOfBom } from "./records"
 import { q, render, type Sx } from "./sexpr"
 import { unionRegions } from "./union"
 import { kicadReference, overbar } from "./text"
@@ -858,7 +859,13 @@ export function writeBoard(pcb: AltiumPcb, notes: Notes, name: string, rename: R
     const reference: Sx[] = fp.reference ?? ["property", q("Reference"), q(ref), ["at", 0, 0, round6(c.rotation)], ["layer", q(`${side}.SilkS`)], ["hide", "yes"], ["uuid", uuid("field")], ["effects", ["font", ["size", 1, 1], ["thickness", 0.15]], ...(bottom ? [["justify", "mirror"] as Sx[]] : [])]]
     const valueText = free ? "" : c.libReference || pattern
     const value: Sx[] = fp.value ?? ["property", q("Value"), q(valueText), ["at", 0, 0, round6(c.rotation)], ["layer", q(`${side}.Fab`)], ["hide", "yes"], ["uuid", uuid("field")], ["effects", ["font", ["size", 1, 1], ["thickness", 0.15]], ...(bottom ? [["justify", "mirror"] as Sx[]] : [])]]
-    const attr: Sx[] = free ? ["attr", "board_only", "exclude_from_pos_files", "exclude_from_bom"] : fp.th ? ["attr", "through_hole"] : fp.pads ? ["attr", "smd"] : ["attr", "exclude_from_pos_files", "exclude_from_bom"]
+    // A part with no pads (a logo, a drawing) is left out of the position file and the bill of materials, and so is one whose kind keeps it out of
+    // the bill (a graphical part, a net tie); its symbol says the same (`writeSchematics`).
+    const attr: Sx[] = free
+      ? ["attr", "board_only", "exclude_from_pos_files", "exclude_from_bom"]
+      : fp.th || fp.pads
+        ? ["attr", fp.th ? "through_hole" : "smd", ...(outOfBom(c.props) ? ["exclude_from_bom"] : [])]
+        : ["attr", "exclude_from_pos_files", "exclude_from_bom"]
     const node: Sx[] = [
       "footprint",
       q(lib),

@@ -33,13 +33,19 @@ function openDocument(file: ForeignFile, kind: "board" | "schematic"): Map<strin
       )
     throw new ForeignReadError(`${name} is not an Altium document: it does not start as Altium's binary files do.`)
   }
+  let streams: Map<string, Uint8Array>
   try {
-    return readCfb(file.bytes)
+    streams = readCfb(file.bytes)
   } catch (e) {
     // A RangeError is a read past what the bytes hold, or a size no array can take: damage too.
     if (e instanceof CfbError || e instanceof RangeError) throw new ForeignReadError(`${name} could not be read: the file is damaged (${e.message}).`)
     throw e
   }
+  // Altium's older PCB 5.0 binary format (Protel 99 SE's, which Altium Designer can still save) has the same compound file with streams of
+  // other names and records: `Board/Data` where a PCB document has `Board6/Data`.
+  if (kind === "board" && streams.has("Board/Data") && !streams.has("Board6/Data"))
+    throw new ForeignReadError(`${name} is saved in Altium's older PCB 5.0 binary format, which cannot be imported. Open it in Altium Designer, save it as a binary PCB document (File, Save As, PCB Binary Files), and import that file.`)
+  return streams
 }
 
 /** A failure to read a document's records, as the sentence for the user. */

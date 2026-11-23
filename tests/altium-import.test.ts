@@ -11,7 +11,8 @@ import { computeConnectivity } from "../src/model/connectivity"
 import { ForeignReadError, type ForeignFile } from "../src/model/foreign/types"
 import { pcbPads } from "../src/model/instances"
 import { importKicadBoard } from "../src/model/kicad/board/import"
-import { importKicadProject } from "../src/model/kicad/project/import"
+import { importKicadProject, pickProjectFiles } from "../src/model/kicad/project/import"
+import { importKicadSchematic } from "../src/model/kicad/schematic/import"
 import { readKicadBoard } from "../src/model/kicad/board/read"
 import { onBoard } from "../src/model/partFlags"
 import { analyzePcb } from "../src/model/pcb"
@@ -411,5 +412,82 @@ describe("Altium import: a damaged compound file", () => {
     v.setUint32(dir + 120, 0xfffffff0, true)
     expect(() => readCfb(bad)).toThrow(CfbError)
     expect(() => convertAltium({ board: { path: "b.PcbDoc", bytes: bad }, schematics: [], project: null })).toThrow(ForeignReadError)
+  })
+})
+
+describe("Altium import: nets and sheets of a project", () => {
+  const schDoc = (records: [string, string][][]) => {
+    const w = new Bytes()
+    propRecord(w, props([["HEADER", "Protel for Windows - Schematic Capture Binary File Version 5.0"], ["WEIGHT", String(records.length)]]))
+    for (const r of records) propRecord(w, props(r))
+    return writeCfb({ FileHeader: w.done() })
+  }
+  /** A one-pin part at index `first`, its pin wired to a net label `net` (or nothing), and the records after it. */
+  const wired = (ref: string, net: string | null, kind = 0): [string, string][][] => [
+    [["RECORD", "1"], ["LIBREFERENCE", "TP"], ["CURRENTPARTID", "1"], ["PARTCOUNT", "2"], ["LOCATION.X", "100"], ["LOCATION.Y", "100"], ["COMPONENTKIND", String(kind)]],
+    [["RECORD", "2"], ["OWNERINDEX", "0"], ["OWNERPARTID", "1"], ["LOCATION.X", "100"], ["LOCATION.Y", "100"], ["PINLENGTH", "10"], ["DESIGNATOR", "1"], ["NAME", "A"]],
+    [["RECORD", "34"], ["OWNERINDEX", "0"], ["TEXT", ref], ["LOCATION.X", "100"], ["LOCATION.Y", "120"]],
+    [["RECORD", "27"], ["LOCATIONCOUNT", "2"], ["X1", "110"], ["Y1", "100"], ["X2", "130"], ["Y2", "100"]],
+    ...(net ? [[["RECORD", "25"], ["TEXT", net], ["LOCATION.X", "130"], ["LOCATION.Y", "100"]] as [string, string][]] : []),
+  ]
+  const sheetSymbol = (index: number, x: number, name: string, file: string): [string, string][][] => [
+    [["RECORD", "15"], ["LOCATION.X", String(x)], ["LOCATION.Y", "300"], ["XSIZE", "50"], ["YSIZE", "50"]],
+    [["RECORD", "32"], ["OWNERINDEX", String(index)], ["TEXT", name]],
+    [["RECORD", "33"], ["OWNERINDEX", String(index)], ["TEXT", file]],
+  ]
+  const prj = (name: string, design: string[] = []): ForeignFile => ({ path: `p/${name}.PrjPcb`, bytes: new TextEncoder().encode(["[Design]", ...design, ""].join("\r\n")) })
+  /** The converted schematic imported as the import screen does, and each part's pin 1 net. */
+  const imported = (out: ReturnType<typeof convertAltium>) => {
+    const picked = pickProjectFiles(out.schematics.map((s) => ({ path: s.path, data: s.text })))
+    const r = importKicadSchematic({ files: picked.sheets, root: picked.root!.path })
+    if (r.status !== "imported") throw new Error(r.message)
+    const conn = computeConnectivity(r.project)
+    const net = (ref: string) => conn.pinNet.get(`${r.project.components.find((c) => c.ref === ref)!.id}:1`)
+    return { r, net }
+  }
+  const hierarchy = (project: ForeignFile | null) =>
+    convertAltium({
+      board: null,
+      schematics: [
+        { path: "p/Top.SchDoc", bytes: schDoc([...sheetSymbol(0, 300, "A", "A.SchDoc"), ...sheetSymbol(3, 500, "B", "B.SchDoc")]) },
+        { path: "p/A.SchDoc", bytes: schDoc(wired("R1", "SIG")) },
+        { path: "p/B.SchDoc", bytes: schDoc(wired("R2", "SIG")) },
+      ],
+      project,
+    })
+
+  it("joins the local nets of one name on two sheets, as Altium's board has them, unless the project numbers local nets by sheet", () => {
+    const joined = imported(hierarchy(prj("P")))
+    expect(joined.net("R1")).toBeDefined()
+    expect(joined.net("R1")).toBe(joined.net("R2"))
+    const apart = imported(hierarchy(prj("P", ["AppendSheetNumberToLocalNets=1"])))
+    expect(apart.net("R1")).not.toBe(apart.net("R2"))
+  })
+
+  it("gives the root the project's name when a sheet has it, so the root is read as the root", () => {
+    const out = convertAltium({ board: null, schematics: [{ path: "p/Proj.SchDoc", bytes: schDoc(wired("R1", "SIG")) }, { path: "p/Notes.SchDoc", bytes: schDoc(wired("R2", "SIG")) }], project: prj("Proj") })
+    expect(out.schematics[0].path).toBe("Proj.kicad_sch")
+    const { r } = imported(out)
+    expect(r.report.entries.filter((e) => e.code === "other-projects-instances")).toEqual([])
+    expect(r.project.components.map((c) => c.ref).filter((ref) => /^R/.test(ref)).sort()).toEqual(["R1", "R2"])
+  })
+
+  it("keeps a graphical part, or one Altium keeps out of the bill of materials, out of it", () => {
+    const out = convertAltium({ board: null, schematics: [{ path: "p/S.SchDoc", bytes: schDoc(wired("LOGO1", null, 2)) }], project: null })
+    expect(out.schematics[0].text).toMatch(/\(in_bom no\)/)
+  })
+
+  it("draws the junction where a bus ends on another bus's side, as Altium joins them", () => {
+    const out = convertAltium({
+      board: null,
+      schematics: [{ path: "p/S.SchDoc", bytes: schDoc([[["RECORD", "26"], ["LOCATIONCOUNT", "2"], ["X1", "100"], ["Y1", "100"], ["X2", "300"], ["Y2", "100"]], [["RECORD", "26"], ["LOCATIONCOUNT", "2"], ["X1", "200"], ["Y1", "100"], ["X2", "200"], ["Y2", "200"]]]) }],
+      project: null,
+    })
+    expect(out.schematics[0].text.match(/\(junction/g)).toHaveLength(1)
+  })
+
+  it("says a board in Altium's PCB 5.0 binary format is that, with the way out", () => {
+    const old = writeCfb({ FileHeader: Uint8Array.of(1, 2, 3), Board: { Data: new Uint8Array(16) } })
+    expect(() => convertAltium({ board: { path: "old.PcbDoc", bytes: old }, schematics: [], project: null })).toThrow(/old\.PcbDoc is saved in Altium's older PCB 5\.0 binary format.*PCB Binary Files/)
   })
 })

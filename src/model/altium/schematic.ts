@@ -1,9 +1,9 @@
 import type { GeneratedFile } from "../foreign/types"
 import { uuidFrom } from "../../export/kicadUuid"
 import { Notes, plural } from "./notes"
-import type { AltiumPcb } from "./pcbDoc"
+import { isCopper, isPlane, LAYER, type AltiumPcb } from "./pcbDoc"
 import type { AltiumProject, NetScope } from "./prjPcb"
-import type { Props } from "./records"
+import { outOfBom, type Props } from "./records"
 import { coord, SCH, type AltiumSheet, type SchRecord } from "./schDoc"
 import { q, render, type Sx } from "./sexpr"
 import { kicadReference, overbar } from "./text"
@@ -144,10 +144,19 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
   const syntheticRoot = tops.length !== 1 || (tops.length === 1 && sheets.length > 1 && !hierarchical)
   // The root takes the project's name, as the board and project file do, so the three are read as one project; a root of its own takes another
   // when a sheet already has that name.
-  let rootName = projectName.replace(/[^A-Za-z0-9_.-]+/g, "_") || "root"
-  if (!syntheticRoot && !sheets.some((x) => x !== tops[0] && x.file.toLowerCase() === `${rootName}.kicad_sch`.toLowerCase())) tops[0].file = `${rootName}.kicad_sch`
-  while (syntheticRoot && usedFiles.has(rootName.toLowerCase())) rootName = `${rootName}_root`
-  const rootFile = syntheticRoot ? `${rootName}.kicad_sch` : tops[0].file
+  // The root is found by that name, so it always takes it: a sheet below it (or beside it, under a root of its own) that has the name already
+  // takes another file name, which nothing shows.
+  const rootName = projectName.replace(/[^A-Za-z0-9_.-]+/g, "_") || "root"
+  const rootFile = `${rootName}.kicad_sch`
+  const rootSheet = syntheticRoot ? null : tops[0]
+  for (const s of sheets) {
+    if (s === rootSheet || s.file.toLowerCase() !== rootFile.toLowerCase()) continue
+    let stem = `${rootName}_sheet`
+    for (let i = 2; usedFiles.has(stem.toLowerCase()); i++) stem = `${rootName}_sheet${i}`
+    usedFiles.add(stem.toLowerCase())
+    s.file = `${stem}.kicad_sch`
+  }
+  if (rootSheet) rootSheet.file = rootFile
   const rootUuid = uuidFrom(`altium-sch:${projectName}:root`)
 
   // ---------- references, from the board's components ----------
@@ -309,7 +318,13 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
   for (const s of sheets) for (const r of s.source.records) if (r.type === SCH.powerPort && r.props.str("TEXT")) powerNets.add(canon(r.props.str("TEXT")).toLowerCase())
   const padNet = new Map<string, string>()
   const padsOnNet = new Map<string, number>()
+  // The board's parts with no pads (a logo, a drawing), which the board leaves out of the bill of materials: their symbols say so too.
+  const padless = new Set<string>()
   if (input.pcb && input.references) {
+    const withPads = new Set(input.pcb.pads.filter((p) => isCopper(p.layer) || isPlane(p.layer) || p.layer === LAYER.multi).map((p) => p.component))
+    input.references.forEach((ref, i) => {
+      if (ref && !withPads.has(i)) padless.add(ref)
+    })
     for (const pad of input.pcb.pads) {
       const ref = input.references[pad.component]
       const raw = input.pcb.nets[pad.net]
@@ -333,6 +348,40 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
     }
   }
   if (hiddenJoined) notes.add("hidden-joined", (k) => ({ object: plural(k, "hidden pin"), why: "These pins are hidden in the schematic and name no net, but the board has their pads on a supply; each joins that supply, as the board does." }), hiddenJoined)
+
+  // A port or sheet entry of a harness type carries a harness, whose signals no record of the sheet names: they are not joined through it.
+  const harnessed = sheets.reduce((n, s) => n + s.source.records.filter((r) => (r.type === SCH.port || r.type === SCH.sheetEntry) && r.props.str("HARNESSTYPE").trim()).length, 0)
+  notes.add("harness-ports", (k) => ({ object: plural(k, "harness port or sheet entry", "harness ports and sheet entries"), why: "These carry an Altium signal harness, which has no counterpart in the editor: the nets the harness carries are not joined through them, so their pins can differ from the board." }), harnessed)
+
+  // ---------- local names the board joins ----------
+  // Below the global scope a net label names a net on its own sheet only, but Altium's board has one net of a name: the local nets of one name on
+  // two sheets are one net there (ERC reports them as Duplicate Nets), unless the project appends the sheet number to local nets. Such a name is
+  // written global when the board has pads of parts on two of its sheets on that net, or, with no board, as Altium's board would have it. Names a
+  // port, a sheet entry or a power port also gives go through the hierarchy or are global already, and a sheet used twice keeps its nets apart.
+  const sharedLocal = new Set<string>()
+  if (scope !== "global" && input.project?.design.get("appendsheetnumbertolocalnets") !== "1") {
+    const sheetsOf = new Map<string, Set<Sheet>>()
+    const travels = new Set<string>()
+    for (const s of sheets) {
+      for (const r of s.source.records) {
+        const own = r.type === SCH.netLabel ? r.props.str("TEXT") : r.type === SCH.port || r.type === SCH.sheetEntry ? r.props.str("NAME") : r.type === SCH.powerPort ? r.props.str("TEXT") : ""
+        const key = own.trim().toLowerCase()
+        if (!key || key.includes("[")) continue
+        if (r.type !== SCH.netLabel) travels.add(key)
+        else if (r.owner < 0) (sheetsOf.get(key) ?? sheetsOf.set(key, new Set()).get(key)!).add(s)
+      }
+    }
+    const onBoard = new Map<string, Set<string>>()
+    for (const [pad, net] of padNet) (onBoard.get(net.toLowerCase()) ?? onBoard.set(net.toLowerCase(), new Set()).get(net.toLowerCase())!).add(pad.split("\u0000")[0])
+    for (const [key, on] of sheetsOf) {
+      if (on.size < 2 || travels.has(key)) continue
+      const once = [...on].map((s) => uses.filter((u) => u.sheet === s)).filter((list) => list.length === 1)
+      if (once.length !== on.size) continue
+      const refs = onBoard.get(key)
+      const joined = !input.pcb || (!!refs && once.filter(([u]) => u.sheet.parts.some((p) => refs.has(referenceOf(p, u)))).length >= 2)
+      if (joined) sharedLocal.add(key)
+    }
+  }
   unannotated.n = 0
 
   // ---------- each file ----------
@@ -413,11 +462,32 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
     }
     const near = (a: Vec, b: Vec) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01
     const terminal = (p: Vec) => wireEnds.some((e) => near(e, p)) || tips.some((t) => near(t, p))
+    // Altium joins a wire (or a bus) that ends on the side of another, junction or not; a file may hold no junction there. One is drawn, which is
+    // what joins an end to a side in Cherry Blossom.
+    const dots = free.filter((r) => r.type === SCH.junction).map((r) => ({ x: coord(r.props, "LOCATION.X"), y: coord(r.props, "LOCATION.Y") }))
+    const inside = (p: Vec, [a, b]: [Vec, Vec]) => {
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const len = Math.hypot(dx, dy)
+      if (len < 1e-9 || near(p, a) || near(p, b)) return false
+      const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len)
+      return t > 0 && t < 1 && Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len < 0.005
+    }
+    for (const segs of [wireSegs, busSegs]) {
+      for (const p of segs.flat()) {
+        if (dots.some((d) => near(d, p)) || !segs.some((s) => inside(p, s))) continue
+        dots.push(p)
+        items.push(["junction", ["at", ...P(p.x, p.y)], ["diameter", 0], ["color", 0, 0, 0, 0], ["uuid", uuid("junction")]])
+      }
+    }
 
     // Labels: net labels, ports, power ports.
-    const label = (kind: "label" | "global_label" | "hierarchical_label", raw: string, at: Vec, angle: number, shape: string | null) => {
+    const label = (as: "label" | "global_label" | "hierarchical_label", raw: string, at: Vec, angle: number, given: string | null) => {
       // A bus label keeps its range as written; the case of every name follows the project's spelling.
       const text = /\[/.test(raw) ? raw : canon(raw)
+      const shared = as === "label" && sharedLocal.has(text.toLowerCase())
+      const kind = shared ? "global_label" : as
+      const shape = shared ? "passive" : given
       if (kind === "global_label") globalNames.add(text)
       else for (const u of sheetUses) nameAt(text, u)
       const justify = angle === 180 || angle === 270 ? "right" : "left"
@@ -521,7 +591,9 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
       field("Reference", refs[0], designatorRec, designatorRec ? designatorRec.props.bool("ISHIDDEN") : true)
       const commentRec = part.parameters.find((p) => /^comment$/i.test(p.name))?.record ?? null
       field("Value", part.value, commentRec, commentRec ? commentRec.props.bool("ISHIDDEN") : true)
-      field("Footprint", part.footprint && footprintPart.get(lib) === part ? `Altium:${part.footprint}` : "", null, true)
+      // A graphical part (a logo, a note drawn as a part) is never put on the board, so it names no footprint.
+      const graphical = part.record.props.int("COMPONENTKIND", 0) === 2
+      field("Footprint", part.footprint && footprintPart.get(lib) === part && !graphical ? `Altium:${part.footprint}` : "", null, true)
       field("Datasheet", "", null, true)
       field("Description", part.description, null, true)
       const taken = new Set(["reference", "value", "footprint", "datasheet", "description", "comment"])
@@ -538,8 +610,8 @@ export function writeSchematics(input: SchematicInput): SchematicFiles {
         ["at", ...P(at.x, at.y), 0],
         ["unit", lib.unitCount > 1 ? part.unit : 1],
         ["exclude_from_sim", "no"],
-        ["in_bom", "yes"],
-        ["on_board", "yes"],
+        ["in_bom", outOfBom(part.record.props) || refs.every((r) => padless.has(r)) ? "no" : "yes"],
+        ["on_board", graphical ? "no" : "yes"],
         ["dnp", "no"],
         ["uuid", uuid("symbol")],
         ...fields,

@@ -166,6 +166,12 @@ export function propRecords(data: Uint8Array, what: string): Props[] {
   return out
 }
 
+/**
+ * Whether a component's kind (`COMPONENTKIND`, on its schematic part and its board component alike) keeps it out of the bill of materials:
+ * graphical (2), net tie not in the BOM (4) and standard not in the BOM (5). Standard (0), mechanical (1) and a net tie in the BOM (3) are in it.
+ */
+export const outOfBom = (p: Props) => [2, 4, 5].includes(p.int("COMPONENTKIND", 0))
+
 /** Rounding half away from zero, as KiCad's `KiROUND`. */
 const kiround = (x: number) => (x < 0 ? -Math.round(-x) : Math.round(x))
 
