@@ -11,7 +11,20 @@ export interface InputFile {
   read(): Promise<Uint8Array>
 }
 
-export type FileKind = "board" | "legacy-board" | "schematic" | "legacy-schematic" | "project" | "legacy-project" | "rules" | "library" | "zip" | "other"
+export type FileKind =
+  | "board"
+  | "legacy-board"
+  | "schematic"
+  | "legacy-schematic"
+  | "project"
+  | "legacy-project"
+  | "rules"
+  | "library"
+  | "altium-board"
+  | "altium-schematic"
+  | "altium-project"
+  | "zip"
+  | "other"
 
 const KINDS: Record<string, FileKind> = {
   ".kicad_pcb": "board",
@@ -23,11 +36,14 @@ const KINDS: Record<string, FileKind> = {
   ".kicad_dru": "rules",
   ".lib": "library",
   ".kicad_sym": "library",
+  ".pcbdoc": "altium-board",
+  ".schdoc": "altium-schematic",
+  ".prjpcb": "altium-project",
   ".zip": "zip",
 }
 
-/** The extensions the import button offers. */
-export const ACCEPTED_EXTENSIONS = [".kicad_pcb", ".kicad_sch", ".kicad_pro", ".kicad_dru", ".sch", ".lib", ".kicad_sym", ".pro", ".brd", ".zip"] as const
+/** The extensions the import button offers, all tools together. `.brd` and `.sch` are EAGLE's as well as KiCad's old ones: the import reads which. */
+export { ACCEPTED_EXTENSIONS } from "./formats"
 
 /**
  * The largest single file the import reads. A board of 40 MB is normal, and the import takes about
@@ -62,12 +78,15 @@ export function kindOf(path: string): FileKind {
 }
 
 /** Files and folders that tools leave beside a project and that are not part of it. */
-function junkReason(path: string): string | null {
+export function junkReason(path: string): string | null {
   const parts = path.split("/")
   const name = parts[parts.length - 1]
   if (parts.includes("__MACOSX") || name.startsWith("._") || name === ".DS_Store") return "a file the computer made, not part of the project"
   if (parts.some((p) => /-backups$/i.test(p))) return "a KiCad backup copy"
   if (/^_autosave-/i.test(name) || /-bak$/i.test(name)) return "a KiCad autosave or backup copy"
+  // Altium keeps zipped copies of every saved document in the project's `History` folder, and EAGLE its backups as `.b#1` to `.s#9`.
+  if (parts.slice(0, -1).some((p) => /^history$/i.test(p))) return "an Altium backup copy (its History folder)"
+  if (/\.[bs]#\d$/i.test(name)) return "an EAGLE backup copy"
   return null
 }
 

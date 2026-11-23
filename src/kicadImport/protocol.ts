@@ -1,5 +1,6 @@
 import type { KeptFile } from "../model/kicad/board/images"
 import type { Project } from "../model/types"
+import type { DesignFormat } from "./formats"
 import type { BoardChoice } from "./pick"
 import type { EntryLine, ImportSummary } from "./summary"
 
@@ -19,6 +20,8 @@ export interface StartRequest {
   files: InputEntry[]
   /** The board chosen from several, by its path; absent on the first try. */
   choice?: string
+  /** The tool the user said the files are from (the import menu's item); absent for a drop. The files decide when they hold another tool's design only. */
+  format?: DesignFormat
 }
 
 /** Where a job is. The importer reads and builds in one call, so building covers the size check that ends it. */
@@ -37,7 +40,8 @@ export type ImportOutcome = {
 }
 
 export type WorkerEvent =
-  | { type: "progress"; id: number; phase: Phase }
+  /** `format`: the tool the files turned out to be from, once that is known. */
+  | { type: "progress"; id: number; phase: Phase; format?: DesignFormat }
   | { type: "choose"; id: number; boards: BoardChoice[] }
   | { type: "done"; id: number; outcome: ImportOutcome }
 

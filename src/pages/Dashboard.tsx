@@ -1,4 +1,4 @@
-import { CircuitBoard, Cloud, Copy, Download, Ellipsis, FileUp, FolderOpen, HardDrive, LayoutGrid, List, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
+import { ChevronDown, CircuitBoard, Cloud, Copy, Download, Ellipsis, FileUp, FolderOpen, HardDrive, LayoutGrid, List, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { openProjectRoute } from "../App"
 import { EXAMPLES, type Example } from "../model/examples"
@@ -6,7 +6,7 @@ import { createProject } from "../model/ops"
 import type { Project } from "../model/types"
 import { entriesFromDrop, entriesFromFiles, isProjectFileDrop } from "../kicadImport/dropped"
 import { KicadImportDialog } from "../kicadImport/KicadImportDialog"
-import { ACCEPTED_EXTENSIONS } from "../kicadImport/pick"
+import { ACCEPTED_EXTENSIONS, IMPORT_FORMATS, type DesignFormat } from "../kicadImport/formats"
 import { useKicadImport } from "../kicadImport/useKicadImport"
 import { SettingsMenu } from "../panels/SettingsMenu"
 import {
@@ -24,6 +24,43 @@ import type { ProjectStorage, StoredProjectSummary } from "../store/storage"
 import { useUi } from "../store/uiStore"
 import { Button, IconButton, Kbd, Segmented, useDismiss } from "../ui/controls"
 import { LazyPreview } from "./BoardPreview"
+
+/**
+ * The Import button: a menu of what can be brought in, a project file of ours or another tool's design. Each tool opens the file picker on its
+ * own files; what is picked is told apart by the files themselves (`kicadImport/formats.ts`), as a drop on the page is.
+ */
+function ImportMenu({ onProjectFile, onDesign }: { onProjectFile: () => void; onDesign: (format: DesignFormat) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(ref, open, () => setOpen(false))
+  const run = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
+  }
+  const item = (key: string, label: string, files: string, onClick: () => void) => (
+    <button key={key} type="button" role="menuitem" onClick={run(onClick)} className="flex w-full items-start gap-2.5 rounded-[7px] px-2.5 py-2 text-left hover:bg-chrome">
+      <span className="mt-0.5 text-ink-2">{key === "project" ? <FileUp size={15} /> : <CircuitBoard size={15} />}</span>
+      <span className="min-w-0">
+        <span className="block text-[13px] text-ink">{label}</span>
+        <span className="block text-[11.5px] leading-snug text-ink-3">{files}</span>
+      </span>
+    </button>
+  )
+  return (
+    <div ref={ref} className="relative">
+      <Button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Upload size={15} /> Import <ChevronDown size={14} className="-mr-1 text-ink-3" />
+      </Button>
+      {open && (
+        <div role="menu" aria-label="Import from" className="absolute right-0 top-10 z-30 w-[300px] origin-top-right animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu">
+          {item("project", "Cherry Blossom project", "A project file (.json) downloaded from Cherry Blossom", onProjectFile)}
+          <div className="mx-1 my-1 h-px bg-line" />
+          {IMPORT_FORMATS.map((f) => item(f.id, f.label, f.files, () => onDesign(f.id)))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function relativeTime(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000)
@@ -299,6 +336,15 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const kicadRef = useRef<HTMLInputElement>(null)
   const kicad = useKicadImport(storage)
+  /** The tool the design picker was opened for, which the import is told. */
+  const designFormat = useRef<DesignFormat | undefined>(undefined)
+  const pickDesign = (format: DesignFormat) => {
+    const input = kicadRef.current
+    if (!input) return
+    designFormat.current = format
+    input.accept = (IMPORT_FORMATS.find((f) => f.id === format)?.extensions ?? ACCEPTED_EXTENSIONS).join(",")
+    input.click()
+  }
   const searchRef = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
 
@@ -400,12 +446,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
           </a>
           <span className="flex-1" />
           <SettingsMenu />
-          <Button onClick={() => fileRef.current?.click()}>
-            <Upload size={15} /> Import
-          </Button>
-          <Button onClick={() => kicadRef.current?.click()}>
-            <CircuitBoard size={15} /> Import KiCad
-          </Button>
+          <ImportMenu onProjectFile={() => fileRef.current?.click()} onDesign={pickDesign} />
           <Button variant="primary" onClick={newProject}>
             <Plus size={15} /> New project
           </Button>
@@ -426,9 +467,9 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
             multiple
             accept={ACCEPTED_EXTENSIONS.join(",")}
             className="hidden"
-            aria-label="KiCad files"
+            aria-label="Design files"
             onChange={(e) => {
-              if (e.target.files?.length) kicad.controller.start(entriesFromFiles(e.target.files))
+              if (e.target.files?.length) kicad.controller.start(entriesFromFiles(e.target.files), designFormat.current)
               e.target.value = ""
             }}
           />
@@ -514,7 +555,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
               </span>
               <p className="mt-3 font-[650] text-ink">No projects yet</p>
               <p className="mt-1 max-w-[46ch] text-[13px] text-ink-2">
-                Start a blank project or open an example above. To bring in a project file, use Import or drop it on this page; a KiCad board or project goes in with Import KiCad.
+                Start a blank project or open an example above. To bring in a project file, or a design from KiCad, Altium or EAGLE, use Import or drop it on this page.
               </p>
             </div>
           ) : shown.length === 0 ? (

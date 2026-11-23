@@ -154,14 +154,14 @@ function DescriptionField({ value }: { value: string }) {
   )
 }
 
-/** The report of the KiCad import that made this project, from this browser or the file the project names; nothing shows for any other project. */
+/** The report of the import that made this project, from this browser or the file the project names; nothing shows for any other project. */
 export function KicadReportSection({ projectId, file }: { projectId: string; file: string | undefined }) {
   const here = useMemo(() => !!loadReport(projectId), [projectId])
   const [open, setOpen] = useState(false)
   if (!here && !file) return null
   return (
-    <Section title="KiCad import" id="kicad-import">
-      <p className="text-[12.5px] text-ink-2">What came in from KiCad, what was left out and why.</p>
+    <Section title="Import" id="kicad-import">
+      <p className="text-[12.5px] text-ink-2">What came in from the files this project was imported from, what was left out and why.</p>
       <Button onClick={() => setOpen(true)}>View import report</Button>
       {open && <KicadReportDialog projectId={projectId} file={file} onClose={() => setOpen(false)} />}
     </Section>

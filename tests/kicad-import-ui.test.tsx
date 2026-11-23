@@ -162,7 +162,7 @@ describe("the dialog", () => {
     mount(<KicadImportDialog state={{ step: "report", summary: withParts, projectId: "p9", name: "n", saveError: null }} controller={c} onOpen={onOpen} />)
     expect(q('[role="dialog"]')).toBeNull()
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("p9")
-    expect(sessionStorage.getItem("cherryblossom:editor:kicad-just-imported")).toBe("p9")
+    expect(sessionStorage.getItem("cherryblossom:editor:kicad-just-imported")).toBe("kicad:p9")
     mount(<KicadImportDialog state={{ step: "report", summary: withParts, projectId: "p9", name: "n", saveError: null }} controller={c} onOpen={onOpen} />)
     expect(onOpen).toHaveBeenCalledOnce()
   })
@@ -251,12 +251,12 @@ describe("the project panel's report", () => {
     saveReport("p1", withParts, "Imported board")
     expect(loadReport("p1")).not.toBeNull()
     mount(<KicadReportSection projectId="p1" file={undefined} />)
-    expect(host.textContent).toContain("KiCad import")
+    expect(host.textContent).toContain("View import report")
     // A real click focuses the button first; `click()` alone does not.
     act(() => button("View import report").focus())
     await act(async () => button("View import report").click())
     const dialog = q('[role="dialog"]')!
-    expect(dialog.getAttribute("aria-label")).toBe("KiCad import report")
+    expect(dialog.getAttribute("aria-label")).toBe("Import report")
     expect(dialog.textContent).toContain("Imported from KiCad")
     key("Escape")
     expect(q('[role="dialog"]')).toBeNull()

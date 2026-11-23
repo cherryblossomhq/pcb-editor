@@ -2,10 +2,12 @@ import { CheckCircle2, CircuitBoard, Loader2 } from "lucide-react"
 import { useEffect, useRef, type ReactNode } from "react"
 import { Button } from "../ui/controls"
 import type { KicadImportController, ImportState } from "./controller"
+import { importingTitle, type DesignFormat } from "./formats"
 import { useModal } from "./focus"
 import { markJustImported } from "./justImported"
 import { PHASE_LABELS, type Phase } from "./protocol"
 import { sizeText } from "./save"
+import { formatOf } from "./summary"
 import { ReportView } from "./ReportView"
 
 // The import's one dialog: it works through choosing a board, the progress with cancel, and the
@@ -35,12 +37,12 @@ const STEPS: (Phase | "matching" | "saving")[] = ["reading", "building", "saving
 /** The steps while the LCSC numbers are being looked up, which only a board that has any does. */
 const STEPS_WITH_LOOKUP: (Phase | "matching" | "saving")[] = ["reading", "building", "matching", "saving"]
 
-function Progress({ phase, slow, onCancel }: { phase: Phase | "matching" | "saving"; slow: boolean; onCancel: () => void }) {
+function Progress({ phase, slow, format, onCancel }: { phase: Phase | "matching" | "saving"; slow: boolean; format?: DesignFormat; onCancel: () => void }) {
   const steps = phase === "matching" ? STEPS_WITH_LOOKUP : STEPS
   const at = steps.indexOf(phase)
   return (
     <>
-      <h2 className="text-[15px] font-[650] text-ink">Importing from KiCad</h2>
+      <h2 className="text-[15px] font-[650] text-ink">{importingTitle(format)}</h2>
       <ol className="mt-3 space-y-2" aria-live="polite">
         {steps.map((step, i) => (
           <li key={step} className={`flex items-center gap-2 text-[13px] ${i > at ? "text-ink-3" : "text-ink"}`}>
@@ -69,21 +71,22 @@ export function KicadImportDialog({ state, controller, onOpen }: { state: Import
   // A project the import saved opens at once, and says it was imported in one line there (`ImportedNote`); the report is a click away in the
   // project. Only a refusal or a save that failed stays on this screen.
   const saved = state.step === "report" && state.projectId && !state.saveError ? state.projectId : null
+  const savedFormat = state.step === "report" ? formatOf(state.summary) : "kicad"
   const open = useRef(onOpen)
   open.current = onOpen
   useEffect(() => {
     if (!saved) return
-    markJustImported(saved)
+    markJustImported(saved, savedFormat)
     open.current(saved)
-  }, [saved])
+  }, [saved, savedFormat])
   if (state.step === "idle" || saved) return null
   const close = () => controller.close()
   if (state.step === "working") {
     // No dismiss: a click outside or Escape must not end an import that may be minutes of work. A
     // save that has gone slow may be closed: it finishes on its own when the connection is back.
     return (
-      <Shell key="working" label="Importing from KiCad" onDismiss={state.slow ? close : undefined}>
-        <Progress phase={state.phase} slow={!!state.slow} onCancel={() => controller.cancel()} />
+      <Shell key="working" label={importingTitle(state.format)} onDismiss={state.slow ? close : undefined}>
+        <Progress phase={state.phase} slow={!!state.slow} format={state.format} onCancel={() => controller.cancel()} />
       </Shell>
     )
   }
@@ -113,7 +116,7 @@ export function KicadImportDialog({ state, controller, onOpen }: { state: Import
     )
   }
   return (
-    <Shell key="report" label="KiCad import report" onDismiss={close}>
+    <Shell key="report" label="Import report" onDismiss={close}>
       <div className="min-h-0 flex-1 overflow-y-auto pr-1 scroll-thin">
         <ReportView summary={state.summary} name={state.name} saveError={state.saveError} saveKind={state.saveKind} />
       </div>

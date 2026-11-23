@@ -5,7 +5,7 @@ import { ReportView } from "./ReportView"
 import { loadProjectReport, type StoredReport } from "./reportStore"
 
 /**
- * The report of the KiCad import that made a project, in a dialog: this browser's copy, else the file the project names in the account's
+ * The report of the import that made a project, in a dialog: this browser's copy, else the file the project names in the account's
  * file store, read when the dialog opens (`loadProjectReport`).
  */
 export function KicadReportDialog({ projectId, file, onClose }: { projectId: string; file: string | undefined; onClose: () => void }) {
@@ -19,7 +19,7 @@ export function KicadReportDialog({ projectId, file, onClose }: { projectId: str
     }
   }, [projectId, file])
   return (
-    <Shell label="KiCad import report" onDismiss={onClose}>
+    <Shell label="Import report" onDismiss={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto pr-1 scroll-thin">
         {report === "loading" ? (
           <p className="text-[13px] text-ink-2">Opening the report...</p>

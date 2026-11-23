@@ -3,6 +3,7 @@ import { lookupFromSource, type LcscLookup } from "../model/lcscMatch"
 import type { ProjectStorage } from "../store/storage"
 import { trackImport } from "./analytics"
 import { startImport, type ImportJob, type StartOptions } from "./client"
+import type { DesignFormat } from "./formats"
 import type { BoardChoice } from "./pick"
 import type { InputEntry, Phase } from "./protocol"
 import { attachLcsc, hasLcscNumbers } from "./lcsc"
@@ -16,8 +17,11 @@ import { reportName, stoppedSummary, type ImportSummary } from "./summary"
 export type ImportState =
   | { step: "idle" }
   | { step: "choose"; boards: BoardChoice[] }
-  /** `slow`: the save has taken a while (a connection that is down holds it), and the dialog may be closed. */
-  | { step: "working"; phase: Phase | "matching" | "saving"; slow?: boolean }
+  /**
+   * `slow`: the save has taken a while (a connection that is down holds it), and the dialog may be closed. `format`: the tool the files are from,
+   * once known (the menu's choice until the files say otherwise; none yet for a drop).
+   */
+  | { step: "working"; phase: Phase | "matching" | "saving"; slow?: boolean; format?: DesignFormat }
   | {
       step: "report"
       summary: ImportSummary
@@ -37,6 +41,10 @@ export class KicadImportController {
   state: ImportState = { step: "idle" }
   private listeners = new Set<() => void>()
   private files: InputEntry[] = []
+  /** The tool the user picked the files for in the import menu; none for a drop. */
+  private hint: DesignFormat | undefined
+  /** The tool the files are from, as the import found it. */
+  private format: DesignFormat | undefined
   private job: ImportJob | null = null
   private choice: string | undefined
   /** Counts drops being read, so one that is cancelled or replaced is not started when it finishes. */
@@ -68,10 +76,16 @@ export class KicadImportController {
     for (const l of this.listeners) l()
   }
 
-  /** Start with files from a picker or a drop. */
-  start(files: InputEntry[]) {
+  /** The working state at `phase`, with the tool when it is known. */
+  private working(phase: Extract<ImportState, { step: "working" }>["phase"], slow?: boolean): ImportState {
+    return { step: "working", phase, ...(slow ? { slow } : {}), ...(this.format ? { format: this.format } : {}) }
+  }
+
+  /** Start with files from a picker (`format`: the import menu's item it was opened from) or a drop. */
+  start(files: InputEntry[], format?: DesignFormat) {
     if (this.state.step === "working") return
     this.files = files
+    this.hint = format
     void this.run()
   }
 
@@ -83,21 +97,23 @@ export class KicadImportController {
   startFromDrop(entries: Promise<InputEntry[]>) {
     if (this.state.step === "working") return
     const drop = ++this.drops
-    this.set({ step: "working", phase: "reading" })
+    this.hint = undefined
+    this.format = undefined
+    this.set(this.working("reading"))
     entries.then(
       (files) => {
         if (drop !== this.drops) return
-        if (files.length === 0) return this.stop("no-board", "There were no files in what you dropped. Drop a .kicad_pcb file, a zip of the project folder, or a folder that has them.")
+        if (files.length === 0) return this.stop("no-board", "There were no files in what you dropped. Drop a project's folder, a zip of it, or its board and schematic files.")
         this.files = files
         void this.run()
       },
-      () => drop === this.drops && this.stop("bad-input", "The dropped files could not be read. Choose them with Import KiCad instead."),
+      () => drop === this.drops && this.stop("bad-input", "The dropped files could not be read. Choose them with the Import button instead."),
     )
   }
 
   private stop(reason: "no-board" | "bad-input", message: string) {
     trackImport(stoppedSummary(reason, message), 0)
-    this.set({ step: "report", summary: stoppedSummary(reason, message), projectId: null, name: "KiCad board", saveError: null })
+    this.set({ step: "report", summary: stoppedSummary(reason, message), projectId: null, name: "Imported design", saveError: null })
   }
 
   /**
@@ -148,8 +164,15 @@ export class KicadImportController {
 
   private async run(choice?: string) {
     this.choice = choice
-    this.set({ step: "working", phase: "reading" })
-    const job = startImport(this.files, { choice, createWorker: this.deps.worker, onProgress: (phase) => this.job === job && !(this.state.step === "working" && this.state.phase === phase) && this.set({ step: "working", phase }) })
+    if (!choice) this.format = this.hint
+    this.set(this.working("reading"))
+    const onProgress = (phase: Phase, format?: DesignFormat) => {
+      if (this.job !== job) return
+      if (format) this.format = format
+      if (this.state.step === "working" && this.state.phase === phase && this.state.format === this.format) return
+      this.set(this.working(phase))
+    }
+    const job = startImport(this.files, { choice, format: this.hint, createWorker: this.deps.worker, onProgress })
     this.job = job
     const result = await job.result
     if (this.job !== job) return
@@ -165,7 +188,7 @@ export class KicadImportController {
     }
     // The parts that carry an LCSC number are looked up before the project is saved, so what is found is in it (a network step, so it is the page's and not the importer's).
     if (hasLcscNumbers(outcome.project)) {
-      this.set({ step: "working", phase: "matching" })
+      this.set(this.working("matching"))
       const abort = (this.lookup = new AbortController())
       const lookup = this.deps.lcsc !== undefined ? this.deps.lcsc : (() => { const s = supplierParts(); return s ? lookupFromSource(s) : null })()
       const matched = await attachLcsc(outcome, lookup, { signal: abort.signal })
@@ -174,12 +197,12 @@ export class KicadImportController {
       outcome = matched.outcome
     }
     const { summary } = outcome
-    this.set({ step: "working", phase: "saving" })
+    this.set(this.working("saving"))
     const name = outcome.project!.name
     const mine = (this.saving = ++this.saves)
     // A connection that is down holds a save and sends it when it is back, so the promise may wait a long time.
     const slow = setTimeout(() => {
-      if (this.saving === mine && this.state.step === "working" && this.state.phase === "saving") this.set({ step: "working", phase: "saving", slow: true })
+      if (this.saving === mine && this.state.step === "working" && this.state.phase === "saving") this.set(this.working("saving", true))
     }, this.deps.slowSaveMs ?? SLOW_SAVE_MS)
     try {
       const projectId = await saveImported(this.storage, outcome)

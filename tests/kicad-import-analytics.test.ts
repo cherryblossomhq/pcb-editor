@@ -26,8 +26,8 @@ describe("the kicad_import event", () => {
   it("carries the outcome, the stamp, the missing extension ids, the board size in KB and the duration, and nothing else", () => {
     const e = importEvent(withSecrets(refused), 1234.6)
     expect(e.name).toBe("kicad_import")
-    expect(Object.keys(e.properties).sort()).toEqual(["board_kb", "duration_ms", "kicad_release", "kicad_stamp", "missing_extensions", "outcome"])
-    expect(e.properties).toEqual({ outcome: "refused_unsupported", kicad_stamp: "20240108", kicad_release: "kicad8", missing_extensions: ["X26"], board_kb: 3, duration_ms: 1235 })
+    expect(Object.keys(e.properties).sort()).toEqual(["board_kb", "duration_ms", "format", "kicad_release", "kicad_stamp", "missing_extensions", "outcome"])
+    expect(e.properties).toEqual({ outcome: "refused_unsupported", format: "kicad", kicad_stamp: "20240108", kicad_release: "kicad8", missing_extensions: ["X26"], board_kb: 3, duration_ms: 1235 })
   })
 
   it("never holds a name from the file, a net, a part, the board's file name or a sentence", () => {
@@ -61,7 +61,8 @@ describe("the kicad_import event", () => {
   })
 
   it("a stop before any board was read has no stamp and no size", () => {
-    expect(importEvent(stoppedSummary("no-board", "m"), 7).properties).toMatchObject({ kicad_stamp: null, kicad_release: null, board_kb: 0, missing_extensions: [] })
+    expect(importEvent(stoppedSummary("no-board", "m"), 7).properties).toMatchObject({ format: "kicad", kicad_stamp: null, kicad_release: null, board_kb: 0, missing_extensions: [] })
+    expect(importEvent(stoppedSummary("no-board", "m", undefined, null, "altium"), 7).properties).toMatchObject({ format: "altium" })
   })
 })
 

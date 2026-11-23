@@ -1,3 +1,4 @@
+import type { DesignFormat } from "./formats"
 import type { BoardChoice } from "./pick"
 import type { ImportOutcome, InputEntry, Phase, StartRequest, WorkerEvent } from "./protocol"
 import { stoppedSummary } from "./summary"
@@ -27,7 +28,9 @@ export interface WorkerLike {
 
 export interface StartOptions {
   choice?: string
-  onProgress?: (phase: Phase) => void
+  /** The tool the user picked the files for, from the import menu. */
+  format?: DesignFormat
+  onProgress?: (phase: Phase, format?: DesignFormat) => void
   /** Made for each job; `null` runs the job on the page, for a browser with no workers. */
   createWorker?: (() => WorkerLike) | null
   /**
@@ -50,7 +53,7 @@ const failed = (why: string, detail?: string): JobResult => ({ kind: "done", out
 
 export function startImport(files: InputEntry[], options: StartOptions = {}): ImportJob {
   const id = ++jobs
-  const request: StartRequest = { type: "start", id, files, choice: options.choice }
+  const request: StartRequest = { type: "start", id, files, choice: options.choice, ...(options.format ? { format: options.format } : {}) }
   const started = performance.now()
   let finish: (r: JobResult) => void = () => {}
   const result = new Promise<JobResult>((resolve) => (finish = resolve))
@@ -72,7 +75,7 @@ export function startImport(files: InputEntry[], options: StartOptions = {}): Im
   const onEvent = (e: WorkerEvent) => {
     if (e.id !== id || over) return
     watch()
-    if (e.type === "progress") options.onProgress?.(e.phase)
+    if (e.type === "progress") options.onProgress?.(e.phase, e.format)
     else if (e.type === "choose") settle({ kind: "choose", boards: e.boards })
     else settle({ kind: "done", outcome: e.outcome, durationMs: 0 })
   }

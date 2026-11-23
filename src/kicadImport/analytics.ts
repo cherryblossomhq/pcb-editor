@@ -1,4 +1,4 @@
-import type { ImportSummary } from "./summary"
+import { formatOf, type ImportSummary } from "./summary"
 
 // One analytics event per import. The editor sends no events of its own: the host connects a sink
 // with `connectAnalytics` (the website's projects page connects PostHog). What is sent is a handful
@@ -25,6 +25,7 @@ export type EventOutcome =
   | "failed"
   | "cancelled"
 
+/** The event's name from when KiCad was the only tool, kept so its history stays one series; `format` says which tool. */
 export const EVENT_NAME = "kicad_import"
 
 const OUTCOMES: Record<NonNullable<ImportSummary["reason"]>, EventOutcome> = {
@@ -41,8 +42,8 @@ const OUTCOMES: Record<NonNullable<ImportSummary["reason"]>, EventOutcome> = {
 
 /**
  * The event for an import that ended with `summary`; `saved` is false when the board came in and
- * saving it failed. Nothing is copied from the summary except the stamp, the release, the
- * extension ids and the sizes.
+ * saving it failed. Nothing is copied from the summary except the tool, the stamp, the release,
+ * the extension ids and the sizes.
  */
 export function importEvent(summary: ImportSummary, durationMs: number, saved = true) {
   const outcome: EventOutcome = summary.status === "imported" ? (saved ? "imported" : "save_failed") : OUTCOMES[summary.reason ?? "failed"]
@@ -50,6 +51,7 @@ export function importEvent(summary: ImportSummary, durationMs: number, saved = 
     name: EVENT_NAME,
     properties: {
       outcome,
+      format: formatOf(summary),
       kicad_stamp: summary.stamp === null ? null : String(summary.stamp),
       kicad_release: summary.era,
       missing_extensions: summary.missing.map((m) => m.id),

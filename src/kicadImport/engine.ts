@@ -3,9 +3,12 @@ import type { Project } from "../model/types"
 import type { KicadProjectResult } from "../model/kicad/project/import"
 import type { SchematicImportResult } from "../model/kicad/schematic/import"
 import type { KeptFile } from "../model/kicad/board/images"
-import { baseName, dirName, expand, ImportInputError, kindOf, MAX_FILE_BYTES, pick, withNamedSheets, type InputFile, type ProjectFiles } from "./pick"
+import { ForeignReadError, type ConvertedDesign, type ForeignConverter } from "../model/foreign/types"
+import { detectFormat, pickAltium, pickEagle, readInput, readOnce } from "./foreign"
+import { FORMAT_NAMES, type DesignFormat } from "./formats"
+import { baseName, dirName, expand, ImportInputError, kindOf, MAX_FILE_BYTES, pick, withNamedSheets, type ExpandResult, type InputFile, type ProjectFiles } from "./pick"
 import type { StartRequest, WorkerEvent } from "./protocol"
-import { emptyContext, generatorLabel, stoppedSummary, summarize, type FileContext, type ImportResult } from "./summary"
+import { emptyContext, generatorLabel, stoppedSummary, summarize, type EntryLine, type FileContext, type ImportResult } from "./summary"
 
 // One import job, start to finish: open the zips, pick the board, read it, run the importer and
 // summarize. It runs in the worker (`worker.ts`) and, where the browser has no workers, on the page.
@@ -87,9 +90,15 @@ const loadProjectImporter: (() => Promise<ProjectImporter>) | null = async () =>
 /** The files that are KiCad 5's: the importers read KiCad 6 and later. */
 const legacy = (f: InputFile) => ["legacy-schematic", "legacy-project"].includes(kindOf(f.path))
 
+/** The converter of Altium's or EAGLE's files to KiCad's, each in a chunk of its own that only an import of that tool's files loads. */
+const loadConverter = async (format: Exclude<DesignFormat, "kicad">): Promise<ForeignConverter> =>
+  format === "altium" ? (await import("../model/altium")).convertAltium : (await import("../model/eagle")).convertEagle
+
 export interface EngineOptions {
   loadBoardImporter?: () => Promise<BoardImporter>
   loadProjectImporter?: (() => Promise<ProjectImporter>) | null
+  /** The converter of another tool's files; tests give their own. */
+  loadConverter?: (format: Exclude<DesignFormat, "kicad">) => Promise<ForeignConverter>
   /** Passed to the importer: tests raise the built extensions with it. */
   importOptions?: ImportOptions
   /** The largest file read; tests lower it. */
@@ -112,7 +121,14 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
   const done = (outcome: Extract<WorkerEvent, { type: "done" }>["outcome"]) => post({ type: "done", id, outcome })
   try {
     post({ type: "progress", id, phase: "reading" })
-    const expanded = await expand(req.files.map(wrap), options.readLimit)
+    const unpacked = await expand(req.files.map(wrap), options.readLimit)
+    const expanded: ExpandResult = { ...unpacked, files: unpacked.files.map(readOnce) }
+    const detected = await detectFormat(expanded.files, req.format)
+    if (detected.format !== "kicad") {
+      post({ type: "progress", id, phase: "reading", format: detected.format })
+      return await runForeign(req, expanded, detected, post, options)
+    }
+    if (req.format && req.format !== "kicad") post({ type: "progress", id, phase: "reading", format: "kicad" })
     const picked = pick(expanded, req.choice)
     const ignored = picked.ignored
     if (picked.kind === "none") {
@@ -135,7 +151,7 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
       if (kindOf(files.board.path) === "legacy-board" && !/^\s*PCBNEW-BOARD/i.test(head(200))) {
         // A `.brd` is KiCad's own only when it says so; EAGLE and other programs use the extension too.
         const eagle = /<eagle|<\?xml/i.test(head(400))
-        return done({ project: null, summary: stoppedSummary("unreadable", eagle ? "This is an EAGLE board. EAGLE boards are not supported yet." : "This .brd file is not a KiCad board, so it cannot be imported.", context) })
+        return done({ project: null, summary: stoppedSummary("unreadable", eagle ? "This is an EAGLE board. Import it on its own, or choose EAGLE in the Import menu." : "This .brd file is not a KiCad board, so it cannot be imported.", context) })
       }
     }
 
@@ -295,4 +311,80 @@ function notReadBeside(files: ProjectFiles): { file: string; why: string }[] {
   if (files.rules) out.push({ file: baseName(files.rules.path), why: "custom design rules are not read here" })
   for (const f of files.libraries) out.push({ file: baseName(f.path), why: "symbol libraries are not read without a schematic" })
   return out
+}
+
+/** What the project keeps of the KiCad files a converter wrote: nothing. They were the way in, not the user's files, so the project carries none of KiCad's own (`Project.kicad`, the file's version) and says the tool it came from. */
+function fromForeign(project: Project): Project {
+  const { kicad: _intermediate, ...rest } = project
+  const properties = (project.properties ?? []).filter((p) => p.key !== "KiCad file version")
+  return { ...rest, properties: properties.length ? properties : undefined }
+}
+
+/**
+ * An import of Altium's or EAGLE's files: pick the design among the files, convert it to KiCad files, and read those with the KiCad importer, as
+ * a KiCad project of the same parts would be read. A schematic that will not come in leaves the board, which comes in alone with a schematic
+ * drawn from its connections. The report names the user's files and the converter's notes; the KiCad files are never shown, kept or counted.
+ */
+async function runForeign(req: StartRequest, expanded: ExpandResult, detected: Awaited<ReturnType<typeof detectFormat>>, post: (e: WorkerEvent) => void, options: EngineOptions): Promise<void> {
+  const { id } = req
+  const format = detected.format as Exclude<DesignFormat, "kicad">
+  const done = (outcome: Extract<WorkerEvent, { type: "done" }>["outcome"]) => post({ type: "done", id, outcome })
+  const ignoredByExpand = [...expanded.ignored, ...expanded.badZips.map((z) => ({ path: z.path, why: `a zip that could not be opened. ${z.why}` }))]
+  const picked = format === "altium" ? await pickAltium(expanded.files, ignoredByExpand, req.choice) : pickEagle(expanded.files, detected, ignoredByExpand, req.choice)
+  if (picked.kind === "none") return done({ project: null, summary: stoppedSummary("no-board", picked.why, { ...emptyContext(), ignored: picked.ignored }, null, format) })
+  if (picked.kind === "choose") return post({ type: "choose", id, boards: picked.boards })
+
+  const given = [picked.files.board, picked.files.project, ...picked.files.schematics].filter((f): f is InputFile => !!f)
+  const context: FileContext = { used: given.map((f) => baseName(f.path)), notRead: [], ignored: picked.ignored, boardBytes: picked.files.board?.size ?? 0 }
+  const tooBig = given.find((f) => f.size !== null && f.size > MAX_FILE_BYTES)
+  if (tooBig) return done({ project: null, summary: stoppedSummary("bad-input", `${baseName(tooBig.path)} is ${mb(tooBig.size!)}, and this import reads files up to ${mb(MAX_FILE_BYTES)}.`, context, null, format) })
+  const input = await readInput(picked.files)
+  context.boardBytes = input.board?.bytes.length ?? 0
+
+  post({ type: "progress", id, phase: "building", format })
+  const convert = await (options.loadConverter ?? loadConverter)(format)
+  let design: ConvertedDesign
+  try {
+    design = convert(input)
+  } catch (e) {
+    if (e instanceof ForeignReadError) return done({ project: null, summary: stoppedSummary("unreadable", e.message, context, null, format) })
+    throw e
+  }
+  if (!design.board && !design.schematics.length) {
+    return done({ project: null, summary: stoppedSummary("no-board", `There is no board and no schematic in these ${FORMAT_NAMES[format]} files that could be read.`, context, null, format) })
+  }
+
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const bytes: ProjectBytes = {
+    board: design.board ? encode(design.board.text) : null,
+    boardPath: design.board?.path ?? null,
+    projectFile: null,
+    schematics: design.schematics.map((f) => ({ name: baseName(f.path), path: f.path, bytes: encode(f.text) })),
+    rules: null,
+    libraries: [],
+  }
+  const importer = await (options.loadProjectImporter ?? loadProjectImporter ?? (async () => importFiles))()
+  const importOptions: ImportOptions = { ...options.importOptions, name: picked.name, source: design.generator ?? FORMAT_NAMES[format] }
+  let result = await importer(bytes, importOptions)
+  const lines: EntryLine[] = design.notes.map((n) => ({ code: "converted", object: n.object, why: n.why, ...(n.count !== undefined ? { count: n.count } : {}) }))
+  if (result.status !== "imported" && bytes.board && bytes.schematics.length) {
+    const why = result.message.split(/(?<=\.)\s/)[0]
+    const alone = await importer({ ...bytes, schematics: [] }, importOptions)
+    if (alone.status === "imported") {
+      result = alone
+      for (const f of input.schematics) context.notRead.push({ file: baseName(f.path), why: `the schematic could not be brought in, so the board came in with a schematic drawn from its connections: ${why}` })
+    }
+  }
+  const summary = summarize(result, context)
+  // What the report counts of the file is the KiCad file's, which the user never had: the counts go, and the notes are the converter's and the importer's.
+  summary.format = format
+  summary.stamp = null
+  summary.era = null
+  summary.generator = design.generator
+  summary.accounted = null
+  summary.notNeeded = []
+  summary.notBrought = [...lines, ...summary.notBrought]
+  const project = result.status === "imported" ? fromForeign(result.project) : null
+  const files = result.status === "imported" ? (result.files ?? []) : []
+  done({ summary, project, ...(files.length ? { files } : {}) })
 }

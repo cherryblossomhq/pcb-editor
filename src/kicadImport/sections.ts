@@ -1,5 +1,6 @@
 import type { SaveKind } from "./save"
-import { WHAT, type EntryLine, type ImportSummary, type SummaryReason } from "./summary"
+import { FORMAT_NAMES } from "./formats"
+import { formatOf, WHAT, type EntryLine, type ImportSummary, type SummaryReason } from "./summary"
 
 // The report screen as data: a title, a lead sentence and sections of lines. The editor's report
 // view and the website's projects page each draw this in their own style, so the two say the same.
@@ -42,7 +43,7 @@ export interface ReportSection {
 const titleFor = (reason: SummaryReason, kind: ImportSummary["kind"]) => (kind && kind !== "board" ? TITLES[reason].replace("board", WHAT[kind]) : TITLES[reason])
 
 export const reportTitle = (s: ImportSummary, saveError?: string | null, saveKind?: SaveKind | null) =>
-  saveError ? (saveKind === "uncertain" ? "Saving did not finish" : "Not saved") : s.status === "imported" ? "Imported from KiCad" : s.reason ? titleFor(s.reason, s.kind) : "Not imported"
+  saveError ? (saveKind === "uncertain" ? "Saving did not finish" : "Not saved") : s.status === "imported" ? `Imported from ${FORMAT_NAMES[formatOf(s)]}` : s.reason ? titleFor(s.reason, s.kind) : "Not imported"
 
 /** The sentence under the title: the importer's own message for a refusal, the reason for a failed save. */
 export const reportLead = (s: ImportSummary, saveError?: string | null) => saveError ?? s.message

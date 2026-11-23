@@ -4,6 +4,7 @@ import type { Project } from "../model/types"
 import type { KicadBoard } from "../model/kicad/board/types"
 import type { ImportReport, ReportEntry } from "../model/kicad/board/report"
 import type { Need } from "../model/kicad/schematic/needs"
+import { FORMAT_NAMES, type DesignFormat } from "./formats"
 import { baseName, type IgnoredFile } from "./pick"
 
 // What an import tells the user, as plain data: built where the import runs, sent across the
@@ -124,6 +125,8 @@ export type ImportResult =
     }
 
 export interface ImportSummary {
+  /** The tool the files were from; absent is KiCad (every summary from before Altium and EAGLE were read). */
+  format?: DesignFormat
   /** What was imported; a summary from before the schematic import has none, and is a board's. */
   kind?: ImportKind
   status: "imported" | "refused"
@@ -132,7 +135,7 @@ export interface ImportSummary {
   message: string
   /** The technical line behind a failure, for the download only; never on screen. */
   detail: string | null
-  /** The board's `(version N)` stamp and the release it is from, when a board was read. */
+  /** The board's `(version N)` stamp and the release it is from, when a KiCad board was read. */
   stamp: number | null
   era: string | null
   generator: string | null
@@ -256,9 +259,13 @@ export function summarize(result: ImportResult, files: FileContext): ImportSumma
   }
 }
 
+/** The tool a summary's files were from. */
+export const formatOf = (s: Pick<ImportSummary, "format">): DesignFormat => s.format ?? "kicad"
+
 /** A summary for an import that stopped before a board was read: no board, a bad zip, a failure, a cancel. */
-export function stoppedSummary(reason: SummaryReason, message: string, files: FileContext = emptyContext(), detail: string | null = null): ImportSummary {
+export function stoppedSummary(reason: SummaryReason, message: string, files: FileContext = emptyContext(), detail: string | null = null, format?: DesignFormat): ImportSummary {
   return {
+    ...(format && format !== "kicad" ? { format } : {}),
     status: "refused",
     reason,
     message,
@@ -293,8 +300,9 @@ export function reportText(s: ImportSummary, projectName: string): string {
   const out: string[] = []
   const section = (title: string, lines: string[]) => lines.length && out.push("", title, ...lines.map((l) => `  ${l}`))
   const entry = (e: EntryLine) => `${e.object}: ${e.why}`
-  out.push(`KiCad import report: ${projectName}`, s.status === "imported" ? "Result: imported." : "Result: not imported.", s.message)
+  out.push(`${FORMAT_NAMES[formatOf(s)]} import report: ${projectName}`, s.status === "imported" ? "Result: imported." : "Result: not imported.", s.message)
   if (s.stamp !== null) out.push(`KiCad file version: ${s.stamp}${s.generator ? ` (written by ${s.generator})` : ""}`)
+  else if (s.generator) out.push(`Written by: ${s.generator}`)
   if (s.detail) out.push(`Technical detail: ${s.detail}`)
   if (s.projectBytes !== null) out.push(`Project size: ${(s.projectBytes / 1024).toFixed(0)} KB`)
   section("Brought in", s.brought.map((b) => `${b.count} ${b.label}`))
@@ -315,4 +323,4 @@ export function reportText(s: ImportSummary, projectName: string): string {
 export const reportJson = (s: ImportSummary, projectName: string) => JSON.stringify({ project: projectName, ...s }, null, 2)
 
 /** What to call a report whose project was not made: the first file's name without its extension. */
-export const reportName = (s: ImportSummary) => (s.used[0] ?? `KiCad ${WHAT[s.kind ?? "board"]}`).replace(/\.[^.]+$/, "")
+export const reportName = (s: ImportSummary) => (s.used[0] ?? `${FORMAT_NAMES[formatOf(s)]} ${WHAT[s.kind ?? "board"]}`).replace(/\.[^.]+$/, "")

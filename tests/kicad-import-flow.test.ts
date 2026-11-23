@@ -7,6 +7,7 @@ import type { WorkerEvent } from "../src/kicadImport/protocol"
 import { forgetReport, loadReport, MAX_REPORT_CHARS, MAX_REPORTS, saveReport } from "../src/kicadImport/reportStore"
 import { summarize, type ImportSummary } from "../src/kicadImport/summary"
 import { connectAnalytics } from "../src/kicadImport/analytics"
+import { ForeignReadError } from "../src/model/foreign/types"
 import { importKicadBoard } from "../src/model/kicad/board"
 import { board, footprint, pad } from "./kicad-board-fixtures"
 import { entry, fakeStorage, fakeWorkers, stubLocalStorage } from "./kicad-import-helpers"
@@ -33,10 +34,16 @@ describe("a .brd that is not KiCad's", () => {
     return e.outcome
   }
 
-  it("an EAGLE board says so", async () => {
-    const o = await outcome('<?xml version="1.0" encoding="utf-8"?><!DOCTYPE eagle SYSTEM "eagle.dtd"><eagle version="9.6.2">')
-    expect(o.summary.reason).toBe("unreadable")
-    expect(o.summary.message).toBe("This is an EAGLE board. EAGLE boards are not supported yet.")
+  it("an EAGLE board goes to the EAGLE import", async () => {
+    const events: WorkerEvent[] = []
+    const loadConverter = async () => () => {
+      throw new ForeignReadError("not this one")
+    }
+    await runImport({ type: "start", id: 1, files: [entry("old.brd", '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE eagle SYSTEM "eagle.dtd"><eagle version="9.6.2">')] }, (e) => events.push(e), { loadConverter })
+    const e = events.at(-1)!
+    if (e.type !== "done") throw new Error("not done")
+    expect(e.outcome.summary.format).toBe("eagle")
+    expect(e.outcome.summary.message).toBe("not this one")
   })
 
   it("any other .brd says it is not a KiCad board", async () => {
@@ -210,7 +217,7 @@ describe("the controller and a drop", () => {
     c.startFromDrop(Promise.reject(new Error("NotAllowedError")))
     await settled(c, "report")
     expect(c.state.step === "report" && c.state.summary.reason).toBe("bad-input")
-    expect(c.state.step === "report" && c.state.summary.message).toMatch(/could not be read.+Import KiCad/)
+    expect(c.state.step === "report" && c.state.summary.message).toMatch(/could not be read.+Import button/)
   })
 
   it("cancel while the folder is walked ends it, and the walk's result is ignored", async () => {
