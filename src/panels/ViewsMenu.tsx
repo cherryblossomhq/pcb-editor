@@ -59,7 +59,7 @@ export function ViewsMenu() {
         </button>
       </Tooltip>
       {open && (
-        <div role="menu" aria-label="Views" className="absolute left-0 top-9 z-50 w-[232px] origin-top-left animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu">
+        <div role="menu" aria-label="Views" className="absolute right-0 top-9 z-50 w-[232px] origin-top-right animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu">
           {SECTIONS.map((section) => (
             <div key={section.title} role="group" aria-label={section.title}>
               <div aria-hidden className={HEAD}>

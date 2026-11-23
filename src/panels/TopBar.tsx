@@ -85,8 +85,6 @@ export function TopBar() {
           }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
-        {/* Right of the name: what of the project is open, and where. */}
-        <ViewsMenu />
         {viewer && !previewing && (
           <Tooltip label="View only" hint={signedOut ? "You can look around, select, run checks and export. Sign in to do more." : "You can look around, select, run checks and export. Ask the owner for edit access to change it."}>
             <span className="flex h-6 shrink-0 items-center gap-1 rounded-full bg-chrome-2 px-2 text-[11.5px] font-[600] text-ink-2">
@@ -98,6 +96,9 @@ export function TopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        {/* What of the project is open, and where: the dock's canvases and panels. */}
+        <ViewsMenu />
+        {DIVIDER}
         <OfflinePill />
         <Collaborators />
         {canShare && (
