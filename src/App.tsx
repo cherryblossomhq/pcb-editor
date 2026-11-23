@@ -8,6 +8,7 @@ import { Dashboard } from "./pages/Dashboard"
 import { Editor } from "./pages/Editor"
 import { AccountContext, type EditorAccount } from "./store/account"
 import { useCopilot } from "./store/copilotStore"
+import { connectFabQuotes, type FabQuoteSource } from "./store/fabQuotes"
 import { connectFeedback, type FeedbackSink } from "./store/feedback"
 import { browserModelFiles, connectModelFiles, type ModelFileStore } from "./store/modelFiles"
 import { connectPartModels, type PartModelSource } from "./store/partModels"
@@ -136,6 +137,11 @@ export interface AppProps {
    */
   feedback?: FeedbackSink
   /**
+   * The fabs' own prices for the bare boards, shown in the Export dialog beside the fabrication files: the website's asks
+   * them on its server, where the keys are. Without it the dialog shows only OSH Park's published prices.
+   */
+  fabQuotes?: FabQuoteSource
+  /**
    * Where the host mounts the editor, with no trailing slash: the editor's own dashboard is this
    * path and a project is `<basePath>/p/<id>`, so the host serves both. The site's root when absent.
    */
@@ -152,7 +158,7 @@ let promptHandled = false
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "missing" } | { state: "failed"; message: string }
 
-export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, modelFiles, partModels, account, feedback, basePath: base = "" }: AppProps) {
+export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, modelFiles, partModels, account, feedback, fabQuotes, basePath: base = "" }: AppProps) {
   // During render rather than in an effect: the copilot panel's effects run before this
   // component's, and its first account fetch needs the host's token already. Only when the
   // prop changes, so a host installed through the development hook isn't undone by a re-render.
@@ -181,6 +187,7 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
   connectModelFiles(modelFiles ?? (defaultModelFiles ??= browserModelFiles()))
   connectPartModels(partModels)
   connectFeedback(feedback)
+  connectFabQuotes(fabQuotes)
   projectsUrl = account?.projectsUrl
   basePath = base
 

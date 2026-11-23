@@ -33,7 +33,8 @@ const rgb = (hex: string) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-function colorName(hex: string): string {
+/** The name of the fab colour nearest a mask or silkscreen colour, lower case (`green`). */
+export function colorWord(hex: string): string {
   const [r, g, b] = rgb(hex)
   let best = COLOR_NAMES[0]
   let bestD = Infinity
@@ -42,7 +43,12 @@ function colorName(hex: string): string {
     const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2
     if (d < bestD) [best, bestD] = [entry, d]
   }
-  return `${best[0]} (${hex.toLowerCase()})`
+  return best[0].toLowerCase()
+}
+
+function colorName(hex: string): string {
+  const word = colorWord(hex)
+  return `${word[0].toUpperCase()}${word.slice(1)} (${hex.toLowerCase()})`
 }
 
 const mm = (v: number) => formatLength(v, "mm", true)
