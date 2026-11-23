@@ -208,6 +208,30 @@ describe("an Altium or EAGLE design through the import", () => {
     expect(eagle.given[0].board?.path).toBe("b/Two.brd")
   })
 
+  it("says a footprint the schematic has no symbol for in the user's terms, not the KiCad export's", async () => {
+    const empty = '(kicad_sch (version 20250114) (generator "eeschema") (uuid "00000000-0000-0000-0000-000000000001") (paper "A4") (lib_symbols) (sheet_instances (path "/" (page "1"))))'
+    const altium = converter({ board: { path: "B.kicad_pcb", text: resistorBoard }, schematics: [{ path: "B.kicad_sch", text: empty }], generator: "Altium Designer" })
+    const { summary } = doneOf(await run([entry("B.PcbDoc"), entry("B.SchDoc")], { loadConverter: altium.load }))
+    expect(summary.status).toBe("imported")
+    const loose = summary.notes.find((l) => l.code === "footprint-without-symbol")
+    expect(loose?.why).toBe("No symbol in the schematic claims them. They stay parts with a footprint and no symbol: mounting holes, logos, or parts the schematic no longer has.")
+    for (const line of [...summary.notBrought, ...summary.changed, ...summary.notes]) expect(`${line.object} ${line.why}`).not.toMatch(/kicad/i)
+  })
+
+  it("says that files a download holds as Git LFS pointers are pointers, with how to get the files", async () => {
+    const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:ff874ed815ac5bb9d63cff1cab0e1d1e0f9d8e4b1c1e6a4d0e6e3f0f3b2a1c0d\nsize 18239488\n"
+    const altium = converter({})
+    const { summary, project } = doneOf(await run([entry("p/Board.PcbDoc", pointer), entry("p/Board.SchDoc", pointer), entry("p/Board.PrjPcb", "[Design]\n")], { loadConverter: altium.load }))
+    expect(altium.given).toEqual([])
+    expect(project).toBeNull()
+    expect(summary.format).toBe("altium")
+    expect(summary.reason).toBe("unreadable")
+    expect(summary.message).toMatch(/^Board\.PcbDoc and 1 more file are Git LFS pointers, not the files themselves: .*Clone the repository with Git LFS installed/)
+    const kicad = doneOf(await run([entry("b.kicad_pcb", pointer)]))
+    expect(kicad.summary.format).toBeUndefined()
+    expect(kicad.summary.message).toMatch(/^b\.kicad_pcb is a Git LFS pointer, not the file itself/)
+  })
+
   it("leaves KiCad's files to the KiCad import whatever the menu said", async () => {
     const eagle = converter({})
     const events = await run([entry("b.kicad_pcb", resistorBoard)], { loadConverter: eagle.load }, "eagle")

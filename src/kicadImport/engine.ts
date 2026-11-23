@@ -5,8 +5,8 @@ import type { SchematicImportResult } from "../model/kicad/schematic/import"
 import type { KeptFile } from "../model/kicad/board/images"
 import { ForeignReadError, type ConvertedDesign, type ForeignConverter } from "../model/foreign/types"
 import { detectFormat, pickAltium, pickEagle, readInput, readOnce } from "./foreign"
-import { FORMAT_NAMES, type DesignFormat } from "./formats"
-import { baseName, dirName, expand, ImportInputError, kindOf, MAX_FILE_BYTES, pick, withNamedSheets, type ExpandResult, type InputFile, type ProjectFiles } from "./pick"
+import { FORMAT_NAMES, isLfsPointer, type DesignFormat } from "./formats"
+import { baseName, dirName, expand, ImportInputError, junkReason, kindOf, MAX_FILE_BYTES, pick, withNamedSheets, type ExpandResult, type InputFile, type ProjectFiles } from "./pick"
 import type { StartRequest, WorkerEvent } from "./protocol"
 import { emptyContext, generatorLabel, stoppedSummary, summarize, type EntryLine, type FileContext, type ImportResult } from "./summary"
 
@@ -123,6 +123,10 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
     post({ type: "progress", id, phase: "reading" })
     const unpacked = await expand(req.files.map(wrap), options.readLimit)
     const expanded: ExpandResult = { ...unpacked, files: unpacked.files.map(readOnce) }
+    const pointers = await lfsPointers(expanded.files)
+    // The report says the tool the pointers are of, when their names say it (Altium's documents); a `.brd` or `.sch` could be KiCad's or EAGLE's.
+    const pointerFormat = req.format ?? (pointers.some((f) => kindOf(f.path).startsWith("altium-")) ? "altium" : undefined)
+    if (pointers.length) return done({ project: null, summary: stoppedSummary("unreadable", lfsMessage(pointers), { ...emptyContext(), ignored: expanded.ignored }, null, pointerFormat) })
     const detected = await detectFormat(expanded.files, req.format)
     if (detected.format !== "kicad") {
       post({ type: "progress", id, phase: "reading", format: detected.format })
@@ -243,6 +247,32 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
   }
 }
 
+/** The design files given (a board, a schematic, a project, a library) that are Git LFS pointers, not the files: such a pointer is under 1 KB. */
+async function lfsPointers(files: InputFile[]): Promise<InputFile[]> {
+  const out: InputFile[] = []
+  for (const f of files) {
+    const kind = kindOf(f.path)
+    if (kind === "other" || kind === "zip" || junkReason(f.path) || (f.size !== null && f.size > 1024)) continue
+    let head: Uint8Array
+    try {
+      head = await f.read()
+    } catch {
+      continue
+    }
+    if (isLfsPointer(head)) out.push(f)
+  }
+  return out
+}
+
+/** Why a download of pointers cannot be imported, and how to get the files. */
+function lfsMessage(pointers: InputFile[]): string {
+  const first = baseName(pointers[0].path)
+  if (pointers.length === 1)
+    return `${first} is a Git LFS pointer, not the file itself: the repository keeps the file in Git LFS, and a download of it without LFS (such as GitHub's Download ZIP) holds only the pointer. Clone the repository with Git LFS installed, or download the file from its page on the repository's site, and import it.`
+  const more = pointers.length - 1
+  return `${first} and ${more} more ${more === 1 ? "file" : "files"} are Git LFS pointers, not the files themselves: the repository keeps these files in Git LFS, and a download of it without LFS (such as GitHub's Download ZIP) holds only their pointers. Clone the repository with Git LFS installed, or download each file from its page on the repository's site, and import them.`
+}
+
 /** What the kept files beside the KiCad ones may weigh, unpacked: half of what the kept zip holds, so the KiCad files always fit. */
 const EXTRAS_BYTES = 18 * 1024 * 1024
 /** Files the importer reads, or would choose among: one the import did not read stays out, so reading the kept files again picks the same ones. */
@@ -317,7 +347,8 @@ function notReadBeside(files: ProjectFiles): { file: string; why: string }[] {
  * The report's lines about the KiCad files themselves, which a user who gave Altium or EAGLE files never had: the fill they stored (they store
  * none), where KiCad keeps its rules, settings a converted project file has that the editor has no place for, and how KiCad's links were made.
  */
-const INTERMEDIATE = new Set(["zones-refilled", "zones-unfilled", "zones-fill-dropped", "rules-in-project-file", "rules-not-brought", "footprint-links", "layers-switched-on", "plot-layers-not-carried"])
+// The converters say how a hatched pour came across in their tool's words, so the line on how the editor hatches a KiCad file's pours is not said.
+const INTERMEDIATE = new Set(["zones-refilled", "zones-unfilled", "zones-fill-dropped", "rules-in-project-file", "rules-not-brought", "footprint-links", "layers-switched-on", "plot-layers-not-carried", "zones-hatched"])
 const own = (l: EntryLine) => !INTERMEDIATE.has(l.code)
 /** And the few that name KiCad in passing, in words that hold whatever tool the design came from. */
 const REWORDED: Record<string, (why: string) => string> = {
@@ -325,6 +356,8 @@ const REWORDED: Record<string, (why: string) => string> = {
   "zones-in-parts": (why) => why.replace(", as KiCad's do,", ","),
   "rules-from-project-file": (why) => why.replace("Brought in from the project file (.kicad_pro):", "Brought in from the design's rules:"),
   "lone-labels-accepted": (why) => why.replace(/In KiCad that is how a net with one pad looks \(.*?by hand\), /, "That is how a net with one pad looks in the design, "),
+  "footprint-without-symbol": (why) => why.replace(/ The export writes the schematic with a generated symbol .*$/, ""),
+  "symbol-footprint-flags-differ": (why) => why.replace(/^The symbol and the footprint disagree about a flag that this file's KiCad copies from the symbol to the footprint; the symbol's is kept, as KiCad would after updating the board from the schematic:/, "The schematic and the board disagree about a flag; the schematic's is kept:"),
 }
 const reword = (l: EntryLine): EntryLine => (REWORDED[l.code] ? { ...l, why: REWORDED[l.code](l.why) } : l)
 

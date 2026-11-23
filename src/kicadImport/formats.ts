@@ -40,5 +40,14 @@ export function isEagleXml(head: Uint8Array): boolean {
   return /^\s*(?:﻿)?(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE\s+eagle[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<eagle[\s>]/i.test(text)
 }
 
+/**
+ * A Git LFS pointer: the small text file a repository keeps in place of a file stored in Git LFS, which is what a download of the repository
+ * without LFS (GitHub's Download ZIP among them) holds instead of the file.
+ */
+export function isLfsPointer(head: Uint8Array): boolean {
+  if (head.length > 1024) return false
+  return /^version https:\/\/(git-lfs\.github\.com|hawser\.github\.com)\/spec\/v1\r?\n/.test(new TextDecoder("utf-8", { fatal: false }).decode(head.subarray(0, 64)))
+}
+
 /** EAGLE 5's binary board or schematic: its first record's type, 0x10, is its first byte, which no text file starts with. */
 export const isOldEagle = (head: Uint8Array) => head[0] === 0x10
