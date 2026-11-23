@@ -10,7 +10,6 @@ import { IconButton, Segmented } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
-import { toggleTab } from "./Dock"
 import { ExportDialogHost } from "./ExportDialog"
 import { SettingsMenu } from "./SettingsMenu"
 import { ShareButton, ShareDialog } from "./ShareDialog"
@@ -123,13 +122,17 @@ export function TopBar() {
         <ToolsMenu />
         {hasHistory && (
           // A tab of the right panel, with the tools; lit while it shows.
-          <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => toggleTab("history")}>
+          <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => uiApi().togglePanel("history")}>
             <History size={17} />
           </IconButton>
         )}
-        <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
-          <Download size={17} />
-        </IconButton>
+        {/* Relative: the line saying what was exported hangs under this button. */}
+        <div className="relative shrink-0">
+          <IconButton label="Export" hint="Fabrication files, BOM, KiCad, Altium, STEP and more" onClick={() => setExporting(true)}>
+            <Download size={17} />
+          </IconButton>
+          <ExportDialogHost open={exporting} onClose={() => setExporting(false)} />
+        </div>
         <span className="mx-1 h-4 w-px shrink-0 bg-line" />
         <IconButton label="Undo" shortcut="⌘Z" hint={together ? "Undoes your own changes, not other people's" : undefined} disabled={!canUndo || viewer} onClick={() => projectApi().undo()}>
           <Undo2 size={17} />
@@ -143,7 +146,6 @@ export function TopBar() {
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}
-      <ExportDialogHost open={exporting} onClose={() => setExporting(false)} />
     </header>
   )
 }

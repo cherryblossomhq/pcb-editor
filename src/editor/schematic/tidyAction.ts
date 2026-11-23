@@ -242,12 +242,15 @@ export function tidySelected(): TidyResult {
 export function viewForBlock(
   frame: Box,
   t: ViewTransform,
-  size: { width: number; height: number },
+  size: { width: number; height: number; left?: number; right?: number },
 ): { kind: "none" } | { kind: "center"; at: Vec2; scale: number } | { kind: "fit" } {
   const a = toScreen(t, { x: frame.minX, y: frame.maxY })
   const b = toScreen(t, { x: frame.maxX, y: frame.minY })
-  if (a.x >= 0 && a.y >= 0 && b.x <= size.width && b.y <= size.height) return { kind: "none" }
-  if (b.x - a.x <= size.width * 0.9 && b.y - a.y <= size.height * 0.9) {
+  // What Sakura and the right panel lie over is out of view.
+  const left = size.left ?? 0
+  const right = size.width - (size.right ?? 0)
+  if (a.x >= left && a.y >= 0 && b.x <= right && b.y <= size.height) return { kind: "none" }
+  if (b.x - a.x <= (right - left) * 0.9 && b.y - a.y <= size.height * 0.9) {
     return { kind: "center", at: { x: (frame.minX + frame.maxX) / 2, y: (frame.minY + frame.maxY) / 2 }, scale: t.scale }
   }
   return { kind: "fit" }

@@ -1,7 +1,7 @@
 import { Check, History, ListChecks, Package, Plus, Rows2, Search, X } from "lucide-react"
 import { createContext, Fragment, memo, useContext, useEffect, useRef, useState, type ComponentType, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { dockApi, DOCK_TABS, isShown, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
+import { dockApi, DOCK_TABS, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
 import { IconButton, Kbd } from "../ui/controls"
 
 /**
@@ -72,12 +72,6 @@ const ActionsSlot = createContext<HTMLElement | null>(null)
 export function DockActions({ children }: { children: ReactNode }) {
   const slot = useContext(ActionsSlot)
   return slot ? createPortal(children, slot) : null
-}
-
-/** Show or hide a tab, as Tools and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
-export function toggleTab(tab: DockTab) {
-  if (isShown(useDock.getState().root, tab)) dockApi().close(tab)
-  else dockApi().reveal(tab)
 }
 
 /** The right panel: its groups, or nothing with every tab closed. */

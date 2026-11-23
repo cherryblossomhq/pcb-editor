@@ -9,6 +9,7 @@ import { layerLabel } from "../../model/stack"
 import { textShown, worldTexts } from "../../model/texts"
 import type { Project, Vec2 } from "../../model/types"
 import { zoneLayers } from "../../model/zones"
+import { canvasInsets } from "../../ui/canvasInset"
 import type { ViewTransform } from "../viewport"
 import type { Hit } from "./PcbEditor"
 
@@ -122,9 +123,11 @@ export function PickMenu({ at, rows, t, onPreview, onPick, onClose }: { at: Vec2
     if (!el || !box) return
     const w = el.offsetWidth
     const h = el.offsetHeight
-    const left = x + 6 + w > box.clientWidth - 8 ? x - 6 - w : x + 6
+    // The view's edges are where Sakura and the right panel begin, which lie over the canvas.
+    const inset = canvasInsets(box)
+    const left = x + 6 + w > box.clientWidth - inset.right - 8 ? x - 6 - w : x + 6
     const top = y + 6 + h > box.clientHeight - 8 ? y - 6 - h : y + 6
-    el.style.left = `${Math.max(8, left)}px`
+    el.style.left = `${Math.max(inset.left + 8, left)}px`
     el.style.top = `${Math.max(8, top)}px`
   })
 

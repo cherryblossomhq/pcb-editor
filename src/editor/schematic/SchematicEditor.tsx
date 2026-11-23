@@ -69,7 +69,7 @@ import { pageView, paperOf, titleBlockOf } from "../../model/paper"
 import { addSheetEntry, commitPort, deleteSelectedHere, revealLabel, revealPort } from "./sheetActions"
 import { addSheet, edgeSpot, moveSheetPin, moveSheetSymbols, sheetPinSpot, type SheetSide } from "../../model/sheetOps"
 import { hasUse, sheetIdOf, symbolsOnSheet, useAt } from "../../model/sheets"
-import { AT_MIDDLE } from "../../ui/canvasInset"
+import { AT_MIDDLE, canvasInsets } from "../../ui/canvasInset"
 
 type Hit =
   | { type: "pin"; pin: WorldPin }
@@ -329,7 +329,7 @@ export function SchematicEditor() {
         const frame = blockFrames(r.project).find((f) => f.id === r.blockId)?.box
         const el = vp.element()
         if (!frame || !el) return
-        const view = viewForBlock(frame, vp.transform(), { width: el.clientWidth, height: el.clientHeight })
+        const view = viewForBlock(frame, vp.transform(), { width: el.clientWidth, height: el.clientHeight, ...canvasInsets(el) })
         if (view.kind === "center") vp.centerOn(view.at, view.scale)
         else if (view.kind === "fit") vp.fit(frame)
       }),

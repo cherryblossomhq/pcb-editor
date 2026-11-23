@@ -174,8 +174,11 @@ export function Editor() {
   const view = useUi((s) => s.view)
   const copilotOpen = useUi((s) => s.copilotOpen)
   const viewer = useProjectStore((s) => s.role === "viewer")
-  // The right panel's tabs; with every tab closed it is gone.
-  const dock = useDock((s) => s.root)
+  // Whether the right panel has a tab (with every tab closed it is gone), and the least it can be
+  // across, its groups side by side at their smallest: numbers, so a tab shown or a group resized
+  // doesn't draw the whole editor again.
+  const dock = useDock((s) => !!s.root)
+  const dockLeast = useDock((s) => (s.root ? minSize(s.root, true) : 0))
   // Sakura's width: the saved one, or where the pointer has it while its edge is dragged.
   const savedWidth = useUi((s) => s.settings.copilotWidth)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
@@ -186,7 +189,7 @@ export function Editor() {
   // never narrower than its groups side by side at their smallest.
   const savedTools = useUi((s) => s.settings.toolsWidth)
   const [toolsDrag, setToolsDrag] = useState<number | null>(null)
-  const leastTools = dock ? Math.max(TOOLS_WIDTH.min, minSize(dock, true)) : 0
+  const leastTools = dock ? Math.max(TOOLS_WIDTH.min, dockLeast) : 0
   const toolsWidth = Math.max(leastTools, toolsDrag ?? savedTools)
   // Both panels as drawn: a width saved in a wider window gives way to the canvas, Sakura first.
   const drawnTools = !dock ? 0 : mainWidth ? Math.max(0, Math.min(toolsWidth, mainWidth - CANVAS_PEEK)) : toolsWidth

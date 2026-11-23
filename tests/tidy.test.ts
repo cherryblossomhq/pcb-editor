@@ -1195,6 +1195,11 @@ describe("after Tidy", () => {
     expect(viewForBlock({ minX: 20, minY: -4, maxX: 22, maxY: -1 }, t, size)).toEqual({ kind: "center", at: { x: 21, y: -2.5 }, scale: 100 })
     // Too big for the screen at this zoom: fitted.
     expect(viewForBlock({ minX: 20, minY: -40, maxX: 40, maxY: -1 }, t, size)).toEqual({ kind: "fit" })
+    // Under the right panel, or under Sakura, is out of view: centred in the room between them.
+    expect(viewForBlock({ minX: 6, minY: -4, maxX: 7, maxY: -1 }, t, { ...size, right: 300 })).toEqual({ kind: "center", at: { x: 6.5, y: -2.5 }, scale: 100 })
+    expect(viewForBlock({ minX: 1, minY: -4, maxX: 2, maxY: -1 }, t, { ...size, left: 300 })).toEqual({ kind: "center", at: { x: 1.5, y: -2.5 }, scale: 100 })
+    // Wider than the room left at this zoom, though not the canvas: fitted.
+    expect(viewForBlock({ minX: 20, minY: -4, maxX: 25, maxY: -1 }, t, { ...size, left: 200, right: 200 })).toEqual({ kind: "fit" })
   })
 
   it("tidies in a worker as it does on the page, the project going there and back as a file", async () => {
