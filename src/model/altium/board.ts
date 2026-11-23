@@ -19,7 +19,7 @@ import {
   type PadShape,
   type Vec,
 } from "./pcbDoc"
-import { outOfBom } from "./records"
+import { charCodeText, outOfBom } from "./records"
 import { q, render, type Sx } from "./sexpr"
 import { unionRegions } from "./union"
 import { kicadReference, overbar } from "./text"
@@ -208,8 +208,12 @@ export function writeBoard(pcb: AltiumPcb, notes: Notes, name: string, rename: R
   const pasteRule = defaultRule("PasteMaskExpansion")
   const holeToHoleRule = defaultRule("HoleToHoleClearance")
   const outlineRule = defaultRule("BoardOutlineClearance")
-  const polygonConnect = rules.find((r) => r.kind === "PolygonConnect" && (scopePolygon(r.scope1) || scopePolygon(r.scope2))) ?? defaultRule("PolygonConnect")
-  const polygonClearance = rules.find((r) => r.kind === "Clearance" && (scopePolygon(r.scope1) || scopePolygon(r.scope2))) ?? clearanceRule
+  // A pour's rules: the one between pours and everything (`InPolygon` and `All`), which a pour's zone holds to every other net. A rule between pours and
+  // some nets only (`InNet('DDR3*')`) or between two pours is not every net's: the first such rule taken for all made a board's pours 0.2 mm from
+  // everything where its rule for all was 0.1 mm, and left 17 of their connections open.
+  const pourRule = (kind: string) => rules.find((r) => r.kind === kind && ((scopePolygon(r.scope1) && scopeAll(r.scope2)) || (scopePolygon(r.scope2) && scopeAll(r.scope1))))
+  const polygonConnect = pourRule("PolygonConnect") ?? rules.find((r) => r.kind === "PolygonConnect" && (scopePolygon(r.scope1) || scopePolygon(r.scope2))) ?? defaultRule("PolygonConnect")
+  const polygonClearance = pourRule("Clearance") ?? clearanceRule
   const planeClearance = defaultRule("PlaneClearance")
   const clearance = clearanceRule?.props.mm("GAP", 0.254) ?? 0.2
   const trackWidth = widthRule?.props.mm("PREFEREDWIDTH", widthRule.props.mm("PREFERREDWIDTH", 0.254)) ?? 0.25
@@ -771,7 +775,7 @@ export function writeBoard(pcb: AltiumPcb, notes: Notes, name: string, rename: R
       ["net_name", q(hasNet(p.net) ? netNames[p.net] : "")],
       layers.length === 1 ? ["layer", q(layers[0])] : ["layers", ...layers.map((l) => q(l))],
       ["uuid", uuid("zone")],
-      ...(p.props.str("NAME") ? [["name", q(p.props.str("NAME"))] as Sx[]] : []),
+      ...(p.props.str("NAME") ? [["name", q(charCodeText(p.props.str("NAME")))] as Sx[]] : []),
       ["hatch", "edge", 0.5],
       ...(priority > 0 ? [["priority", priority] as Sx[]] : []),
       connect,

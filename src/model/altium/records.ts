@@ -172,6 +172,15 @@ export function propRecords(data: Uint8Array, what: string): Props[] {
  */
 export const outOfBom = (p: Props) => [2, 4, 5].includes(p.int("COMPONENTKIND", 0))
 
+/**
+ * A text Altium keeps as its characters' codes, comma-separated (a polygon's `NAME`: `71,78,68` is `GND`), as the text; anything else as it is.
+ */
+export function charCodeText(s: string): string {
+  if (!/^\d+(,\d+)*$/.test(s)) return s
+  const codes = s.split(",").map(Number)
+  return codes.every((c) => c >= 32 && c <= 0x10ffff) ? String.fromCodePoint(...codes) : s
+}
+
 /** Rounding half away from zero, as KiCad's `KiROUND`. */
 const kiround = (x: number) => (x < 0 ? -Math.round(-x) : Math.round(x))
 

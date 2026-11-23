@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { altiumFiles } from "../src/export/altium"
 import { writeCfb } from "../src/export/altium/cfb"
 import { Bytes, propRecord, props } from "../src/export/altium/records"
+import { charCodeText } from "../src/model/altium/records"
 import { convertAltium } from "../src/model/altium"
 import { CfbError, readCfb } from "../src/model/altium/cfb"
 import { readPcbDoc } from "../src/model/altium/pcbDoc"
@@ -342,6 +343,13 @@ describe("Altium import: records", () => {
     expect(text).toMatch(/\(layers "\*\.Cu" "B\.Mask"\)/)
     expect(text).toMatch(/\(net 1 "GND"\)/)
     expect(importKicadBoard(new TextEncoder().encode(text)).status).toBe("imported")
+  })
+
+  it("reads a name Altium keeps as its characters' codes", () => {
+    expect(charCodeText("71,78,68,95,76,48,49")).toBe("GND_L01")
+    expect(charCodeText("112,111,119,101,114,95,112,111,117,114")).toBe("power_pour")
+    expect(charCodeText("GND")).toBe("GND")
+    expect(charCodeText("1,2")).toBe("1,2")
   })
 
   it("reads Altium's overbar and references KiCad accepts", () => {
