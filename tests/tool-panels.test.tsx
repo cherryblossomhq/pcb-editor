@@ -69,6 +69,27 @@ describe("tool panels", () => {
   })
 })
 
+describe("Sakura's composer", () => {
+  it("takes the focus when Sakura is asked for, and not when its tab opens some other way", () => {
+    uiApi().setCopilotOpen(true)
+    expect(uiApi().copilotOpen).toBe(true)
+    expect(uiApi().copilotFocus).toBe(true)
+    // Closed by its tab's x: nothing is left asking.
+    dockApi().close("sakura")
+    expect(uiApi().copilotFocus).toBe(false)
+    // Opened by the layout (a kept one, Reset layout, a tab moved): the keys stay where they are.
+    dockApi().open("sakura")
+    expect(uiApi().copilotOpen).toBe(true)
+    expect(uiApi().copilotFocus).toBe(false)
+    // ⌃L closes it, and opening it again asks for the composer.
+    uiApi().toggleCopilot()
+    expect(uiApi().copilotOpen).toBe(false)
+    uiApi().toggleCopilot()
+    expect(uiApi().copilotFocus).toBe(true)
+    uiApi().setCopilotOpen(false)
+  })
+})
+
 describe("the Views menu", () => {
   let host: HTMLDivElement
   let root: Root

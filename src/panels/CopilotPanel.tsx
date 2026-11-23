@@ -60,21 +60,23 @@ export function CopilotPanel() {
   const viewer = useProjectStore((s) => s.role === "viewer")
   const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
 
-  // The panel mounts only when it is asked for (its pill, ⌃L, a hand-off, Clean up with AI), so the
-  // next thing is to type. The account may have been asked before the session was there (Clean up
-  // asks it too), so a composer that opens disabled takes the focus once it is enabled, unless the
-  // user has put it elsewhere.
-  const focus = useRef<"mount" | "waiting" | "done">("mount")
+  // Asked for (its pill, ⌃L, its tab, a hand-off, Clean up with AI), the next thing is to type. The panel
+  // also mounts unasked (a layout kept with it open, its tab moved), and then leaves the keys where they
+  // are. The account may have been asked before the session was there (Clean up asks it too), so a
+  // composer that opens disabled takes the focus once it is enabled, unless the user has put it elsewhere.
+  const asked = useUi((s) => s.copilotFocus)
+  const waited = useRef(false)
   useEffect(() => {
-    if (focus.current === "done") return
+    if (!asked) return
     if (gate) {
-      focus.current = "waiting"
+      waited.current = true
       return
     }
-    const elsewhere = focus.current === "waiting" && document.activeElement !== document.body
-    focus.current = "done"
+    const elsewhere = waited.current && document.activeElement !== document.body
+    waited.current = false
+    useUi.setState({ copilotFocus: false })
     if (!elsewhere) inputRef.current?.focus()
-  }, [gate])
+  }, [asked, gate])
   const model = account && access === "ready" ? copilotModel(account, preferred) : null
   const planGated = access === "upgrade" || access === "unavailable"
   const running = runningProject !== null

@@ -93,12 +93,13 @@ export function DockActions({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null
 }
 
-/** Show a tab and, for a view, give it the keys. */
+/** Show a tab and, for a view, give it the keys; Sakura, the composer. */
 export function activateTab(tab: DockTab) {
   if (isViewTab(tab)) {
     if (uiApi().view !== tab) stopFollowing()
     uiApi().setView(tab)
-  } else dockApi().reveal(tab)
+  } else if (tab === "sakura") uiApi().setCopilotOpen(true)
+  else dockApi().reveal(tab)
 }
 
 /** Show or hide a tab, as the Views menu and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */

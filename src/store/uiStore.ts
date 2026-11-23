@@ -13,7 +13,7 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
-/** The panels the top bar opens (Tools, and the clock beside it for version history), each a tab of the dock (`store/dock.ts`). */
+/** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the dock (`store/dock.ts`), opened from Views, a group's +, I and P, or the clock beside Share. */
 export type ToolPanel = ToolPanelName
 
 /** Properties and footprint a placed part starts with, e.g. from a "10k 0603" search. */
@@ -107,6 +107,11 @@ interface UiState {
   panels: ToolPanel[]
   /** Whether the copilot (Sakura) is open in the dock; opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L or a hand-off. */
   copilotOpen: boolean
+  /**
+   * Sakura was just asked for (its pill, ⌃L, its tab, a hand-off, Clean up with AI): its composer takes the focus once it can.
+   * Its panel also mounts without being asked (a layout kept with it open, a tab moved), and must not take the keys then.
+   */
+  copilotFocus: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
   /** The keyboard shortcuts dialog (Settings, or `?`). */
@@ -197,6 +202,7 @@ export const useUi = create<UiState>((set, get) => ({
   slotWidth: 2,
   dimensionKind: "aligned",
   ...mirrorDock(useDock.getState().root),
+  copilotFocus: false,
   sheetMenuOpen: false,
   shortcutsOpen: false,
   renamingSheet: null,
@@ -262,8 +268,12 @@ export const useUi = create<UiState>((set, get) => ({
   closePanel: (p) => dockApi().close(p),
   // Shown, it closes; open behind another tab, it comes to the front.
   togglePanel: (p) => (isShown(useDock.getState().root, p) ? dockApi().close(p) : dockApi().reveal(p)),
-  setCopilotOpen: (open) => (open ? dockApi().reveal("sakura") : dockApi().close("sakura")),
-  toggleCopilot: () => (isShown(useDock.getState().root, "sakura") ? dockApi().close("sakura") : dockApi().reveal("sakura")),
+  setCopilotOpen: (open) => {
+    set({ copilotFocus: open })
+    if (open) dockApi().reveal("sakura")
+    else dockApi().close("sakura")
+  },
+  toggleCopilot: () => get().setCopilotOpen(!isShown(useDock.getState().root, "sakura")),
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
@@ -297,7 +307,7 @@ useDock.subscribe((d, prev) => {
   if (d.root === prev.root) return
   const mirror = mirrorDock(d.root)
   const ui = useUi.getState()
-  if (mirror.copilotOpen !== ui.copilotOpen || mirror.panels.join() !== ui.panels.join()) useUi.setState(mirror)
+  if (mirror.copilotOpen !== ui.copilotOpen || mirror.panels.join() !== ui.panels.join()) useUi.setState({ ...mirror, ...(!mirror.copilotOpen && { copilotFocus: false }) })
   const shown = shownTabs(d.root).filter(isViewTab)
   if (shown.length && !shown.includes(ui.view)) ui.setView(shown[0])
 })
