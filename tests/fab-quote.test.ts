@@ -3,9 +3,11 @@ import JSZip from "jszip"
 import { describe, expect, it, vi } from "vitest"
 import { oshParkQuote, quoteBoard } from "../src/export/fabQuote"
 import { OSH_PARK_IMPORT_URL, oshParkFiles, sendToOshPark } from "../src/export/oshPark"
+import { pcbwayUpload } from "../src/export/pcbway"
 import { built } from "./built"
 
-// The Export dialog's prices: the board as a fab prices it, OSH Park's published prices, and the upload that opens the board on OSH Park.
+// The Export dialog's prices: the board as a fab prices it, OSH Park's published prices, the upload that opens the board on OSH Park,
+// and what the host is handed to send the board to PCBWay.
 
 const board = (over: Partial<FabQuoteBoard> = {}): FabQuoteBoard => ({
   layers: 2,
@@ -122,5 +124,16 @@ describe("sending a board to OSH Park", () => {
     await expect(sendToOshPark(built("blinker"), { fetch: elsewhere })).rejects.toThrow(/without a page/)
     const refused = (async () => new Response("no", { status: 422 })) as unknown as typeof globalThis.fetch
     await expect(sendToOshPark(built("blinker"), { fetch: refused })).rejects.toThrow(/422/)
+  })
+})
+
+describe("sending a board to PCBWay", () => {
+  it("hands the host the fabrication zip, with the outline's size and the copper layers, as PCBWay's KiCad plugin sends them", async () => {
+    const p = built("blinker")
+    const upload = await pcbwayUpload(p)
+    expect(upload).toMatchObject({ filename: expect.stringMatching(/\.zip$/), widthMm: 40, heightMm: 26, layers: 2 })
+    const names = Object.keys((await JSZip.loadAsync(await upload.zip.arrayBuffer())).files)
+    for (const ext of [".gtl", ".gbl", ".gm1", ".drl"]) expect(names.some((n) => n.endsWith(ext))).toBe(true)
+    expect(names).toEqual(expect.arrayContaining(["bom.csv", "pnp.csv"]))
   })
 })
