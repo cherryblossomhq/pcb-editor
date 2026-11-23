@@ -133,9 +133,20 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
   // ---------- library symbols ----------
   /** The KiCad library symbol of a device, keyed by its id; supply symbols take one per net they name. */
   const libSymbols = new Map<string, Node>()
+  // A schematic can hold two libraries of one name (one from the library manager with its URN, an older local copy without), whose devices
+  // differ: each gets a name of its own, the second with a number, so a symbol of one is never drawn with the other's pins.
+  const libNames = new Map<ELibrary, string>()
+  const takenLibNames = new Set<string>()
+  for (const lib of sch.libraries) {
+    const base = idPart(lib.name)
+    let name = base
+    for (let n = 2; takenLibNames.has(name.toLowerCase()); n++) name = `${base}_${n}`
+    takenLibNames.add(name.toLowerCase())
+    libNames.set(lib, name)
+  }
   const libIdOfPart = (r: Resolved, net: string | null) => {
     const name = idPart(`${r.deviceset.name}${r.device.name}`.replace(/\*/g, "")) + (r.supply && net !== null ? `_${idPart(net)}` : "")
-    return `${idPart(r.lib.name)}:${name}`
+    return `${libNames.get(r.lib) ?? idPart(r.lib.name)}:${name}`
   }
   function ensureLibSymbol(r: Resolved, net: string | null): string {
     const id = libIdOfPart(r, net)

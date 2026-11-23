@@ -267,7 +267,18 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
   function keepoutRings(items: { wires: EWire[]; circles: ECircle[]; rects: ERect[]; polygons: EPolygon[] }, layer: number): Pt[][] {
     const rings: Pt[][] = []
     for (const w of items.wires.filter((x) => x.layer === layer)) rings.push(...strokeOutline(wireChain(w), w.width || 0.01))
-    for (const c of items.circles.filter((x) => x.layer === layer)) rings.push(circlePoints({ x: c.x, y: c.y }, c.radius + c.width / 2, 0.01))
+    for (const c of items.circles.filter((x) => x.layer === layer)) {
+      // A circle of width 0 is a filled disc, as EAGLE draws it; one with a width restricts its ring only, written as one outline round the
+      // ring that cuts in at angle 0 and goes round the hole the other way.
+      const outer = circlePoints({ x: c.x, y: c.y }, c.radius + c.width / 2, 0.01)
+      const hole = c.radius - c.width / 2
+      if (c.width <= 0 || hole <= 0) {
+        rings.push(outer)
+        continue
+      }
+      const inner = circlePoints({ x: c.x, y: c.y }, hole, 0.01)
+      rings.push([...outer, outer[0], inner[0], ...inner.slice(1).reverse(), inner[0]])
+    }
     for (const r of items.rects.filter((x) => x.layer === layer)) rings.push(rectRing(r))
     for (const p of items.polygons.filter((x) => x.layer === layer)) if (p.vertices.length >= 3) rings.push(...inflateRing(flattenRing(p.vertices, 0.01), p.width / 2, 0.01).filter((r) => ringIsOuter(r)))
     return rings
@@ -705,7 +716,7 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
   // ---------- signals ----------
 
   const tracks: Node[] = []
-  const viaKinds = { blind: 0, square: 0 }
+  let squareVias = 0
   for (const s of board.signals) {
     if (!netIndex.has(netName(s.name))) continue
     for (const w of s.wires) {
@@ -726,10 +737,12 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
       const top = from ?? nearestCopper(stack, v.from)
       const bottom = to ?? nearestCopper(stack, v.to)
       const through = top === "F.Cu" && bottom === "B.Cu"
-      if (!through) viaKinds.blind++
-      if (v.shape !== "round") viaKinds.square++
+      if (v.shape !== "round") squareVias++
       const d = ringDiameter(v.drill, v.diameter, rules.restring.via)
-      tracks.push(["via", through ? null : "blind", ["at", ...kp({ x: v.x, y: v.y })], ["size", round6(d)], ["drill", round6(v.drill)], ["layers", q(top), q(bottom)], ["net", netOf(s.name)], ["uuid", q(id.next("via"))]])
+      // EAGLE covers a via with solder mask only up to the design rules' via stop limit (a drill larger than it gets an opening), and never one
+      // marked `alwaysstop`; the board tents every via, so an opening is said on the via.
+      const open = v.alwaysStop || v.drill > rules.viaStopLimit + 1e-9
+      tracks.push(["via", through ? null : "blind", ["at", ...kp({ x: v.x, y: v.y })], ["size", round6(d)], ["drill", round6(v.drill)], ["layers", q(top), q(bottom)], open ? ["tenting", ["front", "no"], ["back", "no"]] : null, ["net", netOf(s.name)], ["uuid", q(id.next("via"))]])
     }
     for (const p of s.polygons) {
       if (isRestrict(p.layer)) continue
@@ -737,7 +750,7 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
       if (z) zones.push(z)
     }
   }
-  if (viaKinds.square) notes.add("via-shape", () => ({ object: counted(viaKinds.square, "square or octagonal via"), why: "Vias are round in Cherry Blossom, so these are round vias of the same size." }))
+  if (squareVias) notes.add("via-shape", () => ({ object: counted(squareVias, "square or octagonal via"), why: "Vias are round in Cherry Blossom, so these are round vias of the same size." }))
 
   function copperZone(p: EPolygon, net: string | null): Node | null {
     const layer = stack.names.get(p.layer)

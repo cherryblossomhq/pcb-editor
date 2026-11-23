@@ -185,6 +185,95 @@ describe("an EAGLE board and its schematic", () => {
   })
 })
 
+describe("an EAGLE board's classes and keepouts", () => {
+  const blinky = new TextDecoder().decode(fixture("blinky.brd").bytes)
+
+  it("keeps a class's clearance to the default class that class's own, not every net's", () => {
+    const text = blinky.replace('<clearance class="1" value="0.3"/>', '<clearance class="0" value="2"/>\n<clearance class="1" value="0.3"/>')
+    const c = convertEagle({ board: { path: "hv.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })
+    const r = importKicadProject(asFiles(c), { name: "hv" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    expect(r.project.rules.clearance).toBeCloseTo(0.1524, 6)
+    expect(r.project.rules.netClasses?.find((x) => x.name === "power")?.clearance).toBeCloseTo(2, 6)
+  })
+
+  it("opens the mask over the vias EAGLE leaves open, and covers the rest", () => {
+    const vias = (text: string) => {
+      const r = importKicadBoard(new TextEncoder().encode(convertEagle({ board: { path: "v.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null }).board!.text))
+      if (r.status !== "imported") throw new Error(r.message)
+      return r.project.vias.map((v) => v.tent ?? null)
+    }
+    // the fixture's limit is above its 0.4 mm drills: every via covered
+    expect(vias(blinky)).toEqual([null, null])
+    // EAGLE's own default, 0: every via open
+    expect(vias(blinky.replace('<param name="mlMinStopFrame"', '<param name="mlViaStopLimit" value="0mil"/>\n<param name="mlMinStopFrame"'))).toEqual([
+      { front: false, back: false },
+      { front: false, back: false },
+    ])
+    // a via marked to always have an opening has one under any limit
+    expect(vias(blinky.replace('<via x="35" y="10" extent="1-16" drill="0.4" diameter="0.8"/>', '<via x="35" y="10" extent="1-16" drill="0.4" diameter="0.8" alwaysstop="yes"/>'))).toEqual([null, { front: false, back: false }])
+  })
+
+  it("restricts only the ring of a restrict circle with a width, and the whole disc of one without", () => {
+    const text = blinky.replace('<rectangle x1="34" y1="24" x2="38" y2="28" layer="41"/>', '<circle x="36" y="26" radius="5" width="0.5" layer="41"/>\n<circle x="10" y="5" radius="1" width="0" layer="41"/>')
+    const c = convertEagle({ board: { path: "ring.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })
+    const zones = readKicadBoard(c.board!.text).board.zones.filter((z) => z.keepout)
+    const inside = (ring: { x: number; y: number }[], p: { x: number; y: number }) => {
+      let hit = false
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i]
+        const b = ring[j]
+        if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit
+      }
+      return hit
+    }
+    // KiCad's frame is y down: EAGLE's (36, 26) is (36, -26), and (10, 5) is (10, -5)
+    const kept = (p: { x: number; y: number }) => zones.some((z) => inside(z.polygon, p))
+    expect(kept({ x: 36, y: -26 })).toBe(false)
+    expect(kept({ x: 41, y: -26 })).toBe(true)
+    expect(kept({ x: 10, y: -5 })).toBe(true)
+  })
+})
+
+describe("an EAGLE schematic with two libraries of one name", () => {
+  it("draws each part with its own library's symbol", () => {
+    // A second "demo" library (the library manager's, with a URN) whose resistor has a third pin, used by R2 only; R1 keeps the local one.
+    const twin = `<library name="demo" urn="urn:adsk.eagle:library:7">
+<symbols><symbol name="R">
+<pin name="1" x="-5.08" y="0" length="short" direction="pas"/>
+<pin name="2" x="5.08" y="0" length="short" direction="pas" rot="R180"/>
+<pin name="3" x="0" y="-5.08" length="short" direction="pas" rot="R90"/>
+</symbol></symbols>
+<devicesets><deviceset name="RESISTOR" prefix="R"><gates><gate name="G$1" symbol="R" x="0" y="0"/></gates>
+<devices><device name="0603" package="R0603"><connects><connect gate="G$1" pin="1" pad="1"/><connect gate="G$1" pin="2" pad="2"/><connect gate="G$1" pin="3" pad="3"/></connects>
+<technologies><technology name=""/></technologies></device></devices></deviceset></devicesets>
+</library>
+`
+    const sch = new TextDecoder()
+      .decode(fixture("blinky.sch").bytes)
+      .replace("<libraries>", `<libraries>\n${twin}`)
+      .replace('<part name="R2" library="demo"', '<part name="R2" library="demo" library_urn="urn:adsk.eagle:library:7"')
+    const c = convertEagle({ board: null, schematics: [{ path: "blinky.sch", bytes: new TextEncoder().encode(sch) }], project: null })
+    const text = c.schematics.map((f) => f.text).join("\n")
+    const libIdOf = (ref: string) => {
+      const at = text.indexOf(`(property "Reference" "${ref}"`)
+      return [...text.slice(0, at).matchAll(/\(lib_id "([^"]+)"\)/g)].at(-1)?.[1]
+    }
+    const pinsOf = (id: string) => {
+      // a library symbol runs to the next one, or to the end of the library's list
+      const start = text.indexOf(`(symbol "${id}"`)
+      const ends = [text.indexOf('\n\t\t(symbol "', start + 1), text.indexOf("\n\t)", start)].filter((i) => i > 0)
+      return (text.slice(start, Math.min(...ends)).match(/\(pin /g) ?? []).length
+    }
+    const r1 = libIdOf("R1")!
+    const r2 = libIdOf("R2")!
+    expect(r1).not.toBe(r2)
+    expect(pinsOf(r1)).toBe(2)
+    expect(pinsOf(r2)).toBe(3)
+  })
+})
+
 describe("an EAGLE board of four layers", () => {
   // The fixture with two inner layers, a track on each, a blind via from the top to the first and a buried one between the two.
   const text = new TextDecoder()

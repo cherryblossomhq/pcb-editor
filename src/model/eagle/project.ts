@@ -77,7 +77,9 @@ export function writeProject(board: EBoard, notes: Notes, base: string): Generat
   const def = byNumber.get(0)
   const defWidth = Math.max(def?.width ?? 0, minWidth ?? 0)
   const defDrill = Math.max(def?.drill ?? 0, minDrill ?? 0)
-  const defClearance = Math.max(clearance ?? 0, classClearance(0) ?? 0)
+  // The default class's own clearance is its clearance to itself: one a class sets to the default class is that class's, which holds
+  // against the default nets as it is (the larger of two classes' clearances is the one between them), and would hold every net apart by it here.
+  const defClearance = Math.max(clearance ?? 0, pair.get(pairKey(0, 0)) ?? 0)
   const defaultClass: Record<string, unknown> = { name: "Default" }
   if (defClearance > 0) defaultClass.clearance = round6(defClearance)
   if (defWidth > 0) defaultClass.track_width = round6(defWidth)
