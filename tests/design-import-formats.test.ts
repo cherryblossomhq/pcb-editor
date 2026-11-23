@@ -230,6 +230,17 @@ describe("an Altium or EAGLE design through the import", () => {
     const kicad = doneOf(await run([entry("b.kicad_pcb", pointer)]))
     expect(kicad.summary.format).toBeUndefined()
     expect(kicad.summary.message).toMatch(/^b\.kicad_pcb is a Git LFS pointer, not the file itself/)
+    const alone = doneOf(await run([entry("old/Board.PcbDoc", pointer)]))
+    expect(alone.summary.format).toBe("altium")
+    expect(alone.summary.message).toMatch(/^Board\.PcbDoc is a Git LFS pointer/)
+  })
+
+  it("sets aside another tool's pointers beside a design whose own files are there", async () => {
+    const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:ff874ed815ac5bb9d63cff1cab0e1d1e0f9d8e4b1c1e6a4d0e6e3f0f3b2a1c0d\nsize 18239488\n"
+    const { summary, project } = doneOf(await run([entry("b.kicad_pcb", resistorBoard), entry("altium/Board.PcbDoc", pointer), entry("altium/Board.SchDoc", pointer)]))
+    expect(summary.status).toBe("imported")
+    expect(project).not.toBeNull()
+    expect(summary.ignored).toContainEqual({ why: "a Git LFS pointer, not the file itself", count: 2, examples: ["Board.PcbDoc", "Board.SchDoc"] })
   })
 
   it("leaves KiCad's files to the KiCad import whatever the menu said", async () => {

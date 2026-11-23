@@ -122,12 +122,20 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
   try {
     post({ type: "progress", id, phase: "reading" })
     const unpacked = await expand(req.files.map(wrap), options.readLimit)
-    const expanded: ExpandResult = { ...unpacked, files: unpacked.files.map(readOnce) }
-    const pointers = await lfsPointers(expanded.files)
-    // The report says the tool the pointers are of, when their names say it (Altium's documents); a `.brd` or `.sch` could be KiCad's or EAGLE's.
-    const pointerFormat = req.format ?? (pointers.some((f) => kindOf(f.path).startsWith("altium-")) ? "altium" : undefined)
-    if (pointers.length) return done({ project: null, summary: stoppedSummary("unreadable", lfsMessage(pointers), { ...emptyContext(), ignored: expanded.ignored }, null, pointerFormat) })
-    const detected = await detectFormat(expanded.files, req.format)
+    const all = unpacked.files.map(readOnce)
+    const pointers = await lfsPointers(all)
+    const present = all.filter((f) => !pointers.includes(f))
+    const detected = await detectFormat(present, req.format)
+    // Pointers stop the import when they are the design's own files, or when they are all there is. Another tool's files kept in Git LFS beside a
+    // design (a project moved from Altium that keeps its old documents) are set aside, and the design imports as it would without them.
+    const own = pointers.filter((f) => pointerOf(detected.format, f))
+    const stopOn = own.length ? own : present.some(isDesignFile) ? [] : pointers
+    if (stopOn.length) {
+      // The report says the tool the pointers are of, when their names say it (Altium's documents); a `.brd` or `.sch` could be KiCad's or EAGLE's.
+      const pointerFormat = detected.format !== "kicad" ? detected.format : (req.format ?? (stopOn.some((f) => kindOf(f.path).startsWith("altium-")) ? "altium" : undefined))
+      return done({ project: null, summary: stoppedSummary("unreadable", lfsMessage(stopOn), { ...emptyContext(), ignored: unpacked.ignored }, null, pointerFormat) })
+    }
+    const expanded: ExpandResult = { ...unpacked, files: present, ignored: [...unpacked.ignored, ...pointers.map((f) => ({ path: f.path, why: "a Git LFS pointer, not the file itself" }))] }
     if (detected.format !== "kicad") {
       post({ type: "progress", id, phase: "reading", format: detected.format })
       return await runForeign(req, expanded, detected, post, options)
@@ -263,6 +271,17 @@ async function lfsPointers(files: InputFile[]): Promise<InputFile[]> {
   }
   return out
 }
+
+/** Whether a pointer stands for one of `format`'s files: `.brd` and `.sch` are KiCad's or EAGLE's, and a pointer does not say which. */
+function pointerOf(format: DesignFormat, f: InputFile): boolean {
+  const kind = kindOf(f.path)
+  if (format === "altium") return kind.startsWith("altium-")
+  if (format === "eagle") return kind === "legacy-board" || kind === "legacy-schematic"
+  return !kind.startsWith("altium-")
+}
+
+/** A design file of any tool (a board, a schematic, a project, rules, a library), not a zip or a file the tools leave beside one. */
+const isDesignFile = (f: InputFile) => !["other", "zip"].includes(kindOf(f.path)) && !junkReason(f.path)
 
 /** Why a download of pointers cannot be imported, and how to get the files. */
 function lfsMessage(pointers: InputFile[]): string {
