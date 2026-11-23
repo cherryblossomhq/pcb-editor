@@ -96,12 +96,16 @@ describe.skipIf(!available)("EAGLE boards against KiCad's EAGLE importer", () =>
       const mineOf = (pad: string) => ourNets.get(pad) ?? ourNets.get(pad.replace(/0:/, ":"))
       const wrong = [...theirNets].filter(([pad, net]) => mineOf(pad) !== undefined && mineOf(pad) !== net).map(([pad, net]) => `${pad}: ${net} / ${mineOf(pad)}`)
       expect(wrong, "pads on another net").toEqual([])
-      // every polygon of a signal is a zone of its net on its layer, as KiCad has it
-      const pours = (text: string) =>
-        readKicadBoard(text)
-          .board.zones.filter((z) => z.netRaw)
+      // every polygon of a signal is a zone of its net on its layer, as KiCad has it; KiCad leaves out the polygons of a signal with no pads (a
+      // panel's copper fill), which the converter keeps, so only signals with pads are compared
+      const pours = (text: string) => {
+        const board = readKicadBoard(text).board
+        const padded = new Set(board.footprints.flatMap((fp) => fp.pads.flatMap((p) => (p.netRaw ? [p.netRaw] : []))))
+        return board.zones
+          .filter((z) => z.netRaw && padded.has(z.netRaw))
           .map((z) => `${z.netRaw}@${z.layers.join("+")}`)
           .sort()
+      }
       expect(pours(oursText)).toEqual(pours(theirsText))
       process.stderr.write(`${b.name}: ${theirs.project.components.length} parts, ${pads} pads match KiCad's place and net, ${sizes} differ in size\n`)
     }, 600_000)

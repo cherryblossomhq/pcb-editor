@@ -696,7 +696,9 @@ function reportLinks(report: ImportReport, link: LinkResult, board: KicadBoard, 
   if (loose.length) {
     report.entries.push({ code: "footprint-without-symbol", severity: "note", object: `${loose.length} footprint${loose.length > 1 ? "s" : ""} (${loose.slice(0, 5).map((l) => l.ref || "(no reference)").join(", ")}${loose.length > 5 ? ", ..." : ""})`, why: "No symbol in the schematic claims them. They stay parts with a footprint and no symbol: mounting holes, logos, or parts the schematic no longer has. The export writes the schematic with a generated symbol for each one that is not a mounting hole, so KiCad's netlist and BOM list them and its \"Update PCB from Schematic\" finds them.", count: loose.length })
   }
-  const unplaced = [...sch.byRecord].filter(([r, comp]) => !symbolFootprint.has(r) && comp.footprint === "" && r.symbol.props.some((p) => p.name === "Footprint" && p.value !== ""))
+  // A unit of a part whose footprint is linked (its other gates, which carry the footprint's name too) is on the board with it.
+  const placedUnits = new Set(link.links.flatMap((l) => (l.record && symbolFootprint.has(l.record) ? l.units : [])))
+  const unplaced = [...sch.byRecord].filter(([r, comp]) => !symbolFootprint.has(r) && !placedUnits.has(r) && comp.footprint === "" && r.symbol.props.some((p) => p.name === "Footprint" && p.value !== ""))
   if (unplaced.length) {
     report.entries.push({ code: "symbol-without-footprint", severity: "note", object: `${unplaced.length} symbol${unplaced.length > 1 ? "s" : ""} (${unplaced.slice(0, 5).map(([, c]) => c.ref).join(", ")}${unplaced.length > 5 ? ", ..." : ""})`, why: "The schematic gives these a footprint, but the board has no footprint linked to them: they are parts of the schematic that are not on the board.", count: unplaced.length })
   }

@@ -105,6 +105,8 @@ describe("an EAGLE board and its schematic", () => {
     expect(new Set(linked.map((l) => l.ref))).toEqual(new Set(["J1", "R1", "R2", "LED1", "U1"]))
     // linked by the path each footprint names, not only by reference
     expect(linked.every((l) => l.how === "path")).toBe(true)
+    // U1's other gate is a unit of the part on the board, not a part missing from it
+    expect(r.report.entries.filter((e) => e.code === "symbol-without-footprint")).toEqual([])
     // the schematic's nets, by part and pin
     const { nets, pinNet } = computeConnectivity(r.project)
     const name = (ref: string, pin: string) => {
@@ -330,5 +332,52 @@ describe("files the EAGLE converter cannot read", () => {
     expect(c.schematics).toEqual([])
     expect(c.notes.some((n) => n.object === "the schematic")).toBe(true)
     expect(importKicadBoard(new TextEncoder().encode(c.board!.text)).status).toBe("imported")
+  })
+})
+
+describe("an EAGLE schematic's wires, joined by the net they are drawn in", () => {
+  // EAGLE joins a net's wires and labels by the segment they are written in, never by where they lie: a label beside a slanted wire is its
+  // segment's, a stub of one net that ends on another net's wire joins nothing, and a wire ending on the side of another of its segment
+  // joins it with no junction dot.
+  const blinky = new TextDecoder().decode(fixture("blinky.sch").bytes)
+  const libraries = blinky.slice(blinky.indexOf("<libraries>"), blinky.indexOf("</libraries>") + "</libraries>".length)
+  const layers = blinky.slice(blinky.indexOf("<layers>"), blinky.indexOf("</layers>") + "</layers>".length)
+  const wire = (x1: number, y1: number, x2: number, y2: number) => `<wire x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" width="0.1524" layer="91"/>`
+  const pin = (part: string, p: string) => `<pinref part="${part}" gate="G$1" pin="${p}"/>`
+  const parts = ["R1", "R2", "R3", "R4"]
+  const at: Record<string, [number, number]> = { R1: [0, 0], R2: [0, -20.32], R3: [40.64, 0], R4: [40.64, -20.32] }
+  const sch = `<?xml version="1.0" encoding="utf-8"?>
+<eagle version="9.6.2"><drawing>${layers}<schematic>${libraries}
+<parts>${parts.map((p) => `<part name="${p}" library="demo" deviceset="RESISTOR" device="0603" value="1k"/>`).join("")}</parts>
+<sheets><sheet><plain/><instances>${parts.map((p) => `<instance part="${p}" gate="G$1" x="${at[p][0]}" y="${at[p][1]}"/>`).join("")}</instances><busses/><nets>
+<net name="A" class="0">
+<segment>${wire(5.08, 0, 27.94, -15.24)}<label x="20.32" y="-12.7" size="1.778" layer="95"/>${pin("R1", "2")}</segment>
+<segment>${wire(5.08, -20.32, 15.24, -20.32)}<label x="15.24" y="-20.32" size="1.778" layer="95"/>${pin("R2", "2")}</segment>
+</net>
+<net name="B" class="0"><segment>${wire(35.56, 0, 25.4, 0)}${wire(25.4, 0, 25.4, -10.16)}${pin("R3", "1")}</segment></net>
+<net name="C" class="0"><segment>${wire(35.56, -20.32, 25.4, -20.32)}${wire(25.4, -20.32, 25.4, -10.16)}${pin("R4", "1")}</segment></net>
+<net name="D" class="0"><segment>${wire(45.72, 0, 60.96, 0)}${wire(50.8, 0, 50.8, -20.32)}${wire(50.8, -20.32, 45.72, -20.32)}${pin("R3", "2")}${pin("R4", "2")}</segment></net>
+</nets></sheet></sheets></schematic></drawing></eagle>`
+  const c = convertEagle({ board: null, schematics: [{ path: "wires.sch", bytes: new TextEncoder().encode(sch) }], project: null })
+  const picked = pickProjectFiles(c.schematics.map((f) => ({ path: f.path, data: f.text })))
+  const r = importKicadSchematic({ files: picked.sheets, root: picked.root!.path }, { name: "wires" })
+  if (r.status !== "imported") throw new Error(r.message)
+  const conn = computeConnectivity(r.project)
+  const net = (ref: string, p: string) => conn.pinNet.get(pinKey(r.project.components.find((x) => x.ref === ref)!.id, p))
+
+  it("joins a label drawn beside a slanted wire to that wire's net", () => {
+    expect(net("R1", "2")).toBeDefined()
+    expect(net("R1", "2")).toBe(net("R2", "2"))
+  })
+
+  it("keeps apart two nets whose wires touch, and says so", () => {
+    expect(net("R3", "1")).not.toBe(net("R4", "1"))
+    expect(c.notes.find((n) => /ending on another net's wire/.test(n.object))?.object).toBe("2 wires ending on another net's wire")
+  })
+
+  it("draws the junction where a wire ends on the side of another of its net, so the sheet joins as EAGLE's does", () => {
+    expect(net("R3", "2")).toBeDefined()
+    expect(net("R3", "2")).toBe(net("R4", "2"))
+    expect(r.report.entries.filter((e) => e.code === "kicad-join-rules")).toEqual([])
   })
 })

@@ -418,19 +418,50 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
         ["uuid", q(id("label", ++labelN))],
       ])
     }
+    // EAGLE joins wires by the net they are drawn in, never by where they end, and Cherry Blossom joins wires that touch: a loose end of one net's
+    // wire on another net's wire (a stub drawn up to a neighbour) would join the two. Such an end is pulled back off it, a grid step (1.27 mm),
+    // and a wire no longer than that is left out; the net's own connections are where they were.
+    const sheetWires = sheet.nets.flatMap((n) => n.segments.flatMap((seg) => seg.wires.map((w) => ({ net: n.name, w, a: { x: w.x1, y: w.y1 }, b: { x: w.x2, y: w.y2 } }))))
+    const pinPoints = (seg: ESegment) => seg.pinrefs.flatMap((p) => pinWorld.get(pinKey(p.part, p.gate, p.pin)) ?? [])
+    const looseEndOnOther = (net: string, seg: ESegment, wire: EWire, p: Pt) =>
+      sheetWires.some((o) => o.net !== net && onSegment(p, o.a, o.b)) &&
+      !sheetWires.some((o) => o.net === net && o.w !== wire && onSegment(p, o.a, o.b)) &&
+      !pinPoints(seg).some((q) => samePt(q, p)) &&
+      !seg.junctions.some((j) => samePt(j, p))
+    let pulled = 0
+    const teeJunctions: Pt[] = []
     for (const n of sheet.nets) {
       const joinedByName = (netSegments.get(n.name) ?? 0) > 1 || (sheetsOfNet.get(n.name)?.size ?? 0) > 1
       for (const seg of n.segments) {
         const segs: [Pt, Pt][] = []
         for (const w of seg.wires) {
-          const a = { x: w.x1, y: w.y1 }
-          const b = { x: w.x2, y: w.y2 }
+          let a = { x: w.x1, y: w.y1 }
+          let b = { x: w.x2, y: w.y2 }
           if (samePt(a, b)) continue
+          const [aLoose, bLoose] = [looseEndOnOther(n.name, seg, w, a), looseEndOnOther(n.name, seg, w, b)]
+          if (aLoose || bLoose) {
+            pulled++
+            const len = Math.hypot(b.x - a.x, b.y - a.y)
+            const back = 1.27 * ((aLoose ? 1 : 0) + (bLoose ? 1 : 0))
+            if (len <= back + 1e-6) continue
+            const ux = (b.x - a.x) / len
+            const uy = (b.y - a.y) / len
+            if (aLoose) a = { x: round6(a.x + ux * 1.27), y: round6(a.y + uy * 1.27) }
+            if (bLoose) b = { x: round6(b.x - ux * 1.27), y: round6(b.y - uy * 1.27) }
+          }
           if (w.curve) curved++
           segs.push([a, b])
           items.push(["wire", ["pts", sxy(a), sxy(b)], ["stroke", ["width", 0], ["type", "default"]], ["uuid", q(id("wire", ++wireN))]])
         }
         for (const j of seg.junctions) items.push(["junction", ["at", ...at(j.x, j.y)], ["diameter", 0], ["color", 0, 0, 0, 0], ["uuid", q(id("junction", ++wireN))]])
+        // EAGLE joins every wire of a segment, junction dot or not; a wire that ends on the side of another of its net gets the dot, which is what
+        // joins a wire's end to another wire's side in Cherry Blossom.
+        for (const p of segs.flat()) {
+          if (seg.junctions.some((j) => samePt(j, p)) || teeJunctions.some((j) => samePt(j, p))) continue
+          if (!sheetWires.some((o) => o.net === n.name && onSegment(p, o.a, o.b) && !samePt(p, o.a) && !samePt(p, o.b))) continue
+          teeJunctions.push(p)
+          items.push(["junction", ["at", ...at(p.x, p.y)], ["diameter", 0], ["color", 0, 0, 0, 0], ["uuid", q(id("junction", ++wireN))]])
+        }
         let labelled = false
         for (const l of seg.labels) {
           const pt = segs.length ? nearestOn(segs, l) : (firstPin(seg) ?? l)
@@ -457,6 +488,7 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
       }
       return null
     }
+    if (pulled) notes.add("sch-loose-ends", (n) => ({ object: `${counted(n, "wire")} ending on another net's wire`, why: "EAGLE keeps wires of different nets apart where they touch, and Cherry Blossom joins them: the loose end of each was pulled back off the other net's wire, a grid step, so the two nets stay apart." }), pulled)
     if (curved) notes.add("sch-curved-wire", (n) => ({ object: `${counted(n, "curved net wire")}`, why: "Wires are straight in Cherry Blossom, so each was drawn straight between its ends; the connection is the same." }), curved)
 
     // EAGLE joins a power pin nothing is wired to with the net of its name: a global label of that name on the pin does the same in KiCad.
@@ -616,6 +648,13 @@ const descriptionText = (html: string) =>
 /** A sheet's name: EAGLE's description of it, else its number. KiCad's sheet names hold no slash. */
 const sheetName = (s: ESheet, i: number) => (descriptionText(s.description) || `Sheet ${i + 1}`).replace(/\//g, "-")
 
+/** Whether `p` is on the wire from `a` to `b`, its ends included. */
+function onSegment(p: Pt, a: Pt, b: Pt, eps = 1e-4): boolean {
+  const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+  if (Math.abs(cross) > eps * Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))) return false
+  return p.x >= Math.min(a.x, b.x) - eps && p.x <= Math.max(a.x, b.x) + eps && p.y >= Math.min(a.y, b.y) - eps && p.y <= Math.max(a.y, b.y) + eps
+}
+
 /** KiCad's label angle for EAGLE's label turn: the label's text runs the way EAGLE's does. */
 function labelAngle(rot: Rot): number {
   const a = Math.round(rot.angle / 90) * 90
@@ -623,21 +662,32 @@ function labelAngle(rot: Rot): number {
   return normDeg(a)
 }
 
-/** The point nearest `p` on any of the wires, where a label EAGLE drew beside its wire is put to touch it. */
+/**
+ * The point nearest `p` on any of the wires, where a label EAGLE drew beside its wire is put to touch it (EAGLE joins a label to its segment
+ * wherever it is drawn). On a level or upright wire that is the point beside it; on a slanted one, the nearer end: a point inside a slanted
+ * wire is off the grid, rounded off the wire, and joins nothing.
+ */
 function nearestOn(segs: [Pt, Pt][], p: Pt): Pt {
   let best = segs[0][0]
   let dist = Infinity
-  for (const [a, b] of segs) {
-    const dx = b.x - a.x
-    const dy = b.y - a.y
-    const len = dx * dx + dy * dy
-    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0
-    const c = { x: a.x + t * dx, y: a.y + t * dy }
+  const consider = (c: Pt) => {
     const d = Math.hypot(c.x - p.x, c.y - p.y)
     if (d < dist) {
       dist = d
       best = c
     }
+  }
+  for (const [a, b] of segs) {
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    if (Math.abs(dx) > 1e-9 && Math.abs(dy) > 1e-9) {
+      consider(a)
+      consider(b)
+      continue
+    }
+    const len = dx * dx + dy * dy
+    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0
+    consider({ x: a.x + t * dx, y: a.y + t * dy })
   }
   return { x: round6(best.x), y: round6(best.y) }
 }

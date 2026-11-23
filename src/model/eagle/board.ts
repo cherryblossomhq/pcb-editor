@@ -790,6 +790,7 @@ export function writeBoard(doc: EagleDoc, board: EBoard, notes: Notes, opts: Boa
     const spoke = Math.max(p.width, 0.1) + 0.05
     const hatch = p.pour === "hatch"
     const gap = hatch ? Math.max((p.spacing ?? 1.27) - width, 0.1) : 0
+    if (hatch) notes.add("hatched", (n) => ({ object: counted(n, "hatched polygon"), why: "These polygons are hatched in EAGLE; they came across as hatched pours with EAGLE's line width and spacing, which the editor fills with its own hatching." }))
     return [
       "zone",
       ["net", net ? netOf(net) : 0],
