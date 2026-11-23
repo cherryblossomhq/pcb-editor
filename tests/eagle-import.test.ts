@@ -1,0 +1,245 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { computeConnectivity, pinKey } from "../src/model/connectivity"
+import { convertEagle } from "../src/model/eagle"
+import { ForeignReadError, type ConvertedDesign, type ForeignInput } from "../src/model/foreign/types"
+import { pcbPads } from "../src/model/instances"
+import { importKicadBoard } from "../src/model/kicad/board/import"
+import { readKicadBoard } from "../src/model/kicad/board/read"
+import { importKicadProject, pickProjectFiles } from "../src/model/kicad/project/import"
+import { importKicadSchematic } from "../src/model/kicad/schematic/import"
+
+// The EAGLE converter, through the production path: its KiCad files must import with the KiCad importer's default extensions, as the
+// import screen runs it. `tests/eagle/blinky.brd` and `.sch` are written by hand for this: through-hole and surface-mount parts, a part
+// turned a quarter turn, a half turn and three quarters, one mirrored onto the bottom, tracks, an arc track, vias, a ground polygon, keepouts,
+// a rounded outline and a hole; and a schematic of two sheets whose nets join by name, with supply symbols, a mirrored and turned unit,
+// and a supply gate EAGLE never placed.
+
+const fixture = (name: string) => ({ path: name, bytes: new Uint8Array(readFileSync(join(__dirname, "eagle", name))) })
+const both = (): ForeignInput => ({ board: fixture("blinky.brd"), schematics: [fixture("blinky.sch")], project: null })
+
+const asFiles = (c: ConvertedDesign) => [c.board!, ...c.schematics, ...(c.project ? [c.project] : [])].map((f) => ({ path: f.path, data: f.text }))
+
+describe("an EAGLE board and its schematic", () => {
+  const converted = convertEagle(both())
+
+  it("says what wrote it and names the files after the design", () => {
+    expect(converted.generator).toBe("EAGLE 9.6.2")
+    expect(converted.board?.path).toBe("blinky.kicad_pcb")
+    // two sheets: a root that holds a sheet symbol for each, and a file for each
+    expect(converted.schematics.map((f) => f.path)).toEqual(["blinky.kicad_sch", "blinky_1.kicad_sch", "blinky_2.kicad_sch"])
+  })
+
+  it("writes the same files every time", () => {
+    const again = convertEagle(both())
+    expect(again.board?.text).toBe(converted.board?.text)
+    expect(again.schematics.map((f) => f.text)).toEqual(converted.schematics.map((f) => f.text))
+  })
+
+  it("imports the board alone, every pad where EAGLE has it", () => {
+    const r = importKicadBoard(new TextEncoder().encode(converted.board!.text), { name: "blinky" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    const pad = (ref: string, n: string) => {
+      const c = r.project.components.find((x) => x.ref === ref)!
+      const p = pcbPads(c).find((q) => q.padNumber === n)!
+      return [Number(p.x.toFixed(4)), Number(p.y.toFixed(4))]
+    }
+    // EAGLE's own places (y up, as the editor has them)
+    expect(pad("J1", "1")).toEqual([10, 17.46]) // R90
+    expect(pad("J1", "3")).toEqual([10, 22.54])
+    expect(pad("R1", "1")).toEqual([19.2, 25])
+    expect(pad("R2", "1")).toEqual([20.8, 15]) // R180
+    expect(pad("LED1", "A")).toEqual([30, 26.27]) // R270
+    expect(pad("LED1", "C")).toEqual([30, 23.73])
+    // MR90: turned, then mirrored onto the bottom
+    expect(pad("U1", "1")).toEqual([28.9, 14.05])
+    expect(pad("U1", "2")).toEqual([28.9, 15.95])
+    expect(pad("U1", "3")).toEqual([31.1, 15.95])
+    expect(pad("U1", "4")).toEqual([31.1, 14.05])
+    const side = (ref: string) => r.project.components.find((x) => x.ref === ref)!.pcb.side
+    expect(side("U1")).toBe("bottom")
+    expect(side("R1")).toBe("top")
+    // the design rules' ring round a drill with no size of its own, and EAGLE's long pad twice as long
+    const led = pcbPads(r.project.components.find((x) => x.ref === "LED1")!)
+    expect(led.find((p) => p.padNumber === "A")!.width).toBeCloseTo(0.8 + 2 * 0.254, 6)
+    expect(led.find((p) => p.padNumber === "C")!.width).toBeCloseTo(2 * (0.8 + 2 * 0.254), 6)
+    // the hole drawn on the board is a part of one unplated pad
+    expect(r.project.components.some((c) => pcbPads(c).some((p) => p.plated === false && Math.abs(p.x - 5) < 1e-6 && Math.abs(p.y - 5) < 1e-6))).toBe(true)
+    // the tracks, the arc, both vias and the polygon as a zone on its net
+    expect(r.project.vias.length).toBe(2)
+    expect(r.project.zones.some((z) => z.keepout)).toBe(true)
+    expect(r.project.board.outline).toBeDefined()
+  })
+
+  it("puts every pad on its signal's net", () => {
+    const board = readKicadBoard(converted.board!.text).board
+    const net = (ref: string, pad: string) => board.footprints.find((f) => f.ref === ref)!.pads.find((p) => p.number === pad)!.netRaw
+    expect(net("J1", "1")).toBe("VCC")
+    expect(net("U1", "4")).toBe("VCC")
+    expect(net("U1", "3")).toBe("GND")
+    expect(net("LED1", "A")).toBe("N$1")
+    expect(net("U1", "1")).toBe("SIG")
+    expect(net("U1", "2")).toBe("OUT")
+    expect(board.arcTracks.length).toBe(1)
+    // the ground polygon, whose corners run clockwise, is a zone grown by half its pen width
+    const ground = board.zones.filter((z) => z.netRaw === "GND")
+    expect(ground.length).toBe(1)
+    const xs = ground[0].polygon.map((p) => p.x)
+    expect(Math.min(...xs)).toBeCloseTo(1 - 0.15, 3)
+    expect(Math.max(...xs)).toBeCloseTo(39 + 0.15, 3)
+    // the keepout drawn in U1's package is U1's own zone, about the package's origin however U1 is placed
+    const u1 = board.footprints.find((f) => f.ref === "U1")!
+    expect(u1.zones.length).toBe(1)
+    const c = u1.zones[0].polygon.reduce((a, p) => ({ x: a.x + p.x / u1.zones[0].polygon.length, y: a.y + p.y / u1.zones[0].polygon.length }), { x: 0, y: 0 })
+    expect(Math.hypot(c.x, c.y)).toBeLessThan(0.05)
+  })
+
+  it("imports the board with its schematic, every footprint linked to its symbol and the nets the same on both", () => {
+    const r = importKicadProject(asFiles(converted), { name: "blinky" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    expect(r.differences).toEqual([])
+    const linked = r.link!.links.filter((l) => l.record)
+    expect(new Set(linked.map((l) => l.ref))).toEqual(new Set(["J1", "R1", "R2", "LED1", "U1"]))
+    // linked by the path each footprint names, not only by reference
+    expect(linked.every((l) => l.how === "path")).toBe(true)
+    // the schematic's nets, by part and pin
+    const { nets, pinNet } = computeConnectivity(r.project)
+    const name = (ref: string, pin: string) => {
+      for (const c of r.project.components.filter((x) => x.ref === ref)) {
+        const id = pinNet.get(pinKey(c.id, pin))
+        if (id) return nets.find((n) => n.id === id)?.name ?? null
+      }
+      return null
+    }
+    // across both sheets by its global labels
+    expect(name("J1", "3")).toBe("SIG")
+    expect(name("R2", "1")).toBe("SIG")
+    expect(name("U1", "1")).toBe("SIG")
+    // supply symbols on both sheets
+    expect(name("J1", "1")).toBe("VCC")
+    expect(name("R2", "2")).toBe("VCC")
+    expect(name("LED1", "C")).toBe("GND")
+    // the supply gate EAGLE never placed joins its nets by name
+    expect(name("U1", "3")).toBe("GND")
+    expect(name("U1", "4")).toBe("VCC")
+    // a lone net the user named keeps its name
+    expect(name("U1", "2")).toBe("OUT")
+  })
+
+  it("carries the design rules and net classes in the project file", () => {
+    expect(converted.project?.path).toBe("blinky.kicad_pro")
+    const r = importKicadProject(asFiles(converted), { name: "blinky" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    const rules = r.project.rules
+    // the smallest of EAGLE's copper distances (8 mil wires, 6 mil between SMD pads)
+    expect(rules.clearance).toBeCloseTo(0.1524, 6)
+    expect(rules.minClearance).toBeCloseTo(0.1524, 6)
+    expect(rules.minTraceWidth).toBeCloseTo(0.1524, 6)
+    expect(rules.traceWidth).toBeCloseTo(0.1524, 6)
+    expect(rules.minDrill).toBeCloseTo(0.3, 6)
+    expect(rules.viaDrill).toBeCloseTo(0.3, 6)
+    // the via's ring is the design rules' least ring (8 mil), as EAGLE sizes a via
+    expect(rules.viaDiameter).toBeCloseTo(0.3 + 2 * 0.2032, 6)
+    expect(rules.minViaDiameter).toBeCloseTo(0.3 + 2 * 0.2032, 6)
+    expect(rules.minAnnularRing).toBeCloseTo(0.2032, 6)
+    expect(rules.holeClearance).toBeCloseTo(0.2032, 6)
+    expect(rules.edgeClearance).toBeCloseTo(0.3, 6)
+    const power = rules.netClasses?.find((c) => c.name === "power")
+    expect(power).toMatchObject({ nets: ["VCC"] })
+    expect(power?.clearance).toBeCloseTo(0.3, 6)
+    expect(power?.traceWidth).toBeCloseTo(0.4064, 6)
+    expect(power?.viaDrill).toBeCloseTo(0.4, 6)
+    // nothing in the file is a setting the project cannot hold
+    expect(r.report.entries.filter((e) => e.code === "rules-not-brought" || e.severity === "refused")).toEqual([])
+    // the same through the board alone with its project file
+    const alone = importKicadProject([converted.board!, converted.project!].map((f) => ({ path: f.path, data: f.text })), { name: "blinky" })
+    expect(alone.status).toBe("imported")
+    if (alone.status === "imported") expect(alone.project.rules.netClasses?.find((c) => c.name === "power")?.nets).toEqual(["VCC"])
+  })
+
+  it("imports the schematic alone", () => {
+    const sch = convertEagle({ board: null, schematics: [fixture("blinky.sch")], project: null })
+    expect(sch.board).toBeNull()
+    const picked = pickProjectFiles(sch.schematics.map((f) => ({ path: f.path, data: f.text })))
+    expect(picked.root?.path).toBe("blinky.kicad_sch")
+    const r = importKicadSchematic({ files: picked.sheets, root: picked.root!.path }, { name: "blinky" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+  })
+
+  it("says what did not come across, in the user's terms", () => {
+    const objects = converted.notes.map((n) => n.object)
+    expect(objects).toContain("1 drawing frame")
+    expect(objects).toContain("1 unit EAGLE did not place")
+    expect(objects).toContain("the design rules' distances")
+    // the user gave EAGLE files and never sees the KiCad ones
+    const all = [converted, convertEagle({ board: null, schematics: [fixture("blinky.sch")], project: null }), convertEagle({ board: fixture("blinky.brd"), schematics: [], project: null })].flatMap((c) => c.notes)
+    expect(all.length).toBeGreaterThan(3)
+    for (const n of all) {
+      expect(n.object + n.why, n.object).not.toMatch(/kicad/i)
+      expect(n.object + n.why, n.object).not.toMatch(/\u2014/)
+    }
+  })
+})
+
+describe("an EAGLE board of four layers", () => {
+  // The fixture with two inner layers, a track on each, a blind via from the top to the first and a buried one between the two.
+  const text = new TextDecoder()
+    .decode(fixture("blinky.brd").bytes)
+    .replace('value="(1*16)"', 'value="(1*2*15*16)"')
+    .replace(
+      '<signal name="OUT">',
+      `<signal name="INNER">
+<contactref element="R2" pad="1"/>
+<wire x1="5" y1="12" x2="8" y2="12" width="0.2" layer="2"/>
+<wire x1="8" y1="12" x2="8" y2="9" width="0.2" layer="15"/>
+<via x="5" y="12" extent="1-2" drill="0.2" diameter="0.45"/>
+<via x="8" y="12" extent="2-15" drill="0.2" diameter="0.45"/>
+</signal>
+<signal name="OUT">`,
+    )
+  const c = convertEagle({ board: { path: "four.brd", bytes: new TextEncoder().encode(text) }, schematics: [], project: null })
+
+  it("has four copper layers and keeps its blind and buried vias", () => {
+    const board = readKicadBoard(c.board!.text).board
+    expect(board.copper.names).toEqual(["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"])
+    const r = importKicadBoard(c.board!.text)
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    expect(board.vias.filter((v) => v.kind !== "through").map((v) => v.layers)).toEqual([
+      ["F.Cu", "In1.Cu"],
+      ["In1.Cu", "In2.Cu"],
+    ])
+  })
+})
+
+describe("files the EAGLE converter cannot read", () => {
+  const file = (bytes: Uint8Array | string, path = "board.brd") => ({ path, bytes: typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes })
+  const read = (bytes: Uint8Array | string, path?: string) => () => convertEagle({ board: file(bytes, path), schematics: [], project: null })
+
+  it("refuses a binary EAGLE 5 board with a sentence", () => {
+    expect(read(new Uint8Array([0x10, 0x00, 0x72, 0x00, 0xaa, 0x07]))).toThrow(ForeignReadError)
+    expect(read(new Uint8Array([0x10, 0x00, 0x72, 0x00]))).toThrow(/EAGLE 5 or earlier/)
+  })
+
+  it("refuses KiCad's own legacy board", () => {
+    expect(read("PCBNEW-BOARD Version 1 date 2012\n")).toThrow(/KiCad 4 or earlier/)
+  })
+
+  it("refuses what is not XML, XML that is not EAGLE's, and an EAGLE library", () => {
+    expect(read("hello")).toThrow(/not an EAGLE file/)
+    expect(read("<svg></svg>")).toThrow(/not an EAGLE one/)
+    expect(read('<eagle version="9.6.2"><drawing><layers/><library/></drawing></eagle>')).toThrow(/EAGLE library/)
+    expect(read('<eagle version="9.6.2"><drawing><board>')).toThrow(/could not be read/)
+  })
+
+  it("brings the board alone when the schematic cannot be read", () => {
+    const c = convertEagle({ board: fixture("blinky.brd"), schematics: [file("not xml", "blinky.sch")], project: null })
+    expect(c.board).not.toBeNull()
+    expect(c.schematics).toEqual([])
+    expect(c.notes.some((n) => n.object === "the schematic")).toBe(true)
+    expect(importKicadBoard(new TextEncoder().encode(c.board!.text)).status).toBe("imported")
+  })
+})
