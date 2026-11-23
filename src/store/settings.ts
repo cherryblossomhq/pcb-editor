@@ -46,9 +46,9 @@ export interface Settings {
   units: LengthUnit
   /** How the dashboard lists the projects: cards with a board preview, or rows. */
   projectsView: "grid" | "list"
-  /** Width of Sakura's panel, at the canvas's left, in pixels: as its right edge was last dragged to. */
+  /** Width of Sakura's panel in pixels, as its right edge was last dragged to. */
   copilotWidth: number
-  /** Width of the right panel (the tool panels' dock) in pixels: as its left edge was last dragged to. */
+  /** Width of the right panel (the tool panels' dock) in pixels, as its left edge was last dragged to. */
   toolsWidth: number
   /** The PCB view's other copper layers (`⇧S` goes through them). */
   otherLayers: OtherLayers
@@ -58,17 +58,18 @@ export interface Settings {
   exportModels: ExportModelSettings
 }
 
-/** The tool panels, each a tab of the right panel's dock (`ToolPanel` in `uiStore.ts`, `store/dock.ts`). */
-export type ToolPanelName = "parts" | "inspect" | "checks" | "history"
-
 /** How wide Sakura's panel can be dragged, and how wide it starts. */
 export const COPILOT_WIDTH = { min: 280, max: 800, initial: 368 }
+
+export const clampCopilotWidth = (w: number) => Math.round(Math.min(COPILOT_WIDTH.max, Math.max(COPILOT_WIDTH.min, w)))
+
+/** The tool panels, each a tab of the right panel's dock (`ToolPanel` in `uiStore.ts`, `store/dock.ts`). */
+export type ToolPanelName = "parts" | "inspect" | "checks" | "history"
 
 /** How wide the right panel can be dragged, and how wide it starts; groups side by side in it make it wider still. */
 export const TOOLS_WIDTH = { min: 240, max: 800, initial: 368 }
 
-const width = (v: unknown, limits: { min: number; max: number; initial: number }) =>
-  typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(limits.max, Math.max(limits.min, v))) : limits.initial
+const clampToolsWidth = (w: number) => Math.round(Math.min(TOOLS_WIDTH.max, Math.max(TOOLS_WIDTH.min, w)))
 
 export const DEFAULT_SETTINGS: Settings = {
   model: null,
@@ -90,8 +91,8 @@ export function loadSettings(): Settings {
     model: typeof stored?.model === "string" ? stored.model : null,
     units: stored?.units === "mil" ? "mil" : "mm",
     projectsView: stored?.projectsView === "list" ? "list" : "grid",
-    copilotWidth: width(stored?.copilotWidth, COPILOT_WIDTH),
-    toolsWidth: width(stored?.toolsWidth, TOOLS_WIDTH),
+    copilotWidth: typeof stored?.copilotWidth === "number" && Number.isFinite(stored.copilotWidth) ? clampCopilotWidth(stored.copilotWidth) : COPILOT_WIDTH.initial,
+    toolsWidth: typeof stored?.toolsWidth === "number" && Number.isFinite(stored.toolsWidth) ? clampToolsWidth(stored.toolsWidth) : TOOLS_WIDTH.initial,
     otherLayers: oneOf(stored?.otherLayers, OTHER_LAYERS, DEFAULT_SETTINGS.otherLayers),
     pours: oneOf(stored?.pours, POUR_LOOKS, DEFAULT_SETTINGS.pours),
     exportFormat: oneOf(stored?.exportFormat, EXPORT_FORMATS, DEFAULT_SETTINGS.exportFormat),

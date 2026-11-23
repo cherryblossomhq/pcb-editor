@@ -7,7 +7,7 @@ import { IconButton, Kbd } from "../ui/controls"
 /**
  * The right panel's dock (`store/dock.ts`) drawn: groups of tool panel tabs in rows and columns. A
  * tab is dragged by its title to another group's tabs, or onto a group to join it (its middle) or
- * to split it (an edge); the gutters between groups are dragged to resize them.
+ * to split it (an edge); the lines between groups are dragged to resize them.
  */
 
 export const TAB_INFO: Record<DockTab, { title: string; icon: ReactNode; shortcut?: string }> = {
@@ -38,7 +38,7 @@ export function MenuCheckRow({ title, icon, shortcut, checked, onClick }: { titl
   )
 }
 
-/** Every tool panel as a menu row, checked or not: the Panels menu's and a group's + menu's. */
+/** Every tool panel as a menu row, checked or not: the Tools menu's and a group's + menu's. */
 export function TabMenuItems({ available, checked, onPick }: { available: (tab: DockTab) => boolean; checked: (tab: DockTab) => boolean; onPick: (tab: DockTab) => void }) {
   return DOCK_TABS.filter(available).map((t) => <MenuCheckRow key={t} {...TAB_INFO[t]} checked={checked(t)} onClick={() => onPick(t)} />)
 }
@@ -49,8 +49,8 @@ const DOCK_MIME = "application/x-cherryblossom-dock-tab"
 const MIN_W = 200
 const MIN_H = 120
 
-/** The gutter between two groups, across. */
-const GUTTER = 6
+/** The line between two groups, across. */
+const GUTTER = 1
 
 /** The least a node can be across (`row`) or down: its groups at their smallest, side by side or stacked. */
 export function minSize(node: DockNode, row: boolean): number {
@@ -74,7 +74,7 @@ export function DockActions({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null
 }
 
-/** Show or hide a tab, as the Panels menu and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
+/** Show or hide a tab, as Tools and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
 export function toggleTab(tab: DockTab) {
   if (isShown(useDock.getState().root, tab)) dockApi().close(tab)
   else dockApi().reveal(tab)
@@ -158,10 +158,12 @@ function SplitView({ split }: { split: DockSplit }) {
               aria-orientation={row ? "vertical" : "horizontal"}
               aria-label="Resize panels"
               onPointerDown={(e) => startDrag(i, e)}
-              className={`group relative shrink-0 touch-none ${row ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"}`}
+              className={`group relative z-10 shrink-0 touch-none bg-line ${row ? "w-px cursor-col-resize" : "h-px cursor-row-resize"}`}
             >
+              {/* A line a pixel wide, grabbed a few pixels either side of it. */}
+              <div className={`absolute ${row ? "inset-y-0 -inset-x-[3px]" : "inset-x-0 -inset-y-[3px]"}`} />
               <div
-                className={`absolute rounded-full bg-select opacity-0 transition-opacity delay-75 group-hover:opacity-100 group-active:opacity-100 ${row ? "inset-y-2 left-1/2 w-[2px] -translate-x-1/2" : "inset-x-2 top-1/2 h-[2px] -translate-y-1/2"}`}
+                className={`absolute bg-select opacity-0 transition-opacity delay-75 group-hover:opacity-100 group-active:opacity-100 ${row ? "inset-y-0 left-1/2 w-[2px] -translate-x-1/2" : "inset-x-0 top-1/2 h-[2px] -translate-y-1/2"}`}
               />
             </div>
           )}
@@ -183,7 +185,7 @@ function GroupView({ group }: { group: DockGroup }) {
   const { Body } = ctx
   const shown = ctx.available(group.active)
   return (
-    <section className="relative flex min-h-[120px] min-w-[200px] flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-surface">
+    <section className="relative flex min-h-[120px] min-w-[200px] flex-1 flex-col overflow-hidden bg-surface">
       <TabStrip group={group} slotRef={setSlot} />
       <div role="tabpanel" aria-label={TAB_INFO[group.active].title} className="relative flex min-h-0 flex-1 flex-col">
         <ActionsSlot.Provider value={slot}>

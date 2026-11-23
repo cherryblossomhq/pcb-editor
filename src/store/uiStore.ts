@@ -13,7 +13,7 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
-/** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the right panel's dock (`store/dock.ts`), opened from Panels, a group's +, I and P, or the clock beside Share. */
+/** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the right panel's dock (`store/dock.ts`), opened from Tools, a group's +, I and P, or the clock beside Share. */
 export type ToolPanel = ToolPanelName
 
 /** Properties and footprint a placed part starts with, e.g. from a "10k 0603" search. */
@@ -105,7 +105,7 @@ interface UiState {
    * another tab: a mirror of `store/dock.ts`, which holds where each is. A double click on an object opens Inspect.
    */
   panels: ToolPanel[]
-  /** The copilot (Sakura), a panel of its own at the left of the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L, Panels or a hand-off. */
+  /** The copilot (Sakura), a column of its own at the left of the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L or a hand-off. */
   copilotOpen: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
@@ -286,7 +286,7 @@ function openPanels(root: DockNode | null): ToolPanel[] {
   return DOCK_TABS.filter((t) => hasTab(root, t))
 }
 
-// `panels` follows the dock: a tab closed by its x, dragged or opened from a group's + is the same as one opened from Panels or a key.
+// `panels` follows the dock: a tab closed by its x, dragged or opened from a group's + is the same as one opened from Tools or a key.
 useDock.subscribe((d, prev) => {
   if (d.root === prev.root) return
   const panels = openPanels(d.root)

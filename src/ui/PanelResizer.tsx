@@ -1,15 +1,13 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react"
+import { useRef, type KeyboardEvent, type PointerEvent } from "react"
 
 /**
- * The gutter between a side panel and the canvas (`edge`: the panel's right, for Sakura at the
- * canvas's left, or its left, for the tool panels at its right), drawn as the dock's gutters are:
- * drag it to make the panel wider or narrower, double-click it for the panel's first width, or
- * focus it and use the arrow keys. `onResize` follows the pointer; `onDone` is called once, with
- * the width it was let go at, so the width is saved once a drag.
+ * The grip on a panel's edge (`edge`: its right, for a panel on the canvas's left, or its left, for
+ * one on the right): drag it to make the panel wider or narrower, double-click it for the panel's
+ * first width, or focus it and use the arrow keys. `onResize` follows the pointer; `onDone` is called
+ * once, with the width it was let go at, so the width is saved once a drag.
  */
 export function PanelResizer({
   label,
-  panel,
   width,
   min,
   max,
@@ -19,8 +17,6 @@ export function PanelResizer({
   edge = "right",
 }: {
   label: string
-  /** The panel this resizes, measured for the width it is drawn at. */
-  panel: RefObject<HTMLElement | null>
   width: number
   min: number
   /** The widest it may go now, from the width it is drawn at (the canvas keeps its room). */
@@ -32,10 +28,11 @@ export function PanelResizer({
 }) {
   // Dragging a left edge leftwards widens the panel.
   const dir = edge === "right" ? 1 : -1
+  const grip = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; from: number; max: number; last: number } | null>(null)
   const clamp = (w: number, hi: number) => Math.round(Math.min(Math.max(min, hi), Math.max(min, w)))
   // The panel as drawn, which a narrow window can hold under `width`.
-  const drawn = () => panel.current?.offsetWidth ?? width
+  const drawn = () => grip.current?.parentElement?.offsetWidth ?? width
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -70,6 +67,7 @@ export function PanelResizer({
 
   return (
     <div
+      ref={grip}
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
@@ -77,7 +75,7 @@ export function PanelResizer({
       aria-valuemin={min}
       tabIndex={0}
       title="Drag to resize, double-click to reset"
-      className="group relative w-1.5 shrink-0 cursor-col-resize touch-none outline-none"
+      className={`group absolute inset-y-0 ${edge === "right" ? "-right-[4px]" : "-left-[4px]"} z-20 w-[8px] cursor-col-resize touch-none outline-none`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -86,7 +84,7 @@ export function PanelResizer({
       onDoubleClick={() => onDone(clamp(initial, max(drawn())))}
       onKeyDown={key}
     >
-      <div className="absolute inset-y-2 left-1/2 w-[2px] -translate-x-1/2 rounded-full bg-select opacity-0 transition-opacity delay-75 group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100" />
+      <div className="mx-auto h-full w-[2px] bg-select opacity-0 transition-opacity delay-75 group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100" />
     </div>
   )
 }

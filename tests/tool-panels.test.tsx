@@ -3,19 +3,19 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { drawToolForKey } from "../src/editor/pcb/shapeEditing"
+import { Dock } from "../src/panels/Dock"
 import { ShortcutsDialog } from "../src/panels/ShortcutsDialog"
-import { panelForKey, PanelsMenu } from "../src/panels/PanelsMenu"
+import { panelForKey, ToolsMenu } from "../src/panels/ToolsMenu"
 import { TopBar } from "../src/panels/TopBar"
+import { defaultLayout, dockApi, groupOf, groups, useDock } from "../src/store/dock"
 import { connectProjectStorage } from "../src/store/projectStore"
 import type { SharingSource } from "../src/store/sharing"
-import { Dock } from "../src/panels/Dock"
-import { dockApi, groupOf, groups, useDock } from "../src/store/dock"
 import { uiApi, useUi } from "../src/store/uiStore"
 import { memoryStorage } from "./memoryStorage"
 
 // The tool panels (Parts, Inspect, Checks, version history): tabs of the right panel's dock, each
-// opened from the top bar's Panels menu, a group's + menu or (version history) its own button beside
-// Share. Sakura is a panel of its own at the canvas's left, never in the dock.
+// opened from the top bar's Tools menu, a group's + menu or (version history) its own button beside
+// Share.
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -71,30 +71,14 @@ describe("tool panels", () => {
   })
 })
 
-describe("Sakura", () => {
-  it("opens and closes as a panel of its own, leaving the right panel as it is", () => {
-    uiApi().openPanel("inspect")
-    const before = useDock.getState().root
-    uiApi().setCopilotOpen(true)
-    expect(uiApi().copilotOpen).toBe(true)
-    // ⌃L closes it, and opens it again.
-    uiApi().toggleCopilot()
-    expect(uiApi().copilotOpen).toBe(false)
-    uiApi().toggleCopilot()
-    expect(uiApi().copilotOpen).toBe(true)
-    expect(useDock.getState().root).toBe(before)
-    uiApi().setCopilotOpen(false)
-  })
-})
-
-describe("the Panels menu", () => {
+describe("the Tools menu", () => {
   let host: HTMLDivElement
   let root: Root
   beforeEach(() => {
     host = document.createElement("div")
     document.body.appendChild(host)
     root = createRoot(host)
-    act(() => root.render(<PanelsMenu />))
+    act(() => root.render(<ToolsMenu />))
   })
   afterEach(() => {
     act(() => root.unmount())
@@ -103,48 +87,39 @@ describe("the Panels menu", () => {
 
   const open = () => act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
   const items = () => [...host.querySelectorAll<HTMLButtonElement>("[role=menuitemcheckbox]")]
-  const item = (name: string) => items().find((b) => b.textContent?.startsWith(name))!
 
-  it("lists Sakura and the tool panels, checks the open ones, and shows or hides one per click", () => {
+  it("lists the tools, Inspect first, checks the open ones, and shows or hides one per click", () => {
+    uiApi().openPanel("inspect")
     open()
-    // No version history here: this browser's storage keeps none.
+    // No version history here: it is a button of its own.
     expect(items().map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
-      ["Sakura⌃L", "false"],
-      ["InspectI", "false"],
+      ["InspectI", "true"],
       ["PartsP", "false"],
       ["Rule checks", "false"],
     ])
-    act(() => item("Sakura").click())
-    expect(uiApi().copilotOpen).toBe(true)
-    expect(uiApi().panels).toEqual([])
-    open()
-    expect(item("Sakura").getAttribute("aria-checked")).toBe("true")
-    act(() => item("Sakura").click())
-    expect(uiApi().copilotOpen).toBe(false)
-    open()
-    act(() => item("Rule checks").click())
-    expect(uiApi().panels).toEqual(["checks"])
-    expect(host.querySelector("[role=menu]")).toBeNull()
-    open()
-    act(() => item("Inspect").click())
+    act(() => items()[2].click())
     expect(uiApi().panels).toEqual(["inspect", "checks"])
-    // Inspect is in front of Rule checks now: a click hides it.
+    expect(host.querySelector("[role=menu]")).toBeNull()
+    // Inspect is behind Rule checks now: a click brings it to the front, the next closes it.
     open()
-    act(() => item("Inspect").click())
+    act(() => items()[0].click())
+    expect(groupOf(useDock.getState().root, "inspect")!.active).toBe("inspect")
+    open()
+    act(() => items()[0].click())
     expect(uiApi().panels).toEqual(["checks"])
   })
 
   it("ends with Reset layout, which puts the right panel back as it first opens", () => {
     open()
-    const rows = [...host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")]
-    expect(rows.map((b) => b.textContent)).toEqual(["Reset layout"])
-    expect(host.querySelector("[role=menu]")!.lastElementChild).toBe(rows[0])
-    act(() => rows[0].click())
-    expect(groups(useDock.getState().root).map((g) => g.tabs)).toEqual([["inspect", "parts", "checks"]])
+    const reset = host.querySelector<HTMLButtonElement>("[role=menuitem]")!
+    expect(reset.textContent).toBe("Reset layout")
+    expect(host.querySelector("[role=menu]")!.lastElementChild).toBe(reset)
+    act(() => reset.click())
+    expect(groups(useDock.getState().root).map((g) => g.tabs)).toEqual(groups(defaultLayout()).map((g) => g.tabs))
   })
 })
 
-describe("the top bar", () => {
+describe("the top bar beside Tools", () => {
   let host: HTMLDivElement
   let root: Root
   beforeEach(() => {
@@ -159,45 +134,20 @@ describe("the top bar", () => {
   })
 
   const button = (name: string) => host.querySelector<HTMLButtonElement>(`header button[aria-label="${name}"]`)
+  const order = () => [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
 
-  it("switches the canvas between Schematic, PCB and 3D", () => {
-    act(() => root.render(<TopBar />))
-    const tabs = [...host.querySelectorAll<HTMLButtonElement>("header [role=tab]")]
-    expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
-      ["Schematic", "true"],
-      ["PCB", "false"],
-      ["3D", "false"],
-    ])
-    act(() => tabs[1].click())
-    expect(uiApi().view).toBe("pcb")
-    expect(tabs[1].getAttribute("aria-selected")).toBe("true")
-    act(() => tabs[0].click())
-    expect(uiApi().view).toBe("schematic")
-  })
-
-  it("has Share and Export as buttons of their own, and Version history in Panels, where storage keeps a history and shares", () => {
-    connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
-    act(() => root.render(<TopBar />))
-    expect(button("Share")).not.toBeNull()
-    expect(button("Export")).not.toBeNull()
-    act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
-    const history = [...host.querySelectorAll<HTMLButtonElement>("[role=menuitemcheckbox]")].find((b) => b.textContent === "Version history")!
-    act(() => history.click())
-    expect(uiApi().panels).toEqual(["history"])
-    act(() => button("Settings")!.click())
-    expect(host.querySelector("[role=menu][aria-label=Settings]")!.textContent).not.toContain("Share")
-  })
-
-  it("has a Version history button beside Share, opening it in the right panel, lit while it shows", () => {
+  it("has Share, Version history and Export as buttons of their own, in that order, where storage keeps a history and shares", () => {
     dockApi().setLayout({ kind: "split", id: "c", dir: "col", sizes: [0.5, 0.5], children: [
       { kind: "group", id: "top", tabs: ["inspect"], active: "inspect" },
       { kind: "group", id: "bottom", tabs: ["parts"], active: "parts" },
     ] })
     connectProjectStorage({ ...memoryStorage().storage, sharing: {} as SharingSource })
     act(() => root.render(<TopBar />))
+    const at = order()
+    expect(at.indexOf("Version history") - at.indexOf("Share")).toBe(1)
+    expect(at.indexOf("Export") - at.indexOf("Version history")).toBe(1)
+    // Version history opens in the right panel, lit while it shows.
     const history = button("Version history")!
-    const order = [...host.querySelectorAll("header button[aria-label]")].map((b) => b.getAttribute("aria-label"))
-    expect(order.indexOf("Version history") - order.indexOf("Share")).toBe(1)
     expect(history.getAttribute("aria-pressed")).toBe("false")
     act(() => history.click())
     expect(groupOf(useDock.getState().root, "history")!.id).toBe("top")
@@ -205,15 +155,20 @@ describe("the top bar", () => {
     act(() => history.click())
     expect(uiApi().panels).toEqual(["inspect", "parts"])
     expect(history.getAttribute("aria-pressed")).toBe("false")
+    // None is in a menu.
+    act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
+    const tools = host.querySelector("[role=menu][aria-label=Tools]")!.textContent
+    expect(tools).not.toContain("Version history")
+    expect(tools).not.toContain("Export")
+    act(() => button("Settings")!.click())
+    expect(host.querySelector("[role=menu][aria-label=Settings]")!.textContent).not.toContain("Share")
   })
 
-  it("has no Share, and no Version history in Panels, where this browser keeps the projects", () => {
+  it("has Export alone where this browser keeps the projects", () => {
     act(() => root.render(<TopBar />))
+    expect(button("Version history")).toBeNull()
     expect(button("Share")).toBeNull()
     expect(button("Export")).not.toBeNull()
-    act(() => host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!.click())
-    expect(host.querySelector("[role=menu][aria-label=Panels]")!.textContent).not.toContain("Version history")
-    expect(button("Version history")).toBeNull()
   })
 })
 
@@ -272,6 +227,7 @@ describe("a group's + menu", () => {
     expect(menu()).toBeNull()
   })
 })
+
 
 describe("keyboard shortcuts", () => {
   let host: HTMLDivElement
