@@ -604,7 +604,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
           <div className="flex flex-col items-center rounded-[16px] border-2 border-dashed border-brand/60 bg-surface px-12 py-10 text-center shadow-dialog">
             <FileUp size={26} className="text-brand" />
             <p className="mt-3 text-[15px] font-[650] text-ink">Drop to import</p>
-            <p className="mt-1 text-[13px] text-ink-2">A Cherry Blossom project file (.json), or a KiCad board, project or folder</p>
+            <p className="mt-1 text-[13px] text-ink-2">A Cherry Blossom project file (.json), or a KiCad, Altium or EAGLE design, its files or its folder</p>
           </div>
         </div>
       )}
