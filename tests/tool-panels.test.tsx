@@ -8,16 +8,20 @@ import { panelForKey, ToolsMenu } from "../src/panels/ToolsMenu"
 import { TopBar } from "../src/panels/TopBar"
 import { connectProjectStorage } from "../src/store/projectStore"
 import type { SharingSource } from "../src/store/sharing"
-import { MAX_OPEN_PANELS, uiApi, useUi } from "../src/store/uiStore"
+import { dockApi, groupOf, useDock } from "../src/store/dock"
+import { uiApi, useUi } from "../src/store/uiStore"
 import { memoryStorage } from "./memoryStorage"
 
-// The tool panels at the right of the canvas (Parts, Inspect, Checks, version history): each opens
-// on its own, from the top bar's Tools menu or (version history) its own button beside it, and
-// opening one past the limit closes the oldest.
+// The tool panels (Parts, Inspect, Checks, version history): tabs of the dock, each opened from the
+// top bar's Tools menu or (version history) its own button beside it, beside the other tools.
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-beforeEach(() => useUi.setState({ panels: [] }))
+// The views alone, no tool open.
+beforeEach(() => {
+  dockApi().setLayout({ kind: "group", id: "views", tabs: ["schematic", "pcb", "3d"], active: "schematic" })
+  useDock.setState({ lastGroup: {} })
+})
 
 describe("tool panels", () => {
   it("are shown or hidden by I and P, while ⇧P is the polygon (and the schematic's line)", () => {
@@ -39,15 +43,28 @@ describe("tool panels", () => {
     expect(uiApi().panels).toEqual([])
   })
 
-  it("keep at most two open, closing the one opened longest ago", () => {
-    expect(MAX_OPEN_PANELS).toBe(2)
+  it("open as tabs of one group beside the views, and a toggle brings one behind another to the front before closing it", () => {
     uiApi().openPanel("parts")
     uiApi().openPanel("inspect")
-    // Opening one already open changes nothing, so a double click on the canvas never shuffles them.
-    uiApi().openPanel("parts")
-    expect(uiApi().panels).toEqual(["parts", "inspect"])
+    const tools = groupOf(useDock.getState().root, "parts")!
+    expect(tools.tabs).toEqual(["parts", "inspect"])
+    expect(tools.active).toBe("inspect")
+    expect(groupOf(useDock.getState().root, "schematic")!.id).not.toBe(tools.id)
+    uiApi().togglePanel("parts")
+    expect(uiApi().panels).toEqual(["inspect", "parts"])
+    expect(groupOf(useDock.getState().root, "parts")!.active).toBe("parts")
+    uiApi().togglePanel("parts")
+    expect(uiApi().panels).toEqual(["inspect"])
+  })
+
+  it("open where they were last closed", () => {
     uiApi().openPanel("checks")
-    expect(uiApi().panels).toEqual(["inspect", "checks"])
+    const at = groupOf(useDock.getState().root, "checks")!.id
+    dockApi().moveTo("checks", "views")
+    uiApi().closePanel("checks")
+    uiApi().openPanel("checks")
+    expect(groupOf(useDock.getState().root, "checks")!.id).toBe("views")
+    expect(at).not.toBe("views")
   })
 })
 
@@ -80,6 +97,10 @@ describe("the Tools menu", () => {
     act(() => items()[2].click())
     expect(uiApi().panels).toEqual(["inspect", "checks"])
     expect(host.querySelector("[role=menu]")).toBeNull()
+    // Inspect is behind Rule checks now: the first click brings it to the front, the second closes it.
+    open()
+    act(() => items()[0].click())
+    expect(uiApi().panels).toEqual(["inspect", "checks"])
     open()
     act(() => items()[0].click())
     expect(uiApi().panels).toEqual(["checks"])
@@ -87,7 +108,7 @@ describe("the Tools menu", () => {
 
   it("ends with Export, which opens the Export dialog rather than a panel", () => {
     open()
-    const exportRow = host.querySelector<HTMLButtonElement>("[role=menuitem]")!
+    const exportRow = [...host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].at(-1)!
     expect(exportRow.textContent).toBe("Export")
     expect(host.querySelector("[role=menu]")!.lastElementChild).toBe(exportRow)
   })

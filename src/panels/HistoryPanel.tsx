@@ -7,7 +7,6 @@ import { deleteVersion, forkVersion, leavePreview, previewVersion } from "../sto
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import { Avatar } from "../ui/Avatar"
 import { Button, IconButton, MenuItem, useDismiss } from "../ui/controls"
-import { PanelHeader } from "./ToolsMenu"
 
 // Version history as a column on the left, like the sheet tree: the project as it is now, then the copies kept as it was edited, newest first, each with
 // when, who and what changed since the one before. A click shows a version in the canvas, read-only (`PreviewBanner` is the way back, and the restore).
@@ -250,8 +249,7 @@ export function HistoryPanel() {
   })
 
   return (
-    <aside aria-label="Version history" className="flex min-w-0 flex-1 flex-col border-l border-line bg-chrome">
-      <PanelHeader panel="history" />
+    <aside aria-label="Version history" className="flex min-w-0 flex-1 flex-col bg-chrome pt-2.5">
       {canName && (
         <form
           className="flex shrink-0 gap-1.5 px-2.5 pb-2"

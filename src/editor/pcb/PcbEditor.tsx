@@ -1061,6 +1061,8 @@ export function PcbEditor() {
   // ---------- keyboard ----------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Beside the schematic in the dock, the keys are the view's that was last pressed on.
+      if (uiApi().view !== "pcb") return
       if (isTyping(e) || e.metaKey || e.ctrlKey) return
       const m = modeRef.current
       const key = e.key.toLowerCase()
@@ -1230,7 +1232,7 @@ export function PcbEditor() {
   // Group and ungroup, as KiCad has them (Ctrl or Cmd G, with Shift to take a group apart).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "g") return
+      if (uiApi().view !== "pcb" || isTyping(e) || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "g") return
       e.preventDefault()
       if (e.shiftKey) ungroupSelected()
       else groupSelected()

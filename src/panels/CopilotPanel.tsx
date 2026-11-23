@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2, X } from "lucide-react"
+import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, copilotModel, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
@@ -143,8 +143,8 @@ export function CopilotPanel() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-1.5">
-        <h2 className="text-[13px] font-[650] text-ink">Sakura</h2>
+      {/* Its tab in the dock names it and closes it (⌃L too). */}
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-2 pr-1.5">
         {account && model && <ModelPicker models={account.plan.allowedModels} value={model} disabled={running} />}
         <div className="ml-auto flex items-center">
           <IconButton label="New chat" disabled={!entries.length && !opening} onClick={startNew}>
@@ -158,9 +158,6 @@ export function CopilotPanel() {
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
           {account && model && <UsageMenu account={account} />}
-          <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
-            <X size={14} />
-          </IconButton>
         </div>
       </div>
 

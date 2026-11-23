@@ -903,6 +903,8 @@ export function SchematicEditor() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       shiftRef.current = e.shiftKey
+      // Beside the PCB in the dock, the keys are the view's that was last pressed on.
+      if (uiApi().view !== "schematic") return
       if (isTyping(e) || labelDraft) return
       const mod = e.metaKey || e.ctrlKey
       const m = modeRef.current

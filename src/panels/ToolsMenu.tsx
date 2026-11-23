@@ -1,16 +1,18 @@
-import { Check, ChevronDown, Download, History, ListChecks, Package, Search, X } from "lucide-react"
+import { Check, ChevronDown, Columns2, Download, History, LayoutTemplate, ListChecks, Package, Search } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
+import { defaultLayout, dockApi, sideBySideLayout } from "../store/dock"
 import { uiApi, useUi, type ToolPanel } from "../store/uiStore"
-import { IconButton, Kbd, useDismiss } from "../ui/controls"
+import { Kbd, useDismiss } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
+import { DockActions } from "./Dock"
 import { ExportDialogHost } from "./ExportDialog"
 
 /** What each tool panel is called, in the Tools menu and its own header, and the key that shows or hides it. */
-const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; close: string; shortcut?: string }> = {
-  inspect: { title: "Inspect", icon: <Search size={15} />, close: "Close inspector", shortcut: "I" },
-  parts: { title: "Parts", icon: <Package size={15} />, close: "Close parts library", shortcut: "P" },
-  checks: { title: "Rule checks", icon: <ListChecks size={15} />, close: "Close rule checks" },
-  history: { title: "Version history", icon: <History size={15} />, close: "Close version history" },
+const TOOLS: Record<ToolPanel, { title: string; icon: ReactNode; shortcut?: string }> = {
+  inspect: { title: "Inspect", icon: <Search size={15} />, shortcut: "I" },
+  parts: { title: "Parts", icon: <Package size={15} />, shortcut: "P" },
+  checks: { title: "Rule checks", icon: <ListChecks size={15} /> },
+  history: { title: "Version history", icon: <History size={15} /> },
 }
 
 /** A tool panel's name, as its header and the Tools menu show it. */
@@ -27,20 +29,9 @@ const MENU: ToolPanel[] = ["inspect", "parts", "checks"]
 
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
-/** A tool panel's header: its name, its own actions, and a small x that closes it. */
-export function PanelHeader({ panel, children, divider = false }: { panel: ToolPanel; children?: ReactNode; divider?: boolean }) {
-  const tool = TOOLS[panel]
-  return (
-    <div className={`flex h-11 shrink-0 items-center justify-between pl-3.5 pr-1.5 ${divider ? "border-b border-line" : ""}`}>
-      <h2 className="text-[13px] font-[650] text-ink">{tool.title}</h2>
-      <span className="flex items-center">
-        {children}
-        <IconButton label={tool.close} shortcut={tool.shortcut} onClick={() => uiApi().closePanel(panel)}>
-          <X size={14} />
-        </IconButton>
-      </span>
-    </div>
-  )
+/** A tool panel's own actions: its tab names it and closes it, so they go at the right of its group's tabs. */
+export function PanelHeader({ children }: { children?: ReactNode }) {
+  return children ? <DockActions>{children}</DockActions> : null
 }
 
 /**
@@ -96,6 +87,38 @@ export function ToolsMenu() {
               </button>
             )
           })}
+          <div role="separator" className="mx-1 my-1 h-px bg-line" />
+          {/* Layouts of the dock to start from: views and panels are tabs, dragged anywhere from there. */}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              dockApi().setLayout(sideBySideLayout())
+              uiApi().setView("schematic")
+              setOpen(false)
+            }}
+            className={ROW}
+          >
+            <span className="text-ink-2">
+              <Columns2 size={15} />
+            </span>
+            <span className="flex-1">Schematic beside PCB</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              dockApi().setLayout(defaultLayout())
+              uiApi().setView("schematic")
+              setOpen(false)
+            }}
+            className={ROW}
+          >
+            <span className="text-ink-2">
+              <LayoutTemplate size={15} />
+            </span>
+            <span className="flex-1">Reset layout</span>
+          </button>
           <div role="separator" className="mx-1 my-1 h-px bg-line" />
           <button
             type="button"
