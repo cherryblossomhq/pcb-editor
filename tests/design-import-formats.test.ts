@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { runImport, type EngineOptions } from "../src/kicadImport/engine"
 import { detectFormat, listedDocuments, pickAltium, pickEagle } from "../src/kicadImport/foreign"
 import { ACCEPTED_EXTENSIONS, IMPORT_FORMATS, isEagleXml, type DesignFormat } from "../src/kicadImport/formats"
-import { kindOf } from "../src/kicadImport/pick"
+import { junkReason, kindOf } from "../src/kicadImport/pick"
 import type { WorkerEvent } from "../src/kicadImport/protocol"
 import { ForeignReadError, type ConvertedDesign, type ForeignConverter, type ForeignInput } from "../src/model/foreign/types"
 import { board, footprint, pad } from "./kicad-board-fixtures"
@@ -83,6 +83,10 @@ describe("which tool the files are from", () => {
     expect(old.format).toBe("eagle")
     expect(old.oldEagle.map((f) => f.path)).toEqual(["old.brd"])
     expect((await detectFormat([input("b.kicad_pcb"), input("History/Board.PcbDoc")])).format).toBe("kicad")
+    // Only Altium's documents and zips there are its copies: a KiCad project kept in a folder of that name is read.
+    expect(junkReason("History/Board.PcbDoc")).toMatch(/Altium backup/)
+    expect(junkReason("Proj/History/Board.PcbDoc~1.zip")).toMatch(/Altium backup/)
+    expect(junkReason("history/rev-a/board.kicad_pcb")).toBeNull()
   })
 })
 

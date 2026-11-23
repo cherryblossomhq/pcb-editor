@@ -84,8 +84,10 @@ export function junkReason(path: string): string | null {
   if (parts.includes("__MACOSX") || name.startsWith("._") || name === ".DS_Store") return "a file the computer made, not part of the project"
   if (parts.some((p) => /-backups$/i.test(p))) return "a KiCad backup copy"
   if (/^_autosave-/i.test(name) || /-bak$/i.test(name)) return "a KiCad autosave or backup copy"
-  // Altium keeps zipped copies of every saved document in the project's `History` folder, and EAGLE its backups as `.b#1` to `.s#9`.
-  if (parts.slice(0, -1).some((p) => /^history$/i.test(p))) return "an Altium backup copy (its History folder)"
+  // Altium keeps zipped copies of every saved document in the project's `History` folder, and EAGLE its backups as `.b#1` to `.s#9`. Only
+  // Altium's files and zips there are its copies: a KiCad project kept in a folder of that name is the project.
+  const altiumCopy = kindOf(name) === "zip" || kindOf(name).startsWith("altium-")
+  if (altiumCopy && parts.slice(0, -1).some((p) => /^history$/i.test(p))) return "an Altium backup copy (its History folder)"
   if (/\.[bs]#\d$/i.test(name)) return "an EAGLE backup copy"
   return null
 }
