@@ -313,6 +313,20 @@ function notReadBeside(files: ProjectFiles): { file: string; why: string }[] {
   return out
 }
 
+/**
+ * The report's lines about the KiCad files themselves, which a user who gave Altium or EAGLE files never had: the fill they stored (they store
+ * none), where KiCad keeps its rules, settings a converted project file has that the editor has no place for, and how KiCad's links were made.
+ */
+const INTERMEDIATE = new Set(["zones-refilled", "zones-unfilled", "zones-fill-dropped", "rules-in-project-file", "rules-not-brought", "footprint-links"])
+const own = (l: EntryLine) => !INTERMEDIATE.has(l.code)
+/** And the few that name KiCad in passing, in words that hold whatever tool the design came from. */
+const REWORDED: Record<string, (why: string) => string> = {
+  "unconnected-pins-marked": (why) => why.replace(/^KiCad puts no net on these pads, which is how a pin left unconnected looks\./, "Nothing connects to these pads."),
+  "zones-in-parts": (why) => why.replace(", as KiCad's do,", ","),
+  "rules-from-project-file": (why) => why.replace("Brought in from the project file (.kicad_pro):", "Brought in from the design's rules:"),
+}
+const reword = (l: EntryLine): EntryLine => (REWORDED[l.code] ? { ...l, why: REWORDED[l.code](l.why) } : l)
+
 /** What the project keeps of the KiCad files a converter wrote: nothing. They were the way in, not the user's files, so the project carries none of KiCad's own (`Project.kicad`, the file's version) and says the tool it came from. */
 function fromForeign(project: Project): Project {
   const { kicad: _intermediate, ...rest } = project
@@ -358,7 +372,7 @@ async function runForeign(req: StartRequest, expanded: ExpandResult, detected: A
   const bytes: ProjectBytes = {
     board: design.board ? encode(design.board.text) : null,
     boardPath: design.board?.path ?? null,
-    projectFile: null,
+    projectFile: design.board && design.project ? { name: baseName(design.project.path), path: design.project.path, bytes: encode(design.project.text) } : null,
     schematics: design.schematics.map((f) => ({ name: baseName(f.path), path: f.path, bytes: encode(f.text) })),
     rules: null,
     libraries: [],
@@ -383,7 +397,9 @@ async function runForeign(req: StartRequest, expanded: ExpandResult, detected: A
   summary.generator = design.generator
   summary.accounted = null
   summary.notNeeded = []
-  summary.notBrought = [...lines, ...summary.notBrought]
+  summary.notBrought = [...lines, ...summary.notBrought.filter(own).map(reword)]
+  summary.changed = summary.changed.filter(own).map(reword)
+  summary.notes = summary.notes.filter(own).map(reword)
   const project = result.status === "imported" ? fromForeign(result.project) : null
   const files = result.status === "imported" ? (result.files ?? []) : []
   done({ summary, project, ...(files.length ? { files } : {}) })

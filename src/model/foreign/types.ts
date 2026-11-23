@@ -41,7 +41,16 @@ export interface ConvertedDesign {
    * converted (a note then says why, and the board comes in with a schematic drawn from its connections).
    */
   schematics: GeneratedFile[]
-  /** What did not come across exactly. */
+  /**
+   * The design's rules as a `.kicad_pro` (JSON): its net classes, which nets are in which, and the board's design rules (clearances, least track
+   * width, drill and via sizes), which KiCad keeps in the project file and not in the board. Read with the board. Absent or null: the project
+   * starts with the editor's default rules.
+   */
+  project?: GeneratedFile | null
+  /**
+   * What did not come across exactly, in the user's terms: the user gave EAGLE or Altium files and never sees the KiCad ones, so a note never
+   * names KiCad or its files.
+   */
   notes: ForeignNote[]
   /** The program and version that wrote the input, as the report says it: "EAGLE 9.6.2", "Altium Designer". Null when the files do not say. */
   generator: string | null

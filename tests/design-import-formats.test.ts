@@ -166,6 +166,8 @@ describe("an Altium or EAGLE design through the import", () => {
     expect(summary.accounted).toBeNull()
     expect(summary.used).toEqual(["Board.brd", "Board.sch"])
     expect(summary.notBrought[0]).toEqual({ code: "converted", object: "2 texts on layer tDocu", why: "are documentation only, and were left out." })
+    // The importer's lines about the KiCad files themselves (where KiCad keeps rules, its stored fills, how it linked footprints) are not the user's to read.
+    for (const line of [...summary.notBrought, ...summary.changed, ...summary.notes]) expect(`${line.object} ${line.why}`).not.toMatch(/kicad/i)
     expect(project?.name).toBe("Board")
     expect(project?.kicad).toBeUndefined()
     expect(project?.properties).toEqual([{ key: "Imported from", value: "EAGLE 9.6.2" }])
