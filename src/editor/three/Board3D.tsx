@@ -35,8 +35,8 @@ export function Board3D() {
   const project = useProjectStore((s) => s.project)
   const fillTick = useFillTick((s) => s.tick)
   const selection = useUi((s) => s.selection)
-  // Sakura's pill sits at the bottom-left of the view with the keys while its panel is closed: the model status keeps clear of it.
-  const pillShown = useUi((s) => !s.copilotOpen && s.view === "3d")
+  // Sakura's pill sits at the canvas's bottom-left while its panel is closed: the model status keeps clear of it.
+  const pillShown = useUi((s) => !s.copilotOpen)
   const hostRef = useRef<HTMLDivElement>(null)
   const cubeRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<BoardScene | null>(null)

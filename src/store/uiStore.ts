@@ -3,7 +3,7 @@ import type { Box } from "../lib/geometry"
 import { DEFAULT_TEXT_SIZE } from "../model/drawings"
 import { composeOrientation } from "../model/ops"
 import type { CopperLayer, DimensionKind, DrawingStyle, DrawingText, Mirror, Rotation } from "../model/types"
-import { dockApi, hasTab, isShown, isViewTab, shownTabs, TOOL_TABS, useDock, type DockNode } from "./dock"
+import { dockApi, DOCK_TABS, hasTab, isShown, useDock, type DockNode } from "./dock"
 import { loadSettings, OTHER_LAYERS, saveSettings, type Settings, type ToolPanelName } from "./settings"
 
 export type View = "schematic" | "pcb" | "3d"
@@ -13,7 +13,7 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
 export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
-/** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the dock (`store/dock.ts`), opened from Views, a group's +, I and P, or the clock beside Share. */
+/** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the right panel's dock (`store/dock.ts`), opened from Panels, a group's +, I and P, or the clock beside Share. */
 export type ToolPanel = ToolPanelName
 
 /** Properties and footprint a placed part starts with, e.g. from a "10k 0603" search. */
@@ -101,17 +101,12 @@ interface UiState {
   /** The kind of dimension the dimension tool places. */
   dimensionKind: DimensionKind
   /**
-   * The tool panels open in the dock (parts library, Inspect, Checks, version history), shown or behind
+   * The tool panels open in the right panel (parts library, Inspect, Checks, version history), shown or behind
    * another tab: a mirror of `store/dock.ts`, which holds where each is. A double click on an object opens Inspect.
    */
   panels: ToolPanel[]
-  /** Whether the copilot (Sakura) is open in the dock; opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L or a hand-off. */
+  /** The copilot (Sakura), a panel of its own at the left of the canvas; closed by default, opened from its pill at the canvas's bottom-left (`panels/SakuraPill.tsx`), ⌃L, Panels or a hand-off. */
   copilotOpen: boolean
-  /**
-   * Sakura was just asked for (its pill, ⌃L, its tab, a hand-off, Clean up with AI): its composer takes the focus once it can.
-   * Its panel also mounts without being asked (a layout kept with it open, a tab moved), and must not take the keys then.
-   */
-  copilotFocus: boolean
   /** The menu of every sheet, over the left end of the sheet tabs (`panels/SheetMenu.tsx`); a project of one sheet has none. */
   sheetMenuOpen: boolean
   /** The keyboard shortcuts dialog (Settings, or `?`). */
@@ -182,8 +177,7 @@ interface UiState {
 }
 
 export const useUi = create<UiState>((set, get) => ({
-  // The view the dock shows (the first, where it shows several), so the keys go to a canvas on screen.
-  view: shownTabs(useDock.getState().root).find(isViewTab) ?? "schematic",
+  view: "schematic",
   sheet: "",
   schTool: "select",
   labelKind: "net",
@@ -201,8 +195,8 @@ export const useUi = create<UiState>((set, get) => ({
   drawWidth: null,
   slotWidth: 2,
   dimensionKind: "aligned",
-  ...mirrorDock(useDock.getState().root),
-  copilotFocus: false,
+  panels: openPanels(useDock.getState().root),
+  copilotOpen: false,
   sheetMenuOpen: false,
   shortcutsOpen: false,
   renamingSheet: null,
@@ -218,11 +212,7 @@ export const useUi = create<UiState>((set, get) => ({
   clearNotice: () => set({ notice: null }),
   // Selection doesn't carry across views; schematic wires and PCB traces are different objects.
   // Nor does a focus request, or a view opened later would go back to it instead of fitting.
-  setView: (view) => {
-    // A view is a tab of the dock: taking it shows it, opening it where it was if it was closed.
-    dockApi().reveal(view)
-    set({ view, placing: null, highlightNet: null, ...(view !== get().view && { selection: [], focusRequest: null }) })
-  },
+  setView: (view) => set({ view, placing: null, highlightNet: null, ...(view !== get().view && { selection: [], focusRequest: null }) }),
   setSheet: (sheet) => set(sheet === get().sheet ? {} : { sheet, selection: [], highlightNet: null, placing: null, focusRequest: null }),
   setSchTool: (schTool) => set({ schTool, placing: null }),
   setLabelKind: (labelKind) => set({ labelKind }),
@@ -268,12 +258,8 @@ export const useUi = create<UiState>((set, get) => ({
   closePanel: (p) => dockApi().close(p),
   // Shown, it closes; open behind another tab, it comes to the front.
   togglePanel: (p) => (isShown(useDock.getState().root, p) ? dockApi().close(p) : dockApi().reveal(p)),
-  setCopilotOpen: (open) => {
-    set({ copilotFocus: open })
-    if (open) dockApi().reveal("sakura")
-    else dockApi().close("sakura")
-  },
-  toggleCopilot: () => get().setCopilotOpen(!isShown(useDock.getState().root, "sakura")),
+  setCopilotOpen: (copilotOpen) => set({ copilotOpen }),
+  toggleCopilot: () => set({ copilotOpen: !get().copilotOpen }),
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
@@ -295,24 +281,16 @@ export const useUi = create<UiState>((set, get) => ({
 
 export const uiApi = () => useUi.getState()
 
-/** What the UI state says of the dock: the tool panels and Sakura, open or not. */
-function mirrorDock(root: DockNode | null): Pick<UiState, "panels" | "copilotOpen"> {
-  return { panels: TOOL_TABS.filter((t) => hasTab(root, t)), copilotOpen: hasTab(root, "sakura") }
+/** The tool panels open in the right panel's dock, shown or not. A declaration, hoisted: the store's first state reads it. */
+function openPanels(root: DockNode | null): ToolPanel[] {
+  return DOCK_TABS.filter((t) => hasTab(root, t))
 }
 
-// The dock and the view keep each other in step: a view taken some other way (following someone,
-// placing a part, a jump from Checks) is shown in the dock, and a view closed or put behind another
-// tab hands the keys to one still shown.
+// `panels` follows the dock: a tab closed by its x, dragged or opened from a group's + is the same as one opened from Panels or a key.
 useDock.subscribe((d, prev) => {
   if (d.root === prev.root) return
-  const mirror = mirrorDock(d.root)
-  const ui = useUi.getState()
-  if (mirror.copilotOpen !== ui.copilotOpen || mirror.panels.join() !== ui.panels.join()) useUi.setState({ ...mirror, ...(!mirror.copilotOpen && { copilotFocus: false }) })
-  const shown = shownTabs(d.root).filter(isViewTab)
-  if (shown.length && !shown.includes(ui.view)) ui.setView(shown[0])
-})
-useUi.subscribe((s, prev) => {
-  if (s.view !== prev.view) dockApi().reveal(s.view)
+  const panels = openPanels(d.root)
+  if (panels.join() !== useUi.getState().panels.join()) useUi.setState({ panels })
 })
 
 /** Draw the other copper layers the next way (`⇧S`, Altium's key for its single layer mode): shown, dimmed, hidden, and shown again. */

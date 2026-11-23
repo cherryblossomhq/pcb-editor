@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useRef } from "react"
+import { lazy, memo, Suspense, useEffect, useRef, useState, type RefObject } from "react"
 import { PcbEditor } from "../editor/pcb/PcbEditor"
 import { SchematicEditor } from "../editor/schematic/SchematicEditor"
 import { stopCleanup } from "../editor/schematic/cleanupAction"
@@ -10,7 +10,7 @@ import { ImportedNote } from "../kicadImport/ImportedNote"
 import { PcbToolbar, SchematicToolbar } from "../panels/CanvasToolbar"
 import { ChecksPanel } from "../panels/ChecksPanel"
 import { CollabNotices } from "../panels/CollabNotices"
-import { Dock, TAB_INFO } from "../panels/Dock"
+import { Dock, minSize } from "../panels/Dock"
 import { FollowFrame } from "../panels/Collaborators"
 import { Inspector } from "../panels/Inspector"
 import { HistoryPanel } from "../panels/HistoryPanel"
@@ -21,7 +21,7 @@ import { SakuraPill } from "../panels/SakuraPill"
 import { SaveNotice } from "../panels/SaveNotice"
 import { SheetTabs } from "../panels/SheetTabs"
 import { ShortcutsDialog } from "../panels/ShortcutsDialog"
-import { panelForKey, toolTitle } from "../panels/ViewsMenu"
+import { panelForKey, toolTitle } from "../panels/PanelsMenu"
 import { TopBar } from "../panels/TopBar"
 import { useEditorAccount } from "../store/account"
 import { startBoardLease } from "../store/boardLease"
@@ -30,10 +30,11 @@ import { followLeader, guestName, guestUserId, startPresence, stopFollowing, use
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
 import { sheetUses } from "../model/sheets"
 import { clampLayer } from "../model/stack"
-import { defaultLayout, dockApi, isViewTab, type DockTab } from "../store/dock"
-import { uiApi, useUi, type View } from "../store/uiStore"
-import { Button } from "../ui/controls"
+import { useDock, type DockNode, type DockTab } from "../store/dock"
+import { COPILOT_WIDTH, TOOLS_WIDTH } from "../store/settings"
+import { uiApi, useUi } from "../store/uiStore"
 import { ReadOnly } from "../ui/form"
+import { PanelResizer } from "../ui/PanelResizer"
 
 // three.js is large, and the copilot is only needed once its panel opens; load each when it does.
 const Board3D = lazy(() => import("../editor/three/Board3D").then((m) => ({ default: m.Board3D })))
@@ -98,24 +99,19 @@ function useCollaboration() {
 /** Whether a tab can show here: version history only where storage keeps one. */
 const tabAvailable = (tab: DockTab) => tab !== "history" || !!projectStorage()?.history
 
-/**
- * A view as a tab of the dock: its canvas, its toolbar, and (on the view with the keys) what floats
- * over the canvas: the status bar, notices, the follow frame and Sakura's pill. A press anywhere on
- * it gives it the keys.
- */
-function ViewPane({ view }: { view: View }) {
-  const focused = useUi((s) => s.view === view)
+/** The canvas keeps at least this much room beside Sakura and the right panel when either is dragged wider. */
+const MIN_CANVAS = 360
+
+/** How wide a side panel may be dragged from the width it is drawn at, so the canvas keeps its room. */
+type Room = (drawn: number) => number
+
+/** The view chosen in the top bar: its canvas and toolbar, and what floats over it. */
+function Canvas({ mainRef }: { mainRef: RefObject<HTMLElement | null> }) {
+  const view = useUi((s) => s.view)
   const copilotOpen = useUi((s) => s.copilotOpen)
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onPointerDownCapture={() => {
-        if (uiApi().view === view) return
-        stopFollowing()
-        uiApi().setView(view)
-      }}
-    >
-      <div className="relative isolate min-h-0 flex-1 overflow-hidden">
+    <main ref={mainRef} className="relative isolate flex min-w-[120px] flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-surface">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         {view === "schematic" && (
           <>
             <SchematicEditor />
@@ -135,40 +131,92 @@ function ViewPane({ view }: { view: View }) {
             </Suspense>
           </div>
         )}
-        {focused && (
-          <>
-            <StatusBar />
-            <FollowFrame />
-            <CollabNotices />
-            <CanvasNotice />
-            <ImportedNote />
-            <PreviewBanner />
-            {!copilotOpen && (
-              <div className="pointer-events-none absolute bottom-3 left-3 z-10">
-                <SakuraPill />
-              </div>
-            )}
-          </>
+        <StatusBar />
+        <FollowFrame />
+        <CollabNotices />
+        <CanvasNotice />
+        <ImportedNote />
+        <PreviewBanner />
+        {!copilotOpen && (
+          <div className="pointer-events-none absolute bottom-3 left-3 z-10">
+            <SakuraPill />
+          </div>
         )}
       </div>
       {/* A project with sheets below Main: the sheets as tabs under the schematic, which open and close the tree (⌘B) too. */}
       {view === "schematic" && <SheetTabs />}
-    </div>
+    </main>
   )
 }
 
-/** What each tab of the dock holds. Memoised: the dock redraws while a tab is dragged, the canvases needn't. */
-const TabBody = memo(function TabBody({ tab }: { tab: DockTab }) {
-  const viewer = useProjectStore((s) => s.role === "viewer")
-  if (isViewTab(tab)) return <ViewPane view={tab} />
-  if (tab === "sakura")
-    return (
-      <aside aria-label="Sakura" className="flex min-h-0 flex-1 flex-col">
+/** Sakura, a panel of its own at the canvas's left, as wide as its right edge is dragged (`copilotWidth`). */
+function SakuraPanel({ room }: { room: Room }) {
+  const saved = useUi((s) => s.settings.copilotWidth)
+  const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const width = dragWidth ?? saved
+  const ref = useRef<HTMLElement>(null)
+  return (
+    <>
+      {/* Inline: the width is the user's, dragged to any number. Basis, not width, so a narrow window takes it from the panels before the canvas. */}
+      <aside ref={ref} aria-label="Sakura" className="flex min-w-[240px] flex-col overflow-hidden rounded-[10px] border border-line bg-surface" style={{ flex: `0 1 ${width}px` }}>
         <Suspense fallback={<Loading />}>
           <CopilotPanel />
         </Suspense>
       </aside>
-    )
+      <PanelResizer
+        label="Resize Sakura"
+        panel={ref}
+        width={width}
+        min={COPILOT_WIDTH.min}
+        max={(drawn) => Math.min(COPILOT_WIDTH.max, room(drawn))}
+        initial={COPILOT_WIDTH.initial}
+        onResize={setDragWidth}
+        onDone={(w) => {
+          setDragWidth(null)
+          useUi.getState().updateSettings({ copilotWidth: w })
+        }}
+      />
+    </>
+  )
+}
+
+/**
+ * The right panel: the tool panels' dock (`panels/Dock.tsx`), as wide as its left edge is dragged
+ * (`toolsWidth`), and never narrower than its groups side by side at their smallest.
+ */
+function ToolsPanel({ root, room }: { root: DockNode; room: Room }) {
+  const saved = useUi((s) => s.settings.toolsWidth)
+  const [dragWidth, setDragWidth] = useState<number | null>(null)
+  const least = Math.max(TOOLS_WIDTH.min, minSize(root, true))
+  const width = Math.max(least, dragWidth ?? saved)
+  const ref = useRef<HTMLDivElement>(null)
+  return (
+    <>
+      <PanelResizer
+        edge="left"
+        label="Resize tool panels"
+        panel={ref}
+        width={width}
+        min={least}
+        max={(drawn) => Math.min(Math.max(TOOLS_WIDTH.max, least), room(drawn))}
+        initial={TOOLS_WIDTH.initial}
+        onResize={setDragWidth}
+        onDone={(w) => {
+          setDragWidth(null)
+          useUi.getState().updateSettings({ toolsWidth: w })
+        }}
+      />
+      {/* Inline, as Sakura's: a basis the user dragged to. */}
+      <div ref={ref} className="flex min-h-0 min-w-[200px]" style={{ flex: `0 1 ${width}px` }}>
+        <Dock Body={TabBody} available={tabAvailable} />
+      </div>
+    </>
+  )
+}
+
+/** What each tab of the right panel holds. Memoised: the dock redraws while a tab is dragged, the panels needn't. */
+const TabBody = memo(function TabBody({ tab }: { tab: DockTab }) {
+  const viewer = useProjectStore((s) => s.role === "viewer")
   if (tab === "parts") return <LibraryPanel />
   if (tab === "history") return <HistoryPanel />
   return (
@@ -187,29 +235,13 @@ const TabBody = memo(function TabBody({ tab }: { tab: DockTab }) {
   )
 })
 
-/** Everything closed: a way back to a view, or to the layout the editor starts with. */
-function EmptyDock() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-[10px] border border-dashed border-line text-[12.5px] text-ink-2">
-      <span>Nothing open</span>
-      <div className="flex gap-1.5">
-        {(["schematic", "pcb", "3d"] as const).map((v) => (
-          <Button key={v} onClick={() => uiApi().setView(v)}>
-            {TAB_INFO[v].icon}
-            {TAB_INFO[v].title}
-          </Button>
-        ))}
-        <Button variant="ghost" onClick={() => dockApi().setLayout(defaultLayout())}>
-          Reset layout
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 export function Editor() {
   useCollaboration()
   const viewer = useProjectStore((s) => s.role === "viewer")
+  const copilotOpen = useUi((s) => s.copilotOpen)
+  const dock = useDock((s) => s.root)
+  const mainRef = useRef<HTMLElement>(null)
+  const room: Room = (drawn) => drawn + (mainRef.current?.clientWidth ?? 0) - MIN_CANVAS
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -291,9 +323,12 @@ export function Editor() {
     <div className="flex h-full flex-col">
       <TopBar />
       <SaveNotice />
-      <main className="relative isolate flex min-h-0 flex-1 bg-chrome">
-        <Dock Body={TabBody} available={tabAvailable} empty={<EmptyDock />} />
-      </main>
+      {/* Sakura on the left, the canvas in the middle, the tool panels on the right: each a card on the chrome. */}
+      <div className="flex min-h-0 flex-1 bg-chrome px-1.5 pb-1.5">
+        {copilotOpen && <SakuraPanel room={room} />}
+        <Canvas mainRef={mainRef} />
+        {dock && <ToolsPanel root={dock} room={room} />}
+      </div>
       <PartEditor />
       <ShortcutsDialog />
     </div>

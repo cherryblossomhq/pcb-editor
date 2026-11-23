@@ -7,7 +7,7 @@ import { KEEPOUT_TOOL_KEY, PLACEMENT_TOOL_KEY, ZONE_TOOL_KEY } from "../editor/p
 import { isTyping } from "../editor/viewport"
 import { useUi } from "../store/uiStore"
 import { IconButton, Kbd } from "../ui/controls"
-import { toolShortcut } from "./ViewsMenu"
+import { toolShortcut } from "./PanelsMenu"
 
 type Row = { does: string; keys: string[] }
 type Section = { title: string; rows: Row[] }

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
+import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2, X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, copilotModel, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
@@ -60,23 +60,21 @@ export function CopilotPanel() {
   const viewer = useProjectStore((s) => s.role === "viewer")
   const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
 
-  // Asked for (its pill, ⌃L, its tab, a hand-off, Clean up with AI), the next thing is to type. The panel
-  // also mounts unasked (a layout kept with it open, its tab moved), and then leaves the keys where they
-  // are. The account may have been asked before the session was there (Clean up asks it too), so a
-  // composer that opens disabled takes the focus once it is enabled, unless the user has put it elsewhere.
-  const asked = useUi((s) => s.copilotFocus)
-  const waited = useRef(false)
+  // The panel mounts only when it is asked for (its pill, ⌃L, a hand-off, Clean up with AI), so the
+  // next thing is to type. The account may have been asked before the session was there (Clean up
+  // asks it too), so a composer that opens disabled takes the focus once it is enabled, unless the
+  // user has put it elsewhere.
+  const focus = useRef<"mount" | "waiting" | "done">("mount")
   useEffect(() => {
-    if (!asked) return
+    if (focus.current === "done") return
     if (gate) {
-      waited.current = true
+      focus.current = "waiting"
       return
     }
-    const elsewhere = waited.current && document.activeElement !== document.body
-    waited.current = false
-    useUi.setState({ copilotFocus: false })
+    const elsewhere = focus.current === "waiting" && document.activeElement !== document.body
+    focus.current = "done"
     if (!elsewhere) inputRef.current?.focus()
-  }, [asked, gate])
+  }, [gate])
   const model = account && access === "ready" ? copilotModel(account, preferred) : null
   const planGated = access === "upgrade" || access === "unavailable"
   const running = runningProject !== null
@@ -145,8 +143,8 @@ export function CopilotPanel() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface">
-      {/* Its tab in the dock names it and closes it (⌃L too). */}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-2 pr-1.5">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-1.5">
+        <h2 className="text-[13px] font-[650] text-ink">Sakura</h2>
         {account && model && <ModelPicker models={account.plan.allowedModels} value={model} disabled={running} />}
         <div className="ml-auto flex items-center">
           <IconButton label="New chat" disabled={!entries.length && !opening} onClick={startNew}>
@@ -160,6 +158,9 @@ export function CopilotPanel() {
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
           {account && model && <UsageMenu account={account} />}
+          <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
+            <X size={14} />
+          </IconButton>
         </div>
       </div>
 

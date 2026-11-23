@@ -445,21 +445,15 @@ export function PcbEditor() {
   const designators = getDesignators(project)
   const imagesRead = useImages(project.images)
 
-  // Place the parts this tab added in the schematic since the last visit: as the view opens, and as it takes the keys, since
-  // it can stay open beside the schematic in the dock. Not on every edit, nor as it hands the keys on: an undone placement
-  // would be placed again. Not someone else's: an assistant over MCP places parts one call at a time, and a tab that placed
-  // every unplaced part as its PCB view opened put all the ones it hadn't reached yet on the board between two of its calls.
-  // Those wait, and the toolbar offers to place them. Not for a viewer, who can't.
-  const hasKeys = useUi((s) => s.view === "pcb")
-  const opened = useRef(false)
+  // Place the parts this tab added in the schematic since the last visit. Not someone else's: an assistant over MCP places
+  // parts one call at a time, and a tab that placed every unplaced part as its PCB view opened put all the ones it hadn't
+  // reached yet on the board between two of its calls. Those wait, and the toolbar offers to place them. Not for a viewer, who can't.
   useEffect(() => {
-    if (opened.current && !hasKeys) return
-    opened.current = true
     const p = projectApi().project
     if (!p || projectApi().role === "viewer") return
     const mine = new Set(unplacedParts(p).filter((c) => isCreatedHere(c.id)).map((c) => c.id))
     if (mine.size) projectApi().commit((x) => autoPlacePcb(x, false, { only: mine }))
-  }, [hasKeys])
+  }, [])
 
   useEffect(() => {
     const vp = vpRef.current
@@ -1066,8 +1060,6 @@ export function PcbEditor() {
   // ---------- keyboard ----------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Beside the schematic in the dock, the keys are the view's that was last pressed on.
-      if (uiApi().view !== "pcb") return
       if (isTyping(e) || e.metaKey || e.ctrlKey) return
       const m = modeRef.current
       const key = e.key.toLowerCase()
@@ -1237,7 +1229,7 @@ export function PcbEditor() {
   // Group and ungroup, as KiCad has them (Ctrl or Cmd G, with Shift to take a group apart).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (uiApi().view !== "pcb" || isTyping(e) || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "g") return
+      if (isTyping(e) || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "g") return
       e.preventDefault()
       if (e.shiftKey) ungroupSelected()
       else groupSelected()

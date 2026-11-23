@@ -1,65 +1,46 @@
-import { Box, Check, CircuitBoard, Columns2, History, ListChecks, Package, Plus, Search, Sparkles, Spline, X } from "lucide-react"
+import { Check, History, ListChecks, Package, Plus, Rows2, Search, X } from "lucide-react"
 import { createContext, Fragment, memo, useContext, useEffect, useRef, useState, type ComponentType, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { stopFollowing } from "../store/presence"
-import { dockApi, isShown, isViewTab, shownTabs, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
-import { uiApi, useUi } from "../store/uiStore"
+import { dockApi, DOCK_TABS, isShown, useDock, type DockGroup, type DockNode, type DockSplit, type DockTab, type DropZone } from "../store/dock"
 import { IconButton, Kbd } from "../ui/controls"
 
 /**
- * The dock (`store/dock.ts`) drawn: groups of tabs in rows and columns. A tab is dragged by its
- * title to another group's tabs, or onto a group to join it (its middle) or to split it (an edge);
- * the gutters between groups are dragged to resize them.
+ * The right panel's dock (`store/dock.ts`) drawn: groups of tool panel tabs in rows and columns. A
+ * tab is dragged by its title to another group's tabs, or onto a group to join it (its middle) or
+ * to split it (an edge); the gutters between groups are dragged to resize them.
  */
 
 export const TAB_INFO: Record<DockTab, { title: string; icon: ReactNode; shortcut?: string }> = {
-  schematic: { title: "Schematic", icon: <Spline size={13} /> },
-  pcb: { title: "PCB", icon: <CircuitBoard size={13} /> },
-  "3d": { title: "3D", icon: <Box size={13} /> },
-  sakura: { title: "Sakura", icon: <Sparkles size={13} className="text-brand" />, shortcut: "⌃L" },
   inspect: { title: "Inspect", icon: <Search size={13} />, shortcut: "I" },
   parts: { title: "Parts", icon: <Package size={13} />, shortcut: "P" },
   checks: { title: "Rule checks", icon: <ListChecks size={13} /> },
   history: { title: "Version history", icon: <History size={13} /> },
 }
 
-/** The tabs as menus list them: the canvases, then the panels beside them. */
-const TAB_SECTIONS: { title: string; tabs: DockTab[] }[] = [
-  { title: "Canvases", tabs: ["schematic", "pcb", "3d"] },
-  { title: "Panels", tabs: ["sakura", "inspect", "parts", "checks", "history"] },
-]
-
 export const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
-const MENU_HEAD = "px-2.5 pb-1 pt-2 text-[11px] font-[650] uppercase tracking-[0.04em] text-ink-3"
 export const MENU = "z-50 w-[232px] animate-pop-in rounded-[10px] border border-line bg-surface p-1 shadow-menu"
 const MENU_W = 232
 
-/** Every tab as a menu row, by section, checked or not: the Views menu's and a group's + menu's. */
+/** A panel as a menu row, checked while it is open, with the key that shows or hides it. */
+export function MenuCheckRow({ title, icon, shortcut, checked, onClick }: { title: string; icon: ReactNode; shortcut?: string; checked: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={checked} aria-keyshortcuts={shortcut?.replace("⌃", "Control+")} onClick={onClick} className={MENU_ROW}>
+      <span className="text-ink-2">{icon}</span>
+      <span className="flex-1">{title}</span>
+      {/* The key is said by aria-keyshortcuts, so the row's name is the panel's alone ("Parts", not "PartsP"). */}
+      {shortcut && (
+        <span aria-hidden className="flex">
+          <Kbd>{shortcut}</Kbd>
+        </span>
+      )}
+      <Check size={14} className={`shrink-0 text-ink ${checked ? "" : "invisible"}`} />
+    </button>
+  )
+}
+
+/** Every tool panel as a menu row, checked or not: the Panels menu's and a group's + menu's. */
 export function TabMenuItems({ available, checked, onPick }: { available: (tab: DockTab) => boolean; checked: (tab: DockTab) => boolean; onPick: (tab: DockTab) => void }) {
-  return TAB_SECTIONS.map((section) => (
-    <div key={section.title} role="group" aria-label={section.title}>
-      <div aria-hidden className={MENU_HEAD}>
-        {section.title}
-      </div>
-      {section.tabs.filter(available).map((t) => {
-        const info = TAB_INFO[t]
-        const on = checked(t)
-        return (
-          <button key={t} type="button" role="menuitemcheckbox" aria-checked={on} aria-keyshortcuts={info.shortcut?.replace("⌃", "Control+")} onClick={() => onPick(t)} className={MENU_ROW}>
-            <span className="text-ink-2">{info.icon}</span>
-            <span className="flex-1">{info.title}</span>
-            {/* The key is said by aria-keyshortcuts, so the row's name is the tab's alone ("Parts", not "PartsP"). */}
-            {info.shortcut && (
-              <span aria-hidden className="flex">
-                <Kbd>{info.shortcut}</Kbd>
-              </span>
-            )}
-            <Check size={14} className={`shrink-0 text-ink ${on ? "" : "invisible"}`} />
-          </button>
-        )
-      })}
-    </div>
-  ))
+  return DOCK_TABS.filter(available).map((t) => <MenuCheckRow key={t} {...TAB_INFO[t]} checked={checked(t)} onClick={() => onPick(t)} />)
 }
 
 const DOCK_MIME = "application/x-cherryblossom-dock-tab"
@@ -72,7 +53,7 @@ const MIN_H = 120
 const GUTTER = 6
 
 /** The least a node can be across (`row`) or down: its groups at their smallest, side by side or stacked. */
-function minSize(node: DockNode, row: boolean): number {
+export function minSize(node: DockNode, row: boolean): number {
   if (node.kind === "group") return row ? MIN_W : MIN_H
   const mins = node.children.map((c) => minSize(c, row))
   return (node.dir === "row") === row ? mins.reduce((a, b) => a + b, 0) + GUTTER * (mins.length - 1) : Math.max(...mins)
@@ -93,22 +74,14 @@ export function DockActions({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : null
 }
 
-/** Show a tab and, for a view, give it the keys; Sakura, the composer. */
-export function activateTab(tab: DockTab) {
-  if (isViewTab(tab)) {
-    if (uiApi().view !== tab) stopFollowing()
-    uiApi().setView(tab)
-  } else if (tab === "sakura") uiApi().setCopilotOpen(true)
+/** Show or hide a tab, as the Panels menu and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
+export function toggleTab(tab: DockTab) {
+  if (isShown(useDock.getState().root, tab)) dockApi().close(tab)
   else dockApi().reveal(tab)
 }
 
-/** Show or hide a tab, as the Views menu and the keys do: shown, it closes; behind another tab or closed, it comes to the front. */
-export function toggleTab(tab: DockTab) {
-  if (isShown(useDock.getState().root, tab)) dockApi().close(tab)
-  else activateTab(tab)
-}
-
-export function Dock({ Body, available, empty }: DockContext & { empty: ReactNode }) {
+/** The right panel: its groups, or nothing with every tab closed. */
+export function Dock({ Body, available }: DockContext) {
   const root = useDock((s) => s.root)
   const dragging = useDock((s) => !!s.dragging)
   // A drag ends wherever it is let go, even where nothing takes the tab, or over a tab that moved
@@ -125,7 +98,7 @@ export function Dock({ Body, available, empty }: DockContext & { empty: ReactNod
   }, [dragging])
   return (
     <Ctx.Provider value={{ Body, available }}>
-      <div className="flex min-h-0 min-w-0 flex-1 px-1.5 pb-1.5">{root ? <NodeView node={root} /> : empty}</div>
+      <div className="flex min-h-0 min-w-0 flex-1">{root && <NodeView node={root} />}</div>
     </Ctx.Provider>
   )
 }
@@ -225,9 +198,6 @@ function GroupView({ group }: { group: DockGroup }) {
 function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElement | null) => void }) {
   const ctx = useContext(Ctx)!
   const tabs = group.tabs.filter(ctx.available)
-  const focusedView = useUi((s) => s.view)
-  // The view with the keys is marked only where several views are on screen.
-  const viewsShown = useDock((s) => shownTabs(s.root).filter(isViewTab).length)
   // Where a dragged tab would go among these: before the tab at this index.
   const [dropAt, setDropAt] = useState<number | null>(null)
   // In a strip narrower than its tabs, the one shown is kept in view, as the group narrows too.
@@ -282,7 +252,6 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
             key={t}
             tab={t}
             active={group.active === t}
-            focused={viewsShown > 1 && focusedView === t}
             dropBefore={dropAt === i}
             onDragOver={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
@@ -297,13 +266,13 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
       <div ref={slotRef} className="flex shrink-0 items-center" />
       <span className="flex shrink-0 items-center pr-1">
         <IconButton
-          label="Split right"
-          hint="Move this tab to a new group at the right; or drag a tab to any edge"
+          label="Split down"
+          hint="Move this tab to a new group below; or drag a tab to any edge"
           disabled={group.tabs.length < 2}
           className="!h-7 !w-7"
-          onClick={() => dockApi().split(group.active, group.id, "right")}
+          onClick={() => dockApi().split(group.active, group.id, "bottom")}
         >
-          <Columns2 size={14} />
+          <Rows2 size={14} />
         </IconButton>
       </span>
     </div>
@@ -311,8 +280,8 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
 }
 
 /**
- * The + after a group's tabs: the Views menu's tabs, a pick opening it in this group (brought here
- * from another group if it is in one). Drawn over the page, since a group clips what overflows it.
+ * The + after a group's tabs: every tool panel, a pick opening it in this group (brought here from
+ * another group if it is in one). Drawn over the page, since a group clips what overflows it.
  */
 function AddTab({ group }: { group: DockGroup }) {
   const ctx = useContext(Ctx)!
@@ -344,11 +313,11 @@ function AddTab({ group }: { group: DockGroup }) {
   const pick = (tab: DockTab) => {
     setAt(null)
     if (!group.tabs.includes(tab)) dockApi().moveTo(tab, group.id)
-    activateTab(tab)
+    else dockApi().reveal(tab)
   }
   return (
     <span ref={anchor} className="flex shrink-0 items-center px-0.5">
-      <IconButton label="Add a tab" hint="Open a canvas or panel in this group" aria-haspopup="menu" aria-expanded={!!at} className={`!h-7 !w-7 ${at ? "!bg-chrome-2 !text-ink" : ""}`} onClick={toggle}>
+      <IconButton label="Add a tab" hint="Open a panel in this group" aria-haspopup="menu" aria-expanded={!!at} className={`!h-7 !w-7 ${at ? "!bg-chrome-2 !text-ink" : ""}`} onClick={toggle}>
         <Plus size={15} />
       </IconButton>
       {at &&
@@ -363,7 +332,7 @@ function AddTab({ group }: { group: DockGroup }) {
   )
 }
 
-function Tab({ tab, active, focused, dropBefore, onDragOver }: { tab: DockTab; active: boolean; focused: boolean; dropBefore: boolean; onDragOver: (e: DragEvent<HTMLDivElement>) => void }) {
+function Tab({ tab, active, dropBefore, onDragOver }: { tab: DockTab; active: boolean; dropBefore: boolean; onDragOver: (e: DragEvent<HTMLDivElement>) => void }) {
   const info = TAB_INFO[tab]
   return (
     <div
@@ -381,8 +350,8 @@ function Tab({ tab, active, focused, dropBefore, onDragOver }: { tab: DockTab; a
       }}
       onDragEnd={() => dockApi().setDragging(null)}
       onDragOver={onDragOver}
-      onClick={() => activateTab(tab)}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && activateTab(tab)}
+      onClick={() => dockApi().reveal(tab)}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && dockApi().reveal(tab)}
       // A middle click closes, as in a browser.
       onAuxClick={(e) => e.button === 1 && dockApi().close(tab)}
       className={`group/tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 border-r border-line pl-3 pr-1 text-[12.5px] outline-none transition-colors focus-visible:bg-hover ${
@@ -390,7 +359,6 @@ function Tab({ tab, active, focused, dropBefore, onDragOver }: { tab: DockTab; a
       }`}
     >
       {dropBefore && <span className="absolute inset-y-1.5 -left-px w-[2px] rounded-full bg-select" />}
-      {focused && <span className="absolute inset-x-0 top-0 h-[2px] bg-brand" />}
       {active && <span className="absolute inset-x-0 -bottom-px h-px bg-surface" />}
       <span className={active ? "text-ink-2" : "text-ink-3"}>{info.icon}</span>
       <span className="whitespace-nowrap">{info.title}</span>
@@ -458,7 +426,6 @@ function DropTarget({ group, tab }: { group: DockGroup; tab: DockTab }) {
           else dockApi().moveTo(tab, group.id)
         } else dockApi().split(tab, group.id, zone)
         dockApi().setDragging(null)
-        if (isViewTab(tab)) uiApi().setView(tab)
       }}
     >
       {zone && <div className={`pointer-events-none absolute rounded-[8px] border-2 border-select/70 bg-select/15 transition-all duration-100 ${PREVIEW[zone]}`} />}

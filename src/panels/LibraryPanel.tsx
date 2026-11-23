@@ -17,7 +17,7 @@ import { KICAD_IMPORT_ACCEPT } from "./kicadImport"
 import { removeProjectParts } from "./partActions"
 import { usePartPlace, wantsSupplier } from "./partSearch"
 import { SupplierResults, supplierPicker, useSupplierSearch } from "./SupplierResults"
-import { PanelHeader } from "./ViewsMenu"
+import { PanelHeader } from "./PanelsMenu"
 
 export function LibraryPanel() {
   const [query, setQuery] = useState("")

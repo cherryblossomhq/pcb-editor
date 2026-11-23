@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react"
 import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
 import { isShown, useDock } from "../store/dock"
-import { usePresence } from "../store/presence"
+import { stopFollowing, usePresence } from "../store/presence"
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
-import { uiApi } from "../store/uiStore"
-import { IconButton } from "../ui/controls"
+import { uiApi, useUi, type View } from "../store/uiStore"
+import { IconButton, Segmented } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { AccountMenu } from "./AccountMenu"
 import { Collaborators, OfflinePill } from "./Collaborators"
@@ -14,7 +14,7 @@ import { toggleTab } from "./Dock"
 import { ExportDialogHost } from "./ExportDialog"
 import { SettingsMenu } from "./SettingsMenu"
 import { ShareDialog } from "./ShareDialog"
-import { ViewsMenu } from "./ViewsMenu"
+import { PanelsMenu } from "./PanelsMenu"
 
 /** The logo and the name at the top bar's left end, where a click leads back to every project. */
 const BRAND = "flex size-7 shrink-0 items-center justify-center"
@@ -29,6 +29,7 @@ export function TopBar() {
   const name = useProjectStore((s) => s.project?.name ?? "")
   const canUndo = useProjectStore((s) => s.past.length > 0)
   const canRedo = useProjectStore((s) => s.future.length > 0)
+  const view = useUi((s) => s.view)
   const viewer = useProjectStore((s) => s.role === "viewer")
   // Looking at an older version reads as a viewer, but the banner says so, and the project is not view only.
   const previewing = useProjectStore((s) => !!s.preview)
@@ -52,8 +53,8 @@ export function TopBar() {
   const signedOut = !!useEditorAccount()?.signIn
 
   return (
-    // One slim row on the dock's own ground, so the canvases start right under it: the views and
-    // panels are the dock's tabs, chosen there or from Views.
+    // One slim row on the panels' own ground, so they start right under it: the project on the
+    // left, the views in the middle, and the panels, sharing and export on the right.
     <header className="flex h-10 shrink-0 items-center gap-2 bg-chrome px-2">
       <div className="flex min-w-0 flex-1 items-center gap-0.5">
         {signedOut ? (
@@ -99,9 +100,24 @@ export function TopBar() {
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        {/* What of the project is open, and where: the dock's canvases and panels. */}
-        <ViewsMenu />
+      <Segmented<View>
+        value={view}
+        onChange={(v) => {
+          // Taking another view is taking the view back from whoever this tab follows.
+          stopFollowing()
+          uiApi().setView(v)
+        }}
+        options={[
+          { value: "schematic", label: "Schematic" },
+          { value: "pcb", label: "PCB" },
+          { value: "3d", label: "3D" },
+        ]}
+      />
+
+      {/* Never narrower than what it holds: in a narrow window the project's name gives way, not these, which would slide over the views. */}
+      <div className="flex flex-1 items-center justify-end gap-0.5">
+        {/* Sakura and the tool panels, shown or hidden. */}
+        <PanelsMenu />
         {DIVIDER}
         <OfflinePill />
         <Collaborators />

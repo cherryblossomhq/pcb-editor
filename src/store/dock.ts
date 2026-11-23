@@ -1,20 +1,17 @@
 import { create } from "zustand"
 
 /**
- * The editor's dock: every view (Schematic, PCB, 3D) and every panel (Sakura, Inspect, Parts, Checks,
- * Version history) is a tab, and tabs sit in groups laid out in rows and columns, as VS Code lays
- * out its editors. A tab is dragged to another group, or to a group's edge to split it; the edges
- * between groups are dragged to resize them. Each tab is open at most once.
+ * The right panel's dock: each tool panel (Inspect, Parts, Rule checks, Version history) is a tab,
+ * and tabs sit in groups laid out in rows and columns, as VS Code lays out its editors. A tab is
+ * dragged to another group, or to a group's edge to split it; the edges between groups are dragged
+ * to resize them. Each tab is open at most once, and with none open the right panel is gone. The
+ * canvas and Sakura are not in it: they keep their places (`pages/Editor.tsx`).
  *
- * The layout is this browser's, kept across projects (`DOCK_KEY`), as the panel widths were.
+ * The layout is this browser's, kept across projects (`DOCK_KEY`).
  */
 
-export type DockTab = "schematic" | "pcb" | "3d" | "sakura" | "inspect" | "parts" | "checks" | "history"
-export const DOCK_TABS: DockTab[] = ["schematic", "pcb", "3d", "sakura", "inspect", "parts", "checks", "history"]
-export const VIEW_TABS = ["schematic", "pcb", "3d"] as const satisfies DockTab[]
-export const TOOL_TABS = ["inspect", "parts", "checks", "history"] as const satisfies DockTab[]
-
-export const isViewTab = (t: DockTab): t is (typeof VIEW_TABS)[number] => (VIEW_TABS as readonly DockTab[]).includes(t)
+export type DockTab = "inspect" | "parts" | "checks" | "history"
+export const DOCK_TABS: DockTab[] = ["inspect", "parts", "checks", "history"]
 
 export interface DockGroup {
   kind: "group"
@@ -43,25 +40,9 @@ const newId = (kind: "g" | "s") => `${kind}${Date.now().toString(36)}${(seq++).t
 
 const group = (tabs: DockTab[], active = tabs[0]): DockGroup => ({ kind: "group", id: newId("g"), tabs, active })
 
+/** The right panel as the editor first opens it: Inspect, Parts and Rule checks, one group. */
 export function defaultLayout(): DockNode {
-  return {
-    kind: "split",
-    id: newId("s"),
-    dir: "row",
-    children: [group(["schematic", "pcb", "3d"]), group(["inspect", "parts", "checks"])],
-    sizes: [0.76, 0.24],
-  }
-}
-
-/** Schematic and PCB side by side, the tools at the right: the layout for cross-checking a board against its schematic. */
-export function sideBySideLayout(): DockNode {
-  return {
-    kind: "split",
-    id: newId("s"),
-    dir: "row",
-    children: [group(["schematic"]), group(["pcb", "3d"]), group(["inspect", "parts", "checks"])],
-    sizes: [0.39, 0.39, 0.22],
-  }
+  return group(["inspect", "parts", "checks"])
 }
 
 // ---------- reading a layout ----------
@@ -77,8 +58,6 @@ export const hasTab = (root: DockNode | null, tab: DockTab) => !!groupOf(root, t
 
 /** Shown: open and the active tab of its group. */
 export const isShown = (root: DockNode | null, tab: DockTab) => groupOf(root, tab)?.active === tab
-
-export const shownTabs = (root: DockNode | null) => groups(root).map((g) => g.active)
 
 // ---------- changing a layout (pure; each returns a new tree, or null for an empty dock) ----------
 
@@ -183,41 +162,18 @@ export function splitGroup(root: DockNode | null, tab: DockTab, groupId: string,
   return normalize(without ? placed(without) : null)
 }
 
-/** A new group with `tab` at one edge of the whole dock, taking `share` of it. */
-export function dockAtEdge(root: DockNode | null, tab: DockTab, edge: Exclude<DropZone, "center">, share: number): DockNode {
-  const without = removeTab(root, tab)
-  const fresh = group([tab])
-  if (!without) return fresh
-  const dir: DockSplit["dir"] = edge === "left" || edge === "right" ? "row" : "col"
-  const before = edge === "left" || edge === "top"
-  return normalize({ kind: "split", id: newId("s"), dir, children: before ? [fresh, without] : [without, fresh], sizes: before ? [share, 1 - share] : [1 - share, share] })!
-}
-
 export function setSizes(root: DockNode | null, splitId: string, sizes: number[]): DockNode | null {
   if (!root || root.kind === "group") return root
   if (root.id === splitId) return { ...root, sizes }
   return { ...root, children: root.children.map((c) => setSizes(c, splitId, sizes)!) }
 }
 
-/**
- * Open a tab that isn't in the dock: where it was last, or beside its kind (a view with the first
- * group of views, a tool with the last group of tools, the right panel), or at the edge of the dock
- * its kind keeps to (Sakura left, the tools right).
- */
+/** Open a tab that isn't in the dock: in the group it was in last, else the first group, else a group of its own (the right panel opening). */
 export function openTab(root: DockNode | null, tab: DockTab, lastGroup?: string): DockNode {
   if (root && hasTab(root, tab)) return activate(root, tab)!
   const all = groups(root)
-  const last = lastGroup ? all.find((g) => g.id === lastGroup) : undefined
-  const kin: readonly DockTab[] = isViewTab(tab) ? VIEW_TABS : tab === "sakura" ? [] : TOOL_TABS
-  const kinGroups = all.filter((g) => g.tabs.some((t) => kin.includes(t)))
-  const near = last ?? (isViewTab(tab) ? kinGroups[0] : kinGroups.at(-1))
-  if (root && near) return moveToGroup(root, tab, near.id)!
-  if (isViewTab(tab)) {
-    // No view open: the views go in the middle, the largest group being where the canvas was.
-    const biggest = all[0]
-    return biggest ? splitGroup(root, tab, biggest.id, "left", 0.7)! : group([tab])
-  }
-  return dockAtEdge(root, tab, tab === "sakura" ? "left" : "right", tab === "sakura" ? 0.26 : 0.24)
+  const near = (lastGroup ? all.find((g) => g.id === lastGroup) : undefined) ?? all[0]
+  return root && near ? moveToGroup(root, tab, near.id)! : group([tab])
 }
 
 // ---------- reading a stored layout ----------
