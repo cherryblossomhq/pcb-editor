@@ -54,7 +54,7 @@ export function readPrjPcb(file: ForeignFile): AltiumProject {
   const base = (p: string) => (p.split("/").pop() ?? p).toLowerCase()
   const rank = (f: ForeignFile) => {
     const path = f.path.toLowerCase()
-    let i = documents.findIndex((d) => path.endsWith(d.toLowerCase()))
+    let i = documents.findIndex((d) => path === d.toLowerCase() || path.endsWith(`/${d.toLowerCase()}`))
     if (i < 0) i = documents.findIndex((d) => base(d) === base(f.path))
     return i < 0 ? documents.length : i
   }

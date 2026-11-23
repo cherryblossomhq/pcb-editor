@@ -815,8 +815,11 @@ function paperOf(sheet: Props | null): Sheet["paper"] {
 
 const points = (p: Props): Vec[] => {
   const out: Vec[] = []
+  // A count past the points the record has (a damaged file) ends at the last one, rather than adding points at the origin or running on. Altium
+  // leaves out a coordinate of 0, so a point is missing only when none of its four keys is there.
   const n = p.int("LOCATIONCOUNT")
-  for (let i = 1; i <= n; i++) out.push({ x: coord(p, `X${i}`), y: coord(p, `Y${i}`) })
+  const there = (i: number) => [`X${i}`, `X${i}_FRAC`, `Y${i}`, `Y${i}_FRAC`].some((k) => p.has(k))
+  for (let i = 1; i <= n && there(i); i++) out.push({ x: coord(p, `X${i}`), y: coord(p, `Y${i}`) })
   return out
 }
 

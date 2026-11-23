@@ -153,8 +153,12 @@ export function writeBoard(pcb: AltiumPcb, notes: Notes, name: string, rename: R
     const mechNumber = id >= LAYER.mech1 && id <= LAYER.mech16 ? id - LAYER.mech1 + 1 : id >= 0x01020011 && id <= 0x0102ffff ? id - 0x01020000 : 0
     if (!mechNumber) return null
     const info = pcb.board.layers.get(id)
-    const label = `${info?.name ?? ""} ${info?.mechKind ?? ""}`.toLowerCase()
-    const top = !/\bbot/.test(label) || /\btop/.test(label)
+    const name = (info?.name ?? "").toLowerCase()
+    const kind = (info?.mechKind ?? "").toLowerCase()
+    const label = `${name} ${kind}`
+    // The layer's type says its side in one word (`AssemblyBottom`, `CourtyardTop`); a layer with none says it in its name ("Bottom Assembly").
+    const side = /bottom$/.test(kind) ? "bottom" : /top$/.test(kind) ? "top" : null
+    const top = side ? side === "top" : !/\bbot/.test(name) || /\btop/.test(name)
     if (/courtyard|court yard|crtyd/.test(label)) return top ? "F.CrtYd" : "B.CrtYd"
     if (/assembly|assy/.test(label)) return top ? "F.Fab" : "B.Fab"
     if (mechNumber > MAX_USER_LAYERS) return null

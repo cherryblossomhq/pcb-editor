@@ -494,6 +494,14 @@ describe("Altium import: nets and sheets of a project", () => {
     expect(out.notes.find((n) => /lead back to a sheet above them/.test(n.why))?.object).toBe("1 sheet symbol")
   })
 
+  it("ends a wire at its last point when its count says more (a damaged file), keeping a point Altium wrote at 0", () => {
+    const wire = [["RECORD", "27"], ["LOCATIONCOUNT", "2000000000"], ["X1", "110"], ["Y1", "100"], ["Y2", "100"]] as [string, string][]
+    const out = convertAltium({ board: null, schematics: [{ path: "p/S.SchDoc", bytes: schDoc([wire]) }], project: null })
+    const wires = out.schematics[0].text.match(/\(wire\s+\(pts[^)]*\)[^)]*\)/g) ?? []
+    expect(wires).toHaveLength(1)
+    expect(wires[0]?.match(/\(xy /g)).toHaveLength(2)
+  })
+
   it("keeps a graphical part, or one Altium keeps out of the bill of materials, out of it", () => {
     const out = convertAltium({ board: null, schematics: [{ path: "p/S.SchDoc", bytes: schDoc(wired("LOGO1", null, 2)) }], project: null })
     expect(out.schematics[0].text).toMatch(/\(in_bom no\)/)
