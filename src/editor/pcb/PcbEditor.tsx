@@ -83,7 +83,6 @@ import { isTyping, Viewport, type StillLayer, type ViewportHandle, type Viewport
 import { onBoard } from "../../model/partFlags"
 import { padItemIndex, padSelectionId, parsePadSelectionId, selectedPad } from "../../model/padSelection"
 import { PickMenu, pickRows, type PickRow } from "./PickMenu"
-import { AT_LEFT, AT_MIDDLE } from "../../ui/canvasInset"
 
 export const PCB_GRID = 0.25
 
@@ -1950,11 +1949,11 @@ export function PcbEditor() {
         }}
       </Viewport>
       {pcb.opening ? (
-        <div role="status" className={`pointer-events-none absolute ${AT_LEFT} top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80`}>
+        <div role="status" className="pointer-events-none absolute left-3 top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80">
           Finding the board's connections. The ratsnest and checks follow in a few seconds.
         </div>
       ) : pcb.zonesPending ? (
-        <div role="status" className={`pointer-events-none absolute ${AT_LEFT} top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80`}>
+        <div role="status" className="pointer-events-none absolute left-3 top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80">
           Refilling copper pours. What is drawn and checked is the last fill until it is done.
         </div>
       ) : null}
@@ -1994,7 +1993,7 @@ export function PcbEditor() {
       ) : tool === "dimension" ? (
         <CanvasHint dark items={dimensionHint(dimensionKind, mode.kind === "dim" ? mode.points.length : 0)} />
       ) : hover && (hover.type === "pad" || hover.type === "trace") && (netName(activeNet) || hover.type === "pad") ? (
-        <div className={`mono pointer-events-none absolute bottom-3 ${AT_MIDDLE} -translate-x-1/2 rounded-[6px] bg-[#26232e] px-2.5 py-1 text-[12px] text-silk`}>
+        <div className="mono pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-[6px] bg-[#26232e] px-2.5 py-1 text-[12px] text-silk">
           {hover.type === "pad" ? padHoverText(project, hover.pad, pinNames, netName(hover.netId)) : netName(activeNet)}
         </div>
       ) : null}

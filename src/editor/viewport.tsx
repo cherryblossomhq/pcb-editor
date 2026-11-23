@@ -13,7 +13,6 @@ import {
 import type { Box } from "../lib/geometry"
 import type { TextExtent } from "../model/symbols"
 import type { Vec2 } from "../model/types"
-import { canvasInset } from "../ui/canvasInset"
 
 export interface ViewTransform {
   /** pixels per world unit */
@@ -124,16 +123,14 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       const el = hostRef.current
       if (!el) return
       fitted.current = true
-      // The room Sakura's panel leaves: it lies over the canvas's left side.
-      const left = canvasInset(el)
-      const w = el.clientWidth - left
+      const w = el.clientWidth
       const h = el.clientHeight
       const bw = Math.max(box.maxX - box.minX, 1e-3)
       const bh = Math.max(box.maxY - box.minY, 1e-3)
       const scale = Math.min(maxScale, Math.max(minScale, Math.min((w - padding * 2) / bw, (h - padding * 2) / bh)))
       const cx = (box.minX + box.maxX) / 2
       const cy = (box.minY + box.maxY) / 2
-      jump({ scale, tx: left + w / 2 - cx * scale, ty: h / 2 + cy * scale })
+      jump({ scale, tx: w / 2 - cx * scale, ty: h / 2 + cy * scale })
     },
     [minScale, maxScale, jump],
   )
@@ -144,8 +141,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       if (!el) return
       fitted.current = true
       const s = scale ?? tRef.current.scale
-      const left = canvasInset(el)
-      jump({ scale: s, tx: left + (el.clientWidth - left) / 2 - p.x * s, ty: el.clientHeight / 2 + p.y * s })
+      jump({ scale: s, tx: el.clientWidth / 2 - p.x * s, ty: el.clientHeight / 2 + p.y * s })
     },
     [jump],
   )
@@ -156,7 +152,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       if (!el) return
       const bw = Math.max(box.maxX - box.minX, 1e-3)
       const bh = Math.max(box.maxY - box.minY, 1e-3)
-      const scale = Math.min(cap, maxScale, Math.max(minScale, Math.min((el.clientWidth - canvasInset(el)) / bw, el.clientHeight / bh) / 3))
+      const scale = Math.min(cap, maxScale, Math.max(minScale, Math.min(el.clientWidth / bw, el.clientHeight / bh) / 3))
       centerOn({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }, scale)
     },
     [centerOn, minScale, maxScale],

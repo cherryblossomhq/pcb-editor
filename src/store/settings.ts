@@ -46,10 +46,6 @@ export interface Settings {
   units: LengthUnit
   /** How the dashboard lists the projects: cards with a board preview, or rows. */
   projectsView: "grid" | "list"
-  /** Width of Sakura's panel in pixels, as its right edge was last dragged to. */
-  copilotWidth: number
-  /** Width of each tool panel in pixels, as its left edge was last dragged to; a panel not here is at its first width. */
-  panelWidths: Partial<Record<ToolPanelName, number>>
   /** The PCB view's other copper layers (`⇧S` goes through them). */
   otherLayers: OtherLayers
   pours: PourLook
@@ -58,40 +54,13 @@ export interface Settings {
   exportModels: ExportModelSettings
 }
 
-/** How wide Sakura's panel can be dragged, and how wide it starts. */
-export const COPILOT_WIDTH = { min: 280, max: 800, initial: 368 }
-
-export const clampCopilotWidth = (w: number) => Math.round(Math.min(COPILOT_WIDTH.max, Math.max(COPILOT_WIDTH.min, w)))
-
-/** The tool panels at the right of the canvas (`ToolPanel` in `uiStore.ts`). */
+/** The tool panels, each a tab of the dock (`ToolPanel` in `uiStore.ts`, `store/dock.ts`). */
 export type ToolPanelName = "parts" | "inspect" | "checks" | "history"
-
-/** How wide each tool panel can be dragged, and how wide it starts. */
-export const TOOL_PANEL_WIDTH: Record<ToolPanelName, { min: number; max: number; initial: number }> = {
-  parts: { min: 220, max: 640, initial: 252 },
-  inspect: { min: 280, max: 720, initial: 340 },
-  checks: { min: 280, max: 720, initial: 340 },
-  history: { min: 260, max: 640, initial: 300 },
-}
-
-export const toolPanelWidth = (panel: ToolPanelName, settings: Settings) => settings.panelWidths[panel] ?? TOOL_PANEL_WIDTH[panel].initial
-
-function panelWidthsOf(v: unknown): Partial<Record<ToolPanelName, number>> {
-  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {}
-  const out: Partial<Record<ToolPanelName, number>> = {}
-  for (const k of Object.keys(TOOL_PANEL_WIDTH) as ToolPanelName[]) {
-    const w = o[k]
-    if (typeof w === "number" && Number.isFinite(w)) out[k] = Math.round(Math.min(TOOL_PANEL_WIDTH[k].max, Math.max(TOOL_PANEL_WIDTH[k].min, w)))
-  }
-  return out
-}
 
 export const DEFAULT_SETTINGS: Settings = {
   model: null,
   units: "mm",
   projectsView: "grid",
-  copilotWidth: COPILOT_WIDTH.initial,
-  panelWidths: {},
   otherLayers: "show",
   pours: "filled",
   exportFormat: "fabrication",
@@ -106,8 +75,6 @@ export function loadSettings(): Settings {
     model: typeof stored?.model === "string" ? stored.model : null,
     units: stored?.units === "mil" ? "mil" : "mm",
     projectsView: stored?.projectsView === "list" ? "list" : "grid",
-    copilotWidth: typeof stored?.copilotWidth === "number" && Number.isFinite(stored.copilotWidth) ? clampCopilotWidth(stored.copilotWidth) : COPILOT_WIDTH.initial,
-    panelWidths: panelWidthsOf(stored?.panelWidths),
     otherLayers: oneOf(stored?.otherLayers, OTHER_LAYERS, DEFAULT_SETTINGS.otherLayers),
     pours: oneOf(stored?.pours, POUR_LOOKS, DEFAULT_SETTINGS.pours),
     exportFormat: oneOf(stored?.exportFormat, EXPORT_FORMATS, DEFAULT_SETTINGS.exportFormat),

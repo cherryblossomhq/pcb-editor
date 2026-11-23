@@ -69,7 +69,6 @@ import { pageView, paperOf, titleBlockOf } from "../../model/paper"
 import { addSheetEntry, commitPort, deleteSelectedHere, revealLabel, revealPort } from "./sheetActions"
 import { addSheet, edgeSpot, moveSheetPin, moveSheetSymbols, sheetPinSpot, type SheetSide } from "../../model/sheetOps"
 import { hasUse, sheetIdOf, symbolsOnSheet, useAt } from "../../model/sheets"
-import { AT_MIDDLE } from "../../ui/canvasInset"
 
 type Hit =
   | { type: "pin"; pin: WorldPin }
@@ -1651,7 +1650,7 @@ function SchematicHint({ mode, tool, placing, editing, labelKind }: { mode: Mode
 export function CanvasHint({ items, dark = false }: { items: [string, string][]; dark?: boolean }) {
   return (
     <div
-      className={`pointer-events-none absolute bottom-3 ${AT_MIDDLE} flex -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 py-1.5 text-[12px] shadow-float ${
+      className={`pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 py-1.5 text-[12px] shadow-float ${
         dark ? "bg-[#2c2140] text-silk" : "bg-surface text-ink-2"
       }`}
     >

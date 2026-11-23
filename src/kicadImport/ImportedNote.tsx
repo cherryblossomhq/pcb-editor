@@ -4,7 +4,6 @@ import { useProjectStore } from "../store/projectStore"
 import { FORMAT_NAMES, type DesignFormat } from "./formats"
 import { takeJustImported } from "./justImported"
 import { KicadReportDialog } from "./ReportDialog"
-import { AT_MIDDLE } from "../ui/canvasInset"
 
 const SHOWN_FOR = 10_000
 
@@ -33,7 +32,7 @@ export function ImportedNote() {
   return (
     <>
       {shownFor === projectId && !open && (
-        <div role="status" className={`absolute ${AT_MIDDLE} top-3 z-20 flex -translate-x-1/2 animate-fade-in items-center gap-2 rounded-[8px] border border-line bg-surface px-3 py-2 text-[12.5px] text-ink shadow-float`}>
+        <div role="status" className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 animate-fade-in items-center gap-2 rounded-[8px] border border-line bg-surface px-3 py-2 text-[12.5px] text-ink shadow-float">
           <span>
             Imported from {FORMAT_NAMES[format]}.{" "}
             <button type="button" className="font-[600] text-brand underline-offset-2 hover:underline" onClick={() => setOpen(true)}>
