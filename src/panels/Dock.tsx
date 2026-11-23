@@ -452,8 +452,11 @@ function DropTarget({ group, tab }: { group: DockGroup; tab: DockTab }) {
       onDrop={(e) => {
         if (self || !zone) return
         e.preventDefault()
-        if (zone === "center") dockApi().moveTo(tab, group.id)
-        else dockApi().split(tab, group.id, zone)
+        // A tab dropped on its own group's middle stays where it is in the strip, shown.
+        if (zone === "center") {
+          if (group.tabs.includes(tab)) dockApi().reveal(tab)
+          else dockApi().moveTo(tab, group.id)
+        } else dockApi().split(tab, group.id, zone)
         dockApi().setDragging(null)
         if (isViewTab(tab)) uiApi().setView(tab)
       }}
