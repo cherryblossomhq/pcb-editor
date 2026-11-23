@@ -342,9 +342,12 @@ export interface EPart {
   deviceset: string
   device: string
   technology: string
+  /** The value: the current assembly variant's, when it sets one, else the part's own. */
   value: string | null
   attrs: EAttr[]
   variants: number
+  /** Whether the current assembly variant fits the part (EAGLE's `populate`); a part with no variant of it is fitted. */
+  populate: boolean
 }
 
 export interface ESchematic {
@@ -691,19 +694,25 @@ function sheet(el: XmlElement): ESheet {
 }
 
 function schematic(el: XmlElement): ESchematic {
+  // The schematic is drawn as the assembly variant that was current, as the board's elements are (their `populate` and `value` are that variant's).
+  const current = childrenOf(child(el, "variantdefs"), "variantdef").find((v) => bool(v, "current", false))?.attrs.name
   return {
     libraries: childrenOf(child(el, "libraries"), "library").map(library),
-    parts: childrenOf(child(el, "parts"), "part").map((p) => ({
-      name: str(p, "name"),
-      library: str(p, "library"),
-      libraryUrn: p.attrs.library_urn ?? null,
-      deviceset: str(p, "deviceset"),
-      device: str(p, "device"),
-      technology: str(p, "technology"),
-      value: p.attrs.value ?? null,
-      attrs: childrenOf(p, "attribute").map(attr),
-      variants: childrenOf(p, "variant").length,
-    })),
+    parts: childrenOf(child(el, "parts"), "part").map((p) => {
+      const variant = current === undefined ? undefined : childrenOf(p, "variant").find((v) => v.attrs.name === current)
+      return {
+        name: str(p, "name"),
+        library: str(p, "library"),
+        libraryUrn: p.attrs.library_urn ?? null,
+        deviceset: str(p, "deviceset"),
+        device: str(p, "device"),
+        technology: str(p, "technology"),
+        value: variant?.attrs.value ?? p.attrs.value ?? null,
+        attrs: childrenOf(p, "attribute").map(attr),
+        variants: childrenOf(p, "variant").length,
+        populate: variant ? bool(variant, "populate", true) : true,
+      }
+    }),
     sheets: childrenOf(child(el, "sheets"), "sheet").map(sheet),
     modules: childrenOf(child(el, "modules"), "module").length,
     classes: classes(child(el, "classes")),

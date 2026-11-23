@@ -187,6 +187,27 @@ describe("an EAGLE board and its schematic", () => {
   })
 })
 
+describe("an EAGLE design's current assembly variant", () => {
+  it("leaves out a part the variant does not fit, and takes its value, from the schematic as from the board", () => {
+    const text = (f: string) => new TextDecoder().decode(fixture(f).bytes)
+    const brd = text("blinky.brd")
+      .replace("<variantdefs>\n</variantdefs>", '<variantdefs>\n<variantdef name="lite" current="yes"/>\n</variantdefs>')
+      .replace('<element name="R2" library="demo" package="R0603" value="4.7k"', '<element name="R2" library="demo" package="R0603" value="10k" populate="no"')
+    const sch = text("blinky.sch")
+      .replace("<variantdefs>\n</variantdefs>", '<variantdefs>\n<variantdef name="lite" current="yes"/>\n</variantdefs>')
+      .replace('<part name="R2" library="demo" deviceset="RESISTOR" device="0603" value="4.7k"/>', '<part name="R2" library="demo" deviceset="RESISTOR" device="0603" value="4.7k">\n<variant name="lite" populate="no" value="10k"/>\n</part>')
+    const encode = (t: string) => new TextEncoder().encode(t)
+    const c = convertEagle({ board: { path: "blinky.brd", bytes: encode(brd) }, schematics: [{ path: "blinky.sch", bytes: encode(sch) }], project: null })
+    const r = importKicadProject(asFiles(c), { name: "blinky" })
+    expect(r.status, r.status === "refused" ? r.message : "").toBe("imported")
+    if (r.status !== "imported") return
+    const r2 = r.project.components.find((x) => x.ref === "R2")!
+    expect(r2.flags?.dnp).toBe(true)
+    expect(r2.props.value).toBe("10k")
+    expect(r.project.components.find((x) => x.ref === "R1")!.flags?.dnp).toBeFalsy()
+  })
+})
+
 describe("an EAGLE board's classes and keepouts", () => {
   const blinky = new TextDecoder().decode(fixture("blinky.brd").bytes)
 

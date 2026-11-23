@@ -348,7 +348,7 @@ export function writeSchematic(sch: ESchematic, notes: Notes, opts: SchematicOpt
         ["exclude_from_sim", "no"],
         ["in_bom", p.r.supply || !p.r.device.package ? "no" : "yes"],
         ["on_board", p.r.supply || !p.r.device.package ? "no" : "yes"],
-        ["dnp", "no"],
+        ["dnp", p.r.part.populate ? "no" : "yes"],
         ["uuid", q(symUuid)],
         ...fields,
         ["instances", ["project", q(base), ["path", q(instancePath), ["reference", q(ref)], ["unit", p.unit]]]],
