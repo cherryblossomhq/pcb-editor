@@ -168,7 +168,10 @@ export function applyCleanup(timeoutMs = TIDY_TIMEOUT_MS): void {
       const project = reply.project ? parseProjectFile(reply.project, { id: plan.before.id, createdAt: plan.before.createdAt, updatedAt: Date.now() }) : plan.project
       finish({ ...reply, project })
     }
-    worker.onerror = () => fail("Clean up couldn't finish; nothing was changed.")
+    worker.onerror = (e) => {
+      e.preventDefault()
+      fail("Clean up couldn't finish; nothing was changed.")
+    }
     worker.postMessage({ file: serializeProject(plan.project) } satisfies TidyRequest)
   }
   const leased = acquireBoard("cleanup", false)

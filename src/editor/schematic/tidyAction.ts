@@ -202,8 +202,9 @@ function startTidyNow(timeoutMs: number): void {
       const project = reply.project ? { ...parseProjectFile(reply.project, { id: before.id, createdAt: before.createdAt, updatedAt: Date.now() }) } : before
       apply(blockId, { ...reply, project })
     }
-    w.onerror = () => {
-      // The worker couldn't run: tidy here instead.
+    w.onerror = (e) => {
+      // The worker couldn't run: tidy here instead, and don't also report it to the page as uncaught.
+      e.preventDefault()
       dropWorker()
       setTimeout(() => {
         try {

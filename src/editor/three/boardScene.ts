@@ -260,8 +260,9 @@ export class BoardScene {
         if (this.building?.ask === e.data.job) this.building.done(e.data)
         else if ("shapes" in e.data) disposeShapes(shapesFrom(e.data.shapes))
       }
-      // What it was making is made on the page.
-      worker.onerror = worker.onmessageerror = () => {
+      // What it was making is made on the page. Handled, so not also reported to the page as uncaught.
+      worker.onerror = worker.onmessageerror = (e: Event) => {
+        e.preventDefault()
         workersOff = true
         const build = this.building
         this.building = null

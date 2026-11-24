@@ -78,7 +78,8 @@ function startWorker(): Worker | null {
     else waiter?.reject(new Error(e.data.error))
   }
   // A worker that dies (a board too big for its memory) fails what it was drawing, and the next preview starts a new one.
-  w.onerror = () => {
+  w.onerror = (e) => {
+    e.preventDefault()
     for (const waiter of pending.values()) waiter.reject(new Error("The preview worker stopped."))
     pending.clear()
     w.terminate()

@@ -224,7 +224,9 @@ function nextCheck() {
     }
     done()
   }
-  w.onerror = () => {
+  w.onerror = (e) => {
+    // Handled (filled on the page), so not also reported to the page as uncaught.
+    e.preventDefault()
     fail()
     done()
   }
@@ -274,7 +276,10 @@ function start(job: Job) {
     if ("error" in e.data) fail()
     else finish(job, e.data)
   }
-  w.onerror = fail
+  w.onerror = (e) => {
+    e.preventDefault()
+    fail()
+  }
   w.postMessage({ file } satisfies ZoneFillRequest)
 }
 
