@@ -14,7 +14,7 @@ import { Button } from "../ui/controls"
 // PCBWay's own KiCad plugin does, through the host, to a cart on PCBWay's site. OSH Park's price is its published price list, worked
 // out here, and its documented upload takes the board to a page on OSH Park to order from. Either way the user orders on the fab's
 // site, on their own account. JLCPCB's API agreement forbids showing its name or its data in another tool, and it has no way in for
-// one, so it isn't here.
+// one, so it has no row here: its files are a section of their own below (`JlcpcbFiles.tsx`), to upload on its site by hand.
 
 const QUANTITIES = [5, 10, 15, 20, 30, 50, 100, 200, 500, 1000]
 

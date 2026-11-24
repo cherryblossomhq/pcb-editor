@@ -9,7 +9,7 @@ import type { Model3D, Vec2 } from "../types"
 // may be numbered from another corner or turned a quarter. The model has to follow the pads.
 
 /** Pads by number, a number drawn as several pads (a shield) taken at their middle. */
-function padsByNumber(pads: { number: string | null; x: number; y: number }[]): Map<string, Vec2> {
+export function padsByNumber(pads: { number: string | null; x: number; y: number }[]): Map<string, Vec2> {
   const sums = new Map<string, { x: number; y: number; n: number }>()
   for (const p of pads) {
     if (!p.number) continue

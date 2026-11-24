@@ -47,8 +47,24 @@ export function buildFabricationFiles(source: Project): Record<string, string> {
   // S9, S8: the board side, the BOM and the position file follow the active variant, the sheet symbols' flags and the rule areas (a part taken off the board has no footprint, no drill and no paste).
   const project = withRuleAreaFlags(source)
   const base = slugify(project.name)
-  const files: Record<string, string> = {}
   const pcb = analyzePcb(project, computeConnectivity(project))
+  const files = boardFiles(project, pcb)
+  files["bom.csv"] = bomCsv(project)
+  files["pnp.csv"] = pnpCsv(project)
+  const notes = `${base}-fabrication.txt`
+  files[notes] = fabricationNotes(project, Object.keys(files), pcb.items)
+  return files
+}
+
+/** The Gerbers and drill files alone, keyed by file name: what a fab's Gerber upload takes (`jlcpcb.ts`). */
+export function buildGerberFiles(source: Project): Record<string, string> {
+  const project = withRuleAreaFlags(source)
+  return boardFiles(project, analyzePcb(project, computeConnectivity(project)))
+}
+
+function boardFiles(project: Project, pcb: ReturnType<typeof analyzePcb>): Record<string, string> {
+  const base = slugify(project.name)
+  const files: Record<string, string> = {}
   const layers = gerberLayers(project, pcb.zoneFills, pcb.items)
   for (const name of Object.keys(layers) as GerberLayerName[]) {
     files[`${base}-${name}.${gerberExtension(name)}`] = layers[name]
@@ -65,10 +81,6 @@ export function buildFabricationFiles(source: Project): Record<string, string> {
   for (const f of viaProtectionFiles(project)) files[`${base}${f.suffix}.gbr`] = f.content
   // Non-plated holes go in their own file, as fabs expect; only boards that have some get one.
   if (npthHoles(project).length) files[`${base}-NPTH.drl`] = excellonDrill(project, { plated: false })
-  files["bom.csv"] = bomCsv(project)
-  files["pnp.csv"] = pnpCsv(project)
-  const notes = `${base}-fabrication.txt`
-  files[notes] = fabricationNotes(project, Object.keys(files), pcb.items)
   return files
 }
 
