@@ -1810,7 +1810,7 @@ const setBoardTool: ToolSpec = {
       corner_radius: { type: "number" },
       copper_oz: { type: "integer", enum: [1, 2], description: "Outer copper weight; 2 oz for high current" },
       copper_layers: { type: "integer", description: "Even, 2 to 32; fewer deletes what is on the layers that go" },
-      finish: { type: "string", enum: SURFACE_FINISHES.map((f) => f.value) },
+      finish: { type: "string", enum: SURFACE_FINISHES.map((f) => f.value), description: "Surface finish; lead-free HASL when never set" },
       mask_color: { type: "string", description: "Solder mask colour as #rrggbb; green is #1f6b3a" },
       silk_color: { type: "string", description: "Silkscreen colour as #rrggbb" },
       mounting_holes: { type: "string", enum: ["none", ...MOUNTING_HOLE_PRESETS.map((h) => h.id)] },

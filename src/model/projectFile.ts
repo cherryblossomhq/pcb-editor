@@ -10,6 +10,7 @@ import { buildCustomPart, customPartProblems, registerProjectParts, withDecodedP
 import { registerProjectFootprints } from "./footprints"
 import { findPart } from "./library"
 import { kicadSymbols } from "./migrations/kicadSymbols"
+import { enigFinish } from "./migrations/enigFinish"
 import { oldLocks } from "./migrations/oldLocks"
 import { libraryParts } from "./migrations/libraryParts"
 import { schematicUnits } from "./migrations/schematicUnits"
@@ -69,7 +70,7 @@ import type { LabelShape, Rotation, BoardDimension, BoardGraphic, PcbGroup, Refe
  */
 
 export const PROJECT_FILE_FORMAT = "cherryblossom.project"
-export const PROJECT_FILE_VERSION = 8
+export const PROJECT_FILE_VERSION = 9
 
 /** A project as stored: everything but where it is stored. */
 export type ProjectDocument = Omit<Project, "id" | "createdAt" | "updatedAt">
@@ -200,6 +201,9 @@ const STEPS_2_TO_3: ((project: Json) => Json)[] = [
  * editor locked copper drawn by hand, and a KiCad board brought KiCad's locks, until November 2026, when locks became Sakura's alone: those held
  * parts and copper through every automatic layout though nobody had asked, and the editor no longer shows a lock to take off. The templates' locks
  * stay (the ESP32 robot's fan-out), recognised by their numbered ids.
+ *
+ * Version 9 writes ENIG on every board that names no finish (`migrations/enigFinish.ts`). A board with none was ENIG until November 2026,
+ * when it became lead-free HASL (`DEFAULT_FINISH`), so a project saved before keeps the finish its notes, prices and 3D view showed.
  */
 const MIGRATIONS: Record<number, (project: Json) => Json> = {
   0: ({ id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...project }) => project,
@@ -210,6 +214,7 @@ const MIGRATIONS: Record<number, (project: Json) => Json> = {
   5: sheetPaper,
   6: (project) => project,
   7: oldLocks,
+  8: enigFinish,
 }
 
 /**

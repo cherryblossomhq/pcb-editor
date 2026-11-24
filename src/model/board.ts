@@ -20,14 +20,21 @@ function luminance(hex: string): number {
 /** Silkscreen a fab pairs with a mask colour: white, or black on a light mask such as white or yellow. */
 export const defaultSilkColor = (mask: string) => (luminance(mask) > 0.35 ? BLACK_SILK : WHITE_SILK)
 
+/**
+ * The finish of a board that names none: lead-free HASL, what PCBWay's order page starts on and what a board that must be RoHS
+ * compliant gets, at a fraction of ENIG's price. Until November 2026 it was ENIG; the boards saved before have that written down
+ * (project file version 9, `migrations/enigFinish.ts`).
+ */
+export const DEFAULT_FINISH: SurfaceFinish = "lf-hasl"
+
 export function boardFinish(b: BoardDef): SurfaceFinish {
-  return b.finish ?? "enig"
+  return b.finish ?? DEFAULT_FINISH
 }
 
 export const SURFACE_FINISHES: { value: SurfaceFinish; label: string; title: string }[] = [
-  { value: "enig", label: "ENIG", title: "Electroless nickel, immersion gold: flat pads for fine pitch" },
-  { value: "lf-hasl", label: "Lead-free HASL", title: "Hot-air solder levelled with lead-free solder" },
+  { value: "lf-hasl", label: "Lead-free HASL", title: "Hot-air solder levelled with lead-free solder: the usual finish, and RoHS compliant" },
   { value: "hasl", label: "HASL", title: "Hot-air solder levelled with tin-lead solder" },
+  { value: "enig", label: "ENIG", title: "Electroless nickel, immersion gold: flat pads for fine pitch" },
   { value: "osp", label: "OSP", title: "Organic coating over bare copper" },
 ]
 

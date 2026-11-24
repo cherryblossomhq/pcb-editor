@@ -1333,6 +1333,7 @@ export interface BoardDef {
   maskColor?: string
   /** Silkscreen colour as hex; white, or black on a light mask, when absent. */
   silkColor?: string
+  /** Lead-free HASL when absent (`boardFinish`). */
   finish?: SurfaceFinish
   copperWeight?: CopperWeight
   /** Plated holes in the four corners; null or absent for none. */
