@@ -1,10 +1,10 @@
 import { ChevronDown, LayoutTemplate } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
+import { useRef, useState } from "react"
 import { defaultLayout, dockApi } from "../store/dock"
 import { uiApi, useUi, type ToolPanel } from "../store/uiStore"
 import { useDismiss } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
-import { DockActions, MENU_ROW, MenuCheckRow, TAB_INFO } from "./Dock"
+import { MENU_ROW, MenuCheckRow, TAB_INFO } from "./Dock"
 
 /** A tool panel's name, as its tab and the Tools menu show it. */
 export const toolTitle = (panel: ToolPanel) => TAB_INFO[panel].title
@@ -17,11 +17,6 @@ export const panelForKey = (key: string) => (Object.keys(TAB_INFO) as ToolPanel[
 
 /** The menu's order, the tools used most first. Version history is a button of its own beside Export (`TopBar`). */
 const MENU: ToolPanel[] = ["inspect", "parts", "checks"]
-
-/** A tool panel's own actions: its tab names it and closes it, so they go at the right of its group's tabs. */
-export function PanelHeader({ children }: { children?: ReactNode }) {
-  return children ? <DockActions>{children}</DockActions> : null
-}
 
 /**
  * The top bar's Tools menu, on the right before Version history and Export: Inspect, the parts library and Rule checks,

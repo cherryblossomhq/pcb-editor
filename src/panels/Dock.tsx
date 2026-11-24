@@ -65,15 +65,6 @@ interface DockContext {
 }
 const Ctx = createContext<DockContext | null>(null)
 
-/** Where a panel's own actions go: the right end of its group's tab strip, beside the tabs. */
-const ActionsSlot = createContext<HTMLElement | null>(null)
-
-/** A panel's actions (an import button, say), drawn at the right of its tab strip. */
-export function DockActions({ children }: { children: ReactNode }) {
-  const slot = useContext(ActionsSlot)
-  return slot ? createPortal(children, slot) : null
-}
-
 /** The right panel: its groups, or nothing with every tab closed. */
 export function Dock({ Body, available }: DockContext) {
   const root = useDock((s) => s.root)
@@ -175,23 +166,20 @@ function SplitView({ split }: { split: DockSplit }) {
 function GroupView({ group }: { group: DockGroup }) {
   const ctx = useContext(Ctx)!
   const dragging = useDock((s) => s.dragging)
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const { Body } = ctx
   const shown = ctx.available(group.active)
   return (
     <section className="relative flex min-h-[120px] min-w-[200px] flex-1 flex-col overflow-hidden bg-surface">
-      <TabStrip group={group} slotRef={setSlot} />
+      <TabStrip group={group} />
       <div role="tabpanel" aria-label={TAB_INFO[group.active].title} className="relative flex min-h-0 flex-1 flex-col">
-        <ActionsSlot.Provider value={slot}>
-          {shown ? <Body key={group.active} tab={group.active} /> : <p className="p-4 text-[12.5px] text-ink-3">{TAB_INFO[group.active].title} isn't available here.</p>}
-        </ActionsSlot.Provider>
+        {shown ? <Body key={group.active} tab={group.active} /> : <p className="p-4 text-[12.5px] text-ink-3">{TAB_INFO[group.active].title} isn't available here.</p>}
         {dragging && <DropTarget group={group} tab={dragging} />}
       </div>
     </section>
   )
 }
 
-function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElement | null) => void }) {
+function TabStrip({ group }: { group: DockGroup }) {
   const ctx = useContext(Ctx)!
   const tabs = group.tabs.filter(ctx.available)
   // Where a dragged tab would go among these: before the tab at this index.
@@ -259,7 +247,6 @@ function TabStrip({ group, slotRef }: { group: DockGroup; slotRef: (el: HTMLElem
       </div>
       <AddTab group={group} />
       <div className="flex-1" />
-      <div ref={slotRef} className="flex shrink-0 items-center" />
       <span className="flex shrink-0 items-center pr-1">
         <IconButton
           label="Split down"

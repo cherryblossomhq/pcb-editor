@@ -9,7 +9,6 @@ import type { PartDef } from "../model/types"
 import { askCopilot, useCopilot } from "../store/copilotStore"
 import { useProjectStore } from "../store/projectStore"
 import { PART_MIME, PRESET_MIME, useUi } from "../store/uiStore"
-import { IconButton } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { ImportNotice, useKicadImport } from "./ImportKicad"
 import { IndexNotice, IndexResults, indexPicker, useIndexSearch } from "./IndexResults"
@@ -17,7 +16,6 @@ import { KICAD_IMPORT_ACCEPT } from "./kicadImport"
 import { removeProjectParts } from "./partActions"
 import { usePartPlace, wantsSupplier } from "./partSearch"
 import { SupplierResults, supplierPicker, useSupplierSearch } from "./SupplierResults"
-import { PanelHeader } from "./ToolsMenu"
 
 export function LibraryPanel() {
   const [query, setQuery] = useState("")
@@ -141,16 +139,6 @@ export function LibraryPanel() {
         void kicad.run([...e.dataTransfer.files])
       }}
     >
-      <PanelHeader>
-        <IconButton
-          label="Import KiCad part"
-          hint="Symbol, footprint and 3D model files, or a zip of them"
-          disabled={kicad.busy || viewer}
-          onClick={() => importInput.current?.click()}
-        >
-          <Upload size={15} />
-        </IconButton>
-      </PanelHeader>
       <input
         ref={importInput}
         type="file"
@@ -163,7 +151,7 @@ export function LibraryPanel() {
           e.target.value = ""
         }}
       />
-      <div className="px-3 pb-2">
+      <div className="px-3 pb-2 pt-2.5">
         <label className="relative block">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
           <input
@@ -198,6 +186,18 @@ export function LibraryPanel() {
             </Tooltip>
           )}
         </label>
+        {/* The tab's own action, in the tab: the panel carries everything it does wherever the dock puts it. */}
+        <Tooltip label="Import KiCad part" hint="Symbol, footprint and 3D model files, or a zip of them">
+          <button
+            type="button"
+            disabled={kicad.busy || viewer}
+            onClick={() => importInput.current?.click()}
+            className="mt-1.5 flex h-7 w-full items-center gap-1.5 rounded-[var(--radius-ctl)] px-2 text-left text-[12px] text-ink-2 transition-colors enabled:hover:bg-chrome-2 enabled:hover:text-ink disabled:opacity-50"
+          >
+            <Upload size={13} className="shrink-0 text-ink-3" />
+            <span className="truncate">Import KiCad part</span>
+          </button>
+        </Tooltip>
       </div>
       {viewer && (
         <p className="mx-3 mb-2 rounded-[8px] bg-chrome px-2.5 py-2 text-[12px] text-ink-2">You can view this project, not add to it. Ask its owner for edit access.</p>
