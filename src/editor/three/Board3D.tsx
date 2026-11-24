@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ArrowUpFromLine, Box, Camera, FileBox, Grid3x3, House, LoaderCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { downloadText, projectFileName } from "../../export/bundle"
-import { boardColors, boardFinish, DEFAULT_MASK_COLOR, defaultSilkColor, SURFACE_FINISHES } from "../../model/board"
+import { boardColors, boardFinish, DEFAULT_FINISH, DEFAULT_MASK_COLOR, defaultSilkColor, SURFACE_FINISHES } from "../../model/board"
 import { ColorField } from "../../ui/form"
 import type { SurfaceFinish } from "../../model/types"
 import { getLiveZoneFills, useFillTick } from "../../store/analysis"
@@ -103,7 +103,7 @@ export function Board3D() {
   const placedCount = project ? placedComponents(project).length : 0
   const view = (preset: CameraPreset) => sceneRef.current?.view(preset)
   const colors = project ? boardColors(project.board) : null
-  const finish = project ? boardFinish(project.board) : "enig"
+  const finish = project ? boardFinish(project.board) : DEFAULT_FINISH
 
   const setBoard = (patch: Partial<NonNullable<typeof project>["board"]>) =>
     projectApi().commit((p) => ({ ...p, updatedAt: Date.now(), board: { ...p.board, ...patch } }))
