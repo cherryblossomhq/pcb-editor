@@ -20,7 +20,6 @@ import { projectApi, useProjectStore } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button } from "../ui/controls"
-import { Tooltip } from "../ui/Tooltip"
 import { FabQuotes } from "./FabQuotes"
 
 // The Export dialog: every file the editor makes, in one place, each with what is in it, what it needs from the board, and the
