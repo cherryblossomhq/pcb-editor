@@ -1,7 +1,7 @@
-import type { FabQuote, FabQuoteResult } from "@cherryblossom/api-contract"
+import type { FabQuote, FabQuoteBoard, FabQuoteResult } from "@cherryblossom/api-contract"
 import { ExternalLink, Loader2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { OSH_PARK_PRICES_URL, oshParkQuote, quoteBoard, type OshParkQuote } from "../export/fabQuote"
+import { OSH_PARK_PRICES_URL, oshParkQuote, pricedAs, quoteBoard, type OshParkQuote } from "../export/fabQuote"
 import { sendToOshPark } from "../export/oshPark"
 import { pcbwayUpload } from "../export/pcbway"
 import type { Project } from "../model/types"
@@ -87,6 +87,7 @@ export function FabQuotes({ placed, disabled }: { placed: () => Project; disable
             <LiveRow
               key={id}
               fab={id}
+              board={board}
               result={live.find((r) => r.fab === id)}
               send={id === "pcbway" && toPcbway ? async () => toPcbway(await pcbwayUpload(placed())) : undefined}
               disabled={disabled}
@@ -115,7 +116,19 @@ function Price({ value, quantity }: { value: number; quantity: number }) {
 }
 
 /** A fab the host asks: its price from its own API, and its order button when the host can send it the board. */
-function LiveRow({ fab, result, send, disabled }: { fab: string; result: FabQuoteResult | undefined; send: (() => Promise<string>) | undefined; disabled: boolean }) {
+function LiveRow({
+  fab,
+  board,
+  result,
+  send,
+  disabled,
+}: {
+  fab: string
+  board: FabQuoteBoard
+  result: FabQuoteResult | undefined
+  send: (() => Promise<string>) | undefined
+  disabled: boolean
+}) {
   const name = FAB_NAMES[fab] ?? fab
   const q: FabQuote | null = result?.ok ? result.quote : null
   return (
@@ -130,6 +143,12 @@ function LiveRow({ fab, result, send, disabled }: { fab: string; result: FabQuot
           {[q.buildDays !== null && `Made in ${q.buildDays} ${q.buildDays === 1 ? "day" : "days"}`, q.shipping && `${q.shipping.method} to ${q.shipping.country} ${usd.format(q.shipping.cost)}${q.shipping.days ? `, ${q.shipping.days}` : ""}`, "live quote from its API"]
             .filter(Boolean)
             .join(" · ")}
+        </div>
+      )}
+      {/* The board's own settings, not the fab's defaults: an ENIG board is priced as ENIG, and the finish moves the price most. */}
+      {q && (
+        <div className="mt-0.5 text-[11.5px] leading-[1.45] text-ink-3" data-testid="priced-as">
+          For {pricedAs(board)}, as the board is set.
         </div>
       )}
       {q && q.adjusted.length > 0 && (

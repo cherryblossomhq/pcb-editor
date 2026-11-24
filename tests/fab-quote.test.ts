@@ -1,8 +1,8 @@
 import type { FabQuoteBoard } from "@cherryblossom/api-contract"
 import JSZip from "jszip"
 import { describe, expect, it, vi } from "vitest"
-import { oshParkQuote, quoteBoard } from "../src/export/fabQuote"
-import { OSH_PARK_IMPORT_URL, oshParkFiles, sendToOshPark } from "../src/export/oshPark"
+import { oshParkQuote, pricedAs, quoteBoard } from "../src/export/fabQuote"
+import { OSH_PARK_IMPORT_URL, oshParkFiles, oshParkPage, sendToOshPark } from "../src/export/oshPark"
 import { pcbwayUpload } from "../src/export/pcbway"
 import { built } from "./built"
 
@@ -25,6 +25,11 @@ const board = (over: Partial<FabQuoteBoard> = {}): FabQuoteBoard => ({
 })
 
 describe("the board as a fab prices it", () => {
+  it("says what a price is for in the board's own settings", () => {
+    expect(pricedAs(board())).toBe("2 layers, 1.6 mm, 1 oz copper, ENIG, purple mask")
+    expect(pricedAs(board({ finish: "lf-hasl", maskColor: "green", layers: 4 }))).toBe("4 layers, 1.6 mm, 1 oz copper, Lead-free HASL, green mask")
+  })
+
   it("reads every figure off the project", () => {
     const p = built("esp32-robot")
     const b = quoteBoard(p)
@@ -117,6 +122,19 @@ describe("sending a board to OSH Park", () => {
     expect(file.name).toMatch(/\.zip$/)
     const zip = await JSZip.loadAsync(await file.arrayBuffer())
     expect(Object.keys(zip.files).some((n) => n.endsWith(".gtl"))).toBe(true)
+  })
+
+  it("reads the bare token OSH Park answers, as well as the documented JSON", async () => {
+    // What import.json answers today: the token alone, as text under a JSON content type.
+    const bare = (async () => new Response("2RqcXDnd", { headers: { "content-type": "application/json; charset=utf-8" } })) as unknown as typeof globalThis.fetch
+    expect(await sendToOshPark(built("blinker"), { fetch: bare })).toBe("https://oshpark.com/uploads/2RqcXDnd")
+    expect(oshParkPage('"2RqcXDnd"\n')).toBe("https://oshpark.com/uploads/2RqcXDnd")
+    expect(oshParkPage('{"token":"abc123"}')).toBe("https://oshpark.com/uploads/abc123")
+    expect(oshParkPage("https://oshpark.com/uploads/abc123")).toBe("https://oshpark.com/uploads/abc123")
+    expect(oshParkPage("12345678")).toBe("https://oshpark.com/uploads/12345678")
+    expect(oshParkPage("")).toBeNull()
+    expect(oshParkPage("<html>error</html>")).toBeNull()
+    expect(oshParkPage('{"url":"https://example.com/x"}')).toBeNull()
   })
 
   it("opens nothing but OSH Park's own page", async () => {

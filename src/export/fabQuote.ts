@@ -1,5 +1,5 @@
 import type { FabQuoteBoard } from "@cherryblossom/api-contract"
-import { boardColors, boardFinish } from "../model/board"
+import { boardColors, boardFinish, SURFACE_FINISHES } from "../model/board"
 import { copperCount } from "../model/stack"
 import type { Project } from "../model/types"
 import { boardBox } from "../model/zones"
@@ -33,6 +33,15 @@ export function quoteBoard(project: Project): FabQuoteBoard {
     minSpaceMm: round3(Math.min(...gaps)),
     minHoleMm: holes.length ? round3(Math.min(...holes)) : null,
   }
+}
+
+/**
+ * What a fab's price is for, in a line: the figures that move it most. They are the board's own settings, not the fab's
+ * defaults, and the finish above all: ten 10 cm ENIG boards cost PCBWay's quote several times what HASL ones do.
+ */
+export function pricedAs(board: FabQuoteBoard): string {
+  const finish = SURFACE_FINISHES.find((f) => f.value === board.finish)?.label ?? board.finish
+  return `${board.layers} layers, ${board.thicknessMm} mm, ${board.copperOz} oz copper, ${finish}, ${board.maskColor} mask`
 }
 
 // ---------- OSH Park, from its published prices ----------
