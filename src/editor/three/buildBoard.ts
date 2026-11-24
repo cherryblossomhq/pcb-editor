@@ -338,7 +338,9 @@ export interface BoardShapes {
   /** The faces, which the drawings go on. */
   top: THREE.BufferGeometry
   bottom: THREE.BufferGeometry
-  copper: THREE.BufferGeometry | null
+  /** Exposed copper (pads, via rings, mounting-hole rings), split by side so the exploded view can move them apart. */
+  copperTop: THREE.BufferGeometry | null
+  copperBottom: THREE.BufferGeometry | null
   barrels: THREE.BufferGeometry | null
   tents: THREE.BufferGeometry | null
   sides: { top: SidePictures; bottom: SidePictures }
@@ -437,8 +439,9 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
   const top = boardFace(outline, t / 2, false, bounds)
   const bottom = boardFace(outline, -t / 2, true, bounds)
 
-  // Exposed copper: SMD pads, through-hole rings on both faces, mounting-hole rings.
-  const copper: THREE.BufferGeometry[] = []
+  // Exposed copper: SMD pads, through-hole rings on both faces, mounting-hole rings. Kept as two arrays, one per side, so the
+  // exploded view (boardScene.ts) can move a board's top and bottom copper apart independently.
+  const copperBySide = { top: [] as THREE.BufferGeometry[], bottom: [] as THREE.BufferGeometry[] }
   const topZ = t / 2 + LIFT
   const bottomZ = -t / 2 - LIFT
   for (const pads of padsByComponent.values()) {
@@ -447,8 +450,8 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
       const sides = isNpth(p) ? p.ring! : p.layers
       const segments = padCurveSegments(p)
       for (const shape of padShapes(p)) {
-        if (sides.includes("top")) copper.push(copperSlab(shape, PAD_DEPTH, topZ, false, segments))
-        if (sides.includes("bottom")) copper.push(copperSlab(shape, PAD_DEPTH, bottomZ, true, segments))
+        if (sides.includes("top")) copperBySide.top.push(copperSlab(shape, PAD_DEPTH, topZ, false, segments))
+        if (sides.includes("bottom")) copperBySide.bottom.push(copperSlab(shape, PAD_DEPTH, bottomZ, true, segments))
       }
     }
   }
@@ -456,8 +459,8 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
   for (const h of holesMounting) {
     const ring = circleShape(h.x, h.y, h.diameter / 2)
     ring.holes.push(circlePath(h.x, h.y, h.drill / 2))
-    copper.push(copperSlab(ring, PAD_DEPTH, topZ, false))
-    copper.push(copperSlab(ring, PAD_DEPTH, bottomZ, true))
+    copperBySide.top.push(copperSlab(ring, PAD_DEPTH, topZ, false))
+    copperBySide.bottom.push(copperSlab(ring, PAD_DEPTH, bottomZ, true))
   }
   for (const v of project.vias) {
     // A through via has a hole in its ring; a blind one is closed on the side it does not reach, so its ring has no hole to show.
@@ -466,7 +469,7 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
       if (!viaSide(v, side)) continue
       const ring = circleShape(v.x, v.y, v.diameter / 2)
       if (hole) ring.holes.push(circlePath(v.x, v.y, v.drill / 2))
-      copper.push(copperSlab(ring, PAD_DEPTH, side === "top" ? topZ : bottomZ, side === "bottom", curveSegmentsFor(v.diameter)))
+      copperBySide[side].push(copperSlab(ring, PAD_DEPTH, side === "top" ? topZ : bottomZ, side === "bottom", curveSegmentsFor(v.diameter)))
     }
   }
 
@@ -498,7 +501,18 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
     g.translate(h.x, h.y, 0)
     barrels.push(g)
   }
-  return { substrate, top, bottom, copper: merged(copper), barrels: merged(barrels), tents: merged(plugs), sides: painted, drills, placedCount: placed.length }
+  return {
+    substrate,
+    top,
+    bottom,
+    copperTop: merged(copperBySide.top),
+    copperBottom: merged(copperBySide.bottom),
+    barrels: merged(barrels),
+    tents: merged(plugs),
+    sides: painted,
+    drills,
+    placedCount: placed.length,
+  }
 }
 
 /** A board's shapes in their materials, as meshes. */
@@ -544,8 +558,10 @@ export function assembleBoard(project: Project, shapes: BoardShapes, shared: Sha
   }
 
   // Exposed copper (SMD pads, through-hole and mounting-hole rings), the plated barrels, and the tented vias' plugs of mask.
+  // Named and split by side so the exploded view can move each layer apart (boardScene.ts's applyExplode).
   const finish = finishMetal(boardFinish(b))
-  addMesh(group, shapes.copper, shared.pad[finish], "copper")
+  addMesh(group, shapes.copperTop, shared.pad[finish], "copper-top")
+  addMesh(group, shapes.copperBottom, shared.pad[finish], "copper-bottom")
   addMesh(group, shapes.barrels, shared.barrel[finish], "barrels")
   const tentMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(boardColors(b).mask).multiplyScalar(0.55),

@@ -7,6 +7,8 @@ import type { ZoneFill } from "../../model/pour"
 import type { ComponentInstance, Model3D, Project } from "../../model/types"
 import { bigBoard, projectFileOf } from "../../store/analysis"
 import { disposeShapes, packFills, shapesFrom, type BoardBuildReply, type BoardBuildRequest } from "./boardTransfer"
+import { EXPLODE_OFFSET, type ExplodeLayerId } from "./explodeLayers"
+import { netHighlightGeometry, type NetHighlightInput } from "./netHighlight"
 import {
   assembleBoard,
   boardShapes,
@@ -96,6 +98,15 @@ export class BoardScene {
   private last: { project: Project; fills: ZoneFill[] } | null = null
   private frame = 0
   private tween: Tween | null = null
+  // Exploded view (explodeLayers.ts): how far apart the layers sit (0 collapsed, 1 fully apart), which one (if any) is isolated
+  // (every other layer hidden), which are hidden by their own eye toggle, and the selected net's highlight geometry.
+  private explode = 0
+  private explodeTween: { from: number; to: number; start: number } | null = null
+  private isolatedLayer: ExplodeLayerId | null = null
+  private hiddenLayers = new Set<ExplodeLayerId>()
+  private highlightNet: NetHighlightInput | null = null
+  private highlightGroup = new THREE.Group()
+  private highlightMaterial = new THREE.MeshBasicMaterial({ color: "#6f97ff", toneMapped: false })
   private observer: ResizeObserver
   private cube: ViewCube | null = null
   private raycaster = new THREE.Raycaster()
@@ -146,6 +157,8 @@ export class BoardScene {
     under.position.set(-0.3, -0.6, -1)
     this.scene.add(rim, under)
     this.scene.add(this.content)
+    this.highlightGroup.name = "net-highlight"
+    this.content.add(this.highlightGroup)
 
     // Board lies in the XY plane with Z up, matching PCB coordinates.
     this.camera.up.set(0, 0, 1)
@@ -323,6 +336,7 @@ export class BoardScene {
     this.clearBoard()
     this.board = assembleBoard(project, shapes, this.shared, this.maxAnisotropy)
     this.content.add(this.board.group)
+    this.applyExplode()
     if (!later) return
     this.updateBounds()
     this.updateFloor(project)
@@ -445,6 +459,93 @@ export class BoardScene {
     this.requestRender()
   }
 
+  /** How far apart the exploded view's layers sit, 0 (collapsed, the normal board) to 1 (fully apart). */
+  get explodeAmount() {
+    return this.explode
+  }
+
+  setExplode(amount: number, animate = true) {
+    const clamped = Math.max(0, Math.min(1, amount))
+    if (!animate || this.reducedMotion) {
+      this.explode = clamped
+      this.explodeTween = null
+      this.applyExplode()
+      this.requestRender()
+      return
+    }
+    if (clamped === this.explode && !this.explodeTween) return
+    this.explodeTween = { from: this.explode, to: clamped, start: performance.now() }
+    this.requestRender()
+  }
+
+  /** Hide every layer but `id`, to orbit it alone; null shows every layer again (its own eye toggle aside). */
+  setIsolatedLayer(id: ExplodeLayerId | null) {
+    this.isolatedLayer = id
+    this.applyExplode()
+    this.requestRender()
+  }
+
+  setLayerHidden(id: ExplodeLayerId, hidden: boolean) {
+    if (hidden) this.hiddenLayers.add(id)
+    else this.hiddenLayers.delete(id)
+    this.applyExplode()
+    this.requestRender()
+  }
+
+  /** Light a net's traces and vias at their layers' current Z; null clears it. */
+  setHighlightNet(copper: NetHighlightInput | null) {
+    this.highlightNet = copper
+    this.rebuildHighlight()
+    this.requestRender()
+  }
+
+  /** Move each layer mesh to its exploded position, show or hide it, and rebuild the net highlight to match. */
+  private applyExplode() {
+    const group = this.board?.group
+    if (!group) return
+    const thickness = this.last?.project.board.thickness ?? 1.6
+    const gap = Math.max(4, thickness * 3) * this.explode
+    const visible = (id: ExplodeLayerId) => !this.hiddenLayers.has(id) && (!this.isolatedLayer || this.isolatedLayer === id)
+    for (const id of Object.keys(EXPLODE_OFFSET) as ExplodeLayerId[]) {
+      const mesh = group.getObjectByName(id)
+      if (!mesh) continue
+      mesh.position.z = gap * EXPLODE_OFFSET[id]
+      mesh.visible = visible(id)
+    }
+    // The plated barrels and tented vias' plugs span the whole stack: once it's pulled apart they'd stretch unrealistically, so
+    // they fade from view instead, close to collapsed.
+    const showConnectors = this.explode < 0.04 && !this.isolatedLayer
+    const barrels = group.getObjectByName("barrels")
+    const tents = group.getObjectByName("via-tents")
+    if (barrels) barrels.visible = showConnectors
+    if (tents) tents.visible = showConnectors
+    this.rebuildHighlight()
+  }
+
+  private clearHighlight() {
+    for (const child of [...this.highlightGroup.children]) {
+      this.highlightGroup.remove(child)
+      disposeGeometries(child)
+    }
+  }
+
+  private rebuildHighlight() {
+    this.clearHighlight()
+    const copper = this.highlightNet
+    const group = this.board?.group
+    if (!copper || !group) return
+    const topMesh = group.getObjectByName("copper-top") as THREE.Mesh | undefined
+    const bottomMesh = group.getObjectByName("copper-bottom") as THREE.Mesh | undefined
+    if (!topMesh?.visible && !bottomMesh?.visible) return
+    const topZ = topMesh?.visible ? new THREE.Box3().setFromObject(topMesh).max.z : 0
+    const bottomZ = bottomMesh?.visible ? new THREE.Box3().setFromObject(bottomMesh).min.z : 0
+    const traces = copper.traces.filter((t) => (t.layer === "bottom" ? bottomMesh?.visible : topMesh?.visible))
+    const vias = topMesh?.visible && bottomMesh?.visible ? copper.vias : []
+    const { traces: traceGeom, vias: viaGeom } = netHighlightGeometry({ traces, vias }, topZ, bottomZ)
+    if (traceGeom) this.highlightGroup.add(new THREE.Mesh(traceGeom, this.highlightMaterial))
+    if (viaGeom) this.highlightGroup.add(new THREE.Mesh(viaGeom, this.highlightMaterial))
+  }
+
   /**
    * Switches the lighting rig between the working view and the picture.
    *
@@ -519,6 +620,7 @@ export class BoardScene {
   }
 
   private clearBoard() {
+    this.clearHighlight()
     if (!this.board) return
     this.content.remove(this.board.group)
     disposeGeometries(this.board.group)
@@ -764,6 +866,14 @@ export class BoardScene {
       if (t >= 1) this.tween = null
       else active = true
     }
+    if (this.explodeTween) {
+      const t = Math.min(1, (performance.now() - this.explodeTween.start) / TWEEN_MS)
+      const e = easeInOut(t)
+      this.explode = this.explodeTween.from + (this.explodeTween.to - this.explodeTween.from) * e
+      this.applyExplode()
+      if (t >= 1) this.explodeTween = null
+      else active = true
+    }
     // update() returns true while damping is still settling.
     if (this.controls.update()) active = true
     // Drawn once the shaders are ready (`compileFirst`), which asks for a frame then.
@@ -791,6 +901,7 @@ export class BoardScene {
     this.clearBoard()
     this.clearParts()
     this.setSelected(null)
+    this.highlightMaterial.dispose()
     if (this.floor) {
       this.scene.remove(this.floor.group)
       this.floor.dispose()

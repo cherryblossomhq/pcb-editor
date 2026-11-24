@@ -109,6 +109,38 @@ export function MenuItem({ icon, danger, onClick, children }: { icon: ReactNode;
   )
 }
 
+/** A continuous value dragged between `min` and `max`: a native range input, for keyboard and screen-reader support for free. */
+export function Slider({
+  label,
+  value,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  onChange,
+  className = "",
+}: {
+  label: string
+  value: number
+  min?: number
+  max?: number
+  step?: number
+  onChange: (v: number) => void
+  className?: string
+}) {
+  return (
+    <input
+      type="range"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className={`h-1.5 w-full cursor-pointer appearance-none rounded-full bg-chrome-2 accent-ink ${className}`}
+    />
+  )
+}
+
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block">

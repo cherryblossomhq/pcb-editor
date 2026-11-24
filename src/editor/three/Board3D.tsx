@@ -1,16 +1,17 @@
-import { ArrowDownToLine, ArrowUpFromLine, Box, Camera, FileBox, Grid3x3, House, LoaderCircle } from "lucide-react"
+import { ArrowDownToLine, ArrowUpFromLine, Box, Camera, FileBox, Grid3x3, House, Layers, LoaderCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { downloadText, projectFileName } from "../../export/bundle"
 import { boardColors, boardFinish, DEFAULT_FINISH, DEFAULT_MASK_COLOR, defaultSilkColor, SURFACE_FINISHES } from "../../model/board"
 import { ColorField } from "../../ui/form"
 import type { SurfaceFinish } from "../../model/types"
-import { getLiveZoneFills, useFillTick } from "../../store/analysis"
+import { getLiveZoneFills, useFillTick, usePcbAnalysis } from "../../store/analysis"
 import { projectApi, useProjectStore } from "../../store/projectStore"
 import { selectionIds, uiApi, useUi } from "../../store/uiStore"
 import { IconButton } from "../../ui/controls"
 import { Tooltip } from "../../ui/Tooltip"
 import { backdropCss, BoardScene, type CameraPreset, type ModelStatus } from "./boardScene"
 import { placedComponents } from "./buildBoard"
+import { ExplodePanel } from "./ExplodePanel"
 import { AT_LEFT, AT_MIDDLE, AT_RIGHT, OVER_VISIBLE } from "../../ui/canvasInset"
 
 const REBUILD_DEBOUNCE_MS = 120
@@ -45,6 +46,8 @@ export function Board3D() {
   const [showParts, setShowParts] = useState(true)
   const [showGrid, setShowGrid] = useState(true)
   const [finishOpen, setFinishOpen] = useState(false)
+  const [explodeOpen, setExplodeOpen] = useState(false)
+  const pcb = usePcbAnalysis()
   const [busy, setBusy] = useState(false)
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [building, setBuilding] = useState(false)
@@ -88,6 +91,14 @@ export function Board3D() {
 
   useEffect(() => sceneRef.current?.setPartsVisible(showParts), [showParts])
   useEffect(() => sceneRef.current?.setGridVisible(showGrid), [showGrid])
+  // Closing the panel puts the board back to normal, rather than leaving it stuck mid-explode with no way to collapse it.
+  useEffect(() => {
+    if (explodeOpen) return
+    const scene = sceneRef.current
+    scene?.setExplode(0)
+    scene?.setIsolatedLayer(null)
+    scene?.setHighlightNet(null)
+  }, [explodeOpen])
   useEffect(() => {
     const comps = selectionIds(selection, "c")
     sceneRef.current?.setSelected(comps.length === 1 ? comps[0] : null)
@@ -175,6 +186,14 @@ export function Board3D() {
               <IconButton label={showGrid ? "Hide grid" : "Show grid"} active={showGrid} onClick={() => setShowGrid((v) => !v)}>
                 <Grid3x3 size={16} />
               </IconButton>
+              <IconButton
+                label={explodeOpen ? "Hide exploded view" : "Exploded view"}
+                hint="Pull the board's layers apart, isolate one, or trace a net through them"
+                active={explodeOpen}
+                onClick={() => setExplodeOpen((v) => !v)}
+              >
+                <Layers size={16} />
+              </IconButton>
               <span className="mx-1 h-5 w-px bg-line" />
               <Tooltip label="Board colour and finish">
                 <button
@@ -213,6 +232,8 @@ export function Board3D() {
                 </select>
               </div>
             )}
+
+            {explodeOpen && project && <ExplodePanel project={project} pcb={pcb} scene={sceneRef.current} />}
           </div>
 
           {stepNotice && (
