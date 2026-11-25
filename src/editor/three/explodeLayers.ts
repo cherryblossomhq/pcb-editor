@@ -17,7 +17,7 @@ export type ExplodeLayerId = string
  * colours (`swatchFor` below) stay each layer's real material tone regardless, since they are a legend, not the 3D render. */
 export const EXPLODE_XRAY_COLOR = "#caa05c"
 
-export type ExplodeLayerKind = "silk" | "paste" | "mask" | "copper" | "dielectric" | "other"
+export type ExplodeLayerKind = "silk" | "paste" | "mask" | "copper" | "dielectric" | "component" | "other"
 
 export interface ExplodeLayerInfo {
   id: ExplodeLayerId
@@ -88,9 +88,20 @@ function copperLayerOf(name: string): CopperLayer | undefined {
   return m ? (`in${m[1]}` as CopperLayer) : undefined
 }
 
+/** The mesh names `buildParts` (buildBoard.ts) gives a side's component holders, so they can isolate and hide like any other
+ * physical layer (`PARTS_TOP_MESH`/`PARTS_BOTTOM_MESH` below) instead of only through the toolbar's one all-or-nothing toggle. */
+export const PARTS_TOP_MESH = "parts-top"
+export const PARTS_BOTTOM_MESH = "parts-bottom"
+
+/** A side's placed components, as a stackup row of their own: outside the physical layers (the board doesn't budget
+ * thickness for a part's body), one at each end of the list, same as Diode's "Front components"/"Back components" rows. */
+function componentsRow(meshName: string, label: string): ExplodeLayerInfo {
+  return { id: meshName, label, tag: "Placed components", kind: "component", meshName, swatch: "#8a8a92" }
+}
+
 /** The board's physical layers, front to back, for the exploded 3D view's stackup list. */
 export function explodeLayers(board: BoardDef): ExplodeLayerInfo[] {
-  return boardStackRows(board).map((row): ExplodeLayerInfo => {
+  const stack = boardStackRows(board).map((row): ExplodeLayerInfo => {
     const copperLayer = copperLayerOf(row.name)
     const kind = kindOf(row, copperLayer)
     const meshName =
@@ -108,6 +119,7 @@ export function explodeLayers(board: BoardDef): ExplodeLayerInfo[] {
     const { label, tag } = labelAndTag(row, kind, copperLayer)
     return { id: row.name, label, tag, kind, copperLayer, thickness: row.thickness, material: row.material, epsilonR: row.epsilonR, lossTangent: row.lossTangent, meshName, swatch: swatchFor(kind, row) }
   })
+  return [componentsRow(PARTS_TOP_MESH, "Front components"), ...stack, componentsRow(PARTS_BOTTOM_MESH, "Back components")]
 }
 
 export interface ExplodeMeshPlan {
@@ -129,6 +141,9 @@ export function explodeStackPlan(layers: ExplodeLayerInfo[], boardThickness: num
   const order: string[] = []
   let cursor = boardThickness / 2
   for (const layer of layers) {
+    // A side's components are outside the physical stack this plan lays out (boardScene.ts positions them separately, past
+    // the outermost physical layer); they'd otherwise become the stack's own ends and compress every real layer's spread.
+    if (layer.kind === "component") continue
     if (layer.kind === "copper" || layer.kind === "dielectric") {
       const thickness = layer.thickness ?? 0
       const centre = cursor - thickness / 2

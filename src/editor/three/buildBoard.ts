@@ -13,6 +13,7 @@ import { makeCanvas, paintBoardSides, pictureTexture, sideTextures, texelsPerMm,
 import { contactShadow, createContactShadowMaterial } from "./contactShadow"
 import { onBoard } from "../../model/partFlags"
 import { CellGrid } from "../../lib/cellGrid"
+import { PARTS_BOTTOM_MESH, PARTS_TOP_MESH } from "./explodeLayers"
 
 // Finished copper plus surface finish stands this far proud of the mask (mm).
 const PAD_DEPTH = 0.035
@@ -654,9 +655,9 @@ export function buildParts(project: Project, model: (c: ComponentInstance) => TH
   // that face's silkscreen does, or it reads as floating free of its own side (or, as the layers pass its fixed spot, as
   // poking through the ones that moved past it).
   const top = new THREE.Group()
-  top.name = "parts-top"
+  top.name = PARTS_TOP_MESH
   const bottom = new THREE.Group()
-  bottom.name = "parts-bottom"
+  bottom.name = PARTS_BOTTOM_MESH
   parts.add(top, bottom)
   for (const c of placedComponents(project)) {
     const m = model(c)

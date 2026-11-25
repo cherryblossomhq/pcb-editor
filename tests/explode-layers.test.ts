@@ -9,9 +9,15 @@ const board4 = withCopperCount(board2, 4)
 describe("explodeLayers", () => {
   it("lists every physical layer of a plain two-layer board, front to back", () => {
     const layers = explodeLayers(board2)
-    expect(layers.map((l) => l.id)).toEqual(["F.SilkS", "F.Paste", "F.Mask", "F.Cu", "dielectric 1", "B.Cu", "B.Mask", "B.Paste", "B.SilkS"])
+    expect(layers.filter((l) => l.kind !== "component").map((l) => l.id)).toEqual(["F.SilkS", "F.Paste", "F.Mask", "F.Cu", "dielectric 1", "B.Cu", "B.Mask", "B.Paste", "B.SilkS"])
     expect(layers.find((l) => l.id === "F.Cu")?.copperLayer).toBe("top")
     expect(layers.find((l) => l.id === "B.Cu")?.copperLayer).toBe("bottom")
+  })
+
+  it("adds a side's placed parts as their own row, outside the physical stack", () => {
+    const layers = explodeLayers(board2)
+    expect(layers[0]).toMatchObject({ id: "parts-top", kind: "component", meshName: "parts-top" })
+    expect(layers.at(-1)).toMatchObject({ id: "parts-bottom", kind: "component", meshName: "parts-bottom" })
   })
 
   it("includes every inner copper layer and the dielectric either side of it for a four-layer board", () => {
@@ -32,7 +38,7 @@ describe("explodeLayers", () => {
   it("gives an inner copper layer and a dielectric their own mesh name, distinct from every other layer's", () => {
     const layers = explodeLayers(board4)
     const meshNames = layers.map((l) => l.meshName)
-    expect(new Set(meshNames).size).toBe(new Set(["mask-top", "copper-top", "dielectric 1", "In1.Cu", "dielectric 2", "In2.Cu", "dielectric 3", "copper-bottom", "mask-bottom"]).size)
+    expect(new Set(meshNames).size).toBe(new Set(["parts-top", "mask-top", "copper-top", "dielectric 1", "In1.Cu", "dielectric 2", "In2.Cu", "dielectric 3", "copper-bottom", "mask-bottom", "parts-bottom"]).size)
     expect(meshNames).toContain("In1.Cu")
     expect(meshNames).toContain("In2.Cu")
   })
@@ -43,6 +49,12 @@ describe("explodeStackPlan", () => {
     const plan = explodeStackPlan(explodeLayers(board2), board2.thickness)
     expect(plan.map((p) => p.meshName)).toEqual(["mask-top", "copper-top", "dielectric 1", "copper-bottom", "mask-bottom"])
     expect(plan.map((p) => p.rank)).toEqual([2, 1, 0, -1, -2])
+  })
+
+  it("leaves a side's placed parts out of the plan, so they don't compress the physical layers' own spread", () => {
+    const plan = explodeStackPlan(explodeLayers(board2), board2.thickness)
+    expect(plan.map((p) => p.meshName)).not.toContain("parts-top")
+    expect(plan.map((p) => p.meshName)).not.toContain("parts-bottom")
   })
 
   it("keeps the outermost rank at the same explode offset whatever the layer count, so an eight-layer board explodes no further than a two-layer one", () => {

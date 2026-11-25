@@ -10,7 +10,7 @@ import type { ComponentInstance, CopperLayer, Model3D, Project } from "../../mod
 import { bigBoard, projectFileOf } from "../../store/analysis"
 import { disposeShapes, packFills, shapesFrom, type BoardBuildReply, type BoardBuildRequest } from "./boardTransfer"
 import { buildExplodedStack, type ExplodedStackBuild } from "./explodeStack"
-import { EXPLODE_XRAY_COLOR, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId } from "./explodeLayers"
+import { EXPLODE_XRAY_COLOR, PARTS_BOTTOM_MESH, PARTS_TOP_MESH, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId } from "./explodeLayers"
 import { netHighlightGeometry, type NetHighlightInput } from "./netHighlight"
 import {
   assembleBoard,
@@ -437,7 +437,7 @@ export class BoardScene {
       } else if (!holder) {
         const model = this.placedModel(project, c)
         if (!model) continue
-        const side = this.parts.getObjectByName(c.pcb.side === "bottom" ? "parts-bottom" : "parts-top")
+        const side = this.parts.getObjectByName(c.pcb.side === "bottom" ? PARTS_BOTTOM_MESH : PARTS_TOP_MESH)
         side?.add(partModel(project, c, model, this.shared))
         changed = true
       }
@@ -629,11 +629,20 @@ export class BoardScene {
     }
     // A part sits on its side's face, so it travels exactly as far as that face's own outermost layer (rank ±maxRank, the
     // silkscreen) - not fixed in place while the stack pulls out from under it, which read as the part floating free of its
-    // own side, or, on the far side, as the layers passing a part that never moved poking straight through them.
-    const partsTop = this.parts?.getObjectByName("parts-top")
-    const partsBottom = this.parts?.getObjectByName("parts-bottom")
-    if (partsTop) partsTop.position.z = gap * explodeOffset(maxRank, maxRank)
-    if (partsBottom) partsBottom.position.z = gap * explodeOffset(-maxRank, maxRank)
+    // own side, or, on the far side, as the layers passing a part that never moved poking straight through them. A side's
+    // parts are also their own stackup row now (`PARTS_TOP_MESH`/`PARTS_BOTTOM_MESH`, outside this `plan`: explodeStackPlan
+    // skips them so they don't compress every physical layer's spread), so they isolate and hide the same way any layer does.
+    const spread = gap * explodeOffset(maxRank, maxRank)
+    const partsTop = this.parts?.getObjectByName(PARTS_TOP_MESH)
+    const partsBottom = this.parts?.getObjectByName(PARTS_BOTTOM_MESH)
+    if (partsTop) {
+      partsTop.position.z = spread
+      partsTop.visible = visible(PARTS_TOP_MESH)
+    }
+    if (partsBottom) {
+      partsBottom.position.z = -spread
+      partsBottom.visible = visible(PARTS_BOTTOM_MESH)
+    }
     // mask-top, mask-bottom and the exposed copper go X-ray gold with the rest of the stack once it's shown pulled apart or a
     // layer isolated, their real materials back the moment it's collapsed and whole again (the X-ray look is the exploded
     // view's own, not the board's).
@@ -660,15 +669,25 @@ export class BoardScene {
     // a layer isolated.
     const substrateHoles = group.getObjectByName("substrate-holes")
     if (substrateHoles) substrateHoles.visible = !breakdown && this.hiddenLayers.size === 0
-    // The plated barrels and tented vias' plugs span the whole stack: once it's pulled apart they'd stretch unrealistically, so
-    // they fade from view instead, close to collapsed. A barrel's plating and a tent's cap belong to the copper and mask
-    // layers they connect, which aren't in this `plan` loop to fade with - hiding any layer by hand left them floating with
-    // nothing around them to explain what they were (the "ghost" dots of a fully hidden stack).
-    const showConnectors = this.explode < 0.04 && !this.isolatedLayer && this.hiddenLayers.size === 0
+    // The plated barrels and tented vias' plugs span the whole stack, so pulling it apart stretches them into the long rods
+    // that tie the layers together, rather than fading them out: both meshes are built centred on the board's own mid-plane
+    // (buildBoard.ts), so scaling the whole mesh along Z keeps every via centred and just carries its ends out to meet
+    // whatever the outermost layer's current spread is. A barrel's plating and a tent's cap still belong to the copper and
+    // mask layers they connect, which aren't in this `plan` loop to hide with - hiding any layer by hand, or isolating one,
+    // still takes them down with it (the "ghost" dots of a fully hidden stack otherwise).
+    const showConnectors = !this.isolatedLayer && this.hiddenLayers.size === 0
+    const halfThickness = project.board.thickness / 2
+    const stretch = halfThickness > 0 ? (halfThickness + spread) / halfThickness : 1
     const barrels = group.getObjectByName("barrels")
     const tents = group.getObjectByName("via-tents")
-    if (barrels) barrels.visible = showConnectors
-    if (tents) tents.visible = showConnectors
+    if (barrels) {
+      barrels.visible = showConnectors
+      barrels.scale.z = stretch
+    }
+    if (tents) {
+      tents.visible = showConnectors
+      tents.scale.z = stretch
+    }
     this.rebuildHighlight()
   }
 
@@ -992,7 +1011,11 @@ export class BoardScene {
     this.raycaster.setFromCamera(ndc, this.camera)
     let id: string | null = null
     if (this.parts?.visible) {
-      const hit = this.raycaster.intersectObject(this.parts, true)[0]
+      // Raycasting doesn't skip an invisible object on its own, so with a side isolated or hidden from the Explode panel,
+      // only intersect the subgroup (parts-top, parts-bottom) that's actually shown - the other's holders are still there,
+      // just not drawn, and a click through them would still pick one.
+      const sides = this.parts.children.filter((g) => g.visible)
+      const hit = this.raycaster.intersectObjects(sides, true)[0]
       let o: THREE.Object3D | null = hit?.object ?? null
       while (o && !o.userData.componentId) o = o.parent
       id = (o?.userData.componentId as string | undefined) ?? null
