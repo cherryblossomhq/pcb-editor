@@ -131,7 +131,11 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
           const thickness = layer.thickness !== undefined ? `${layer.thickness.toFixed(3)} mm` : "—"
           const hint = [layer.material, layer.epsilonR !== undefined ? `εr ${layer.epsilonR}` : null, layer.lossTangent !== undefined ? `tan δ ${layer.lossTangent}` : null].filter(Boolean).join(" · ")
           return (
-            <li key={layer.id} className={`flex items-center gap-2 rounded-[6px] px-1.5 py-1 ${isIsolated ? "bg-chrome" : ""}`}>
+            <li
+              key={layer.id}
+              className={`flex items-center gap-2 rounded-[6px] px-1.5 py-1 ${isIsolated ? "bg-chrome" : ""}`}
+              onMouseEnter={() => scene?.previewLayer(layer.meshName)}
+            >
               <Tooltip label={`${layer.label} — ${thickness}`} hint={hint || layer.tag}>
                 <span className="flex min-w-0 flex-1 items-center gap-2" tabIndex={0}>
                   <span

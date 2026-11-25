@@ -506,21 +506,33 @@ export class BoardScene {
   setIsolatedLayer(id: ExplodeLayerId | null) {
     this.isolatedLayer = id
     this.applyExplode()
-    if (id) this.flyToIsolated(id)
+    if (id) this.flyToLayer(id)
     this.requestRender()
   }
 
+  /** Fly the camera in to frame a stackup row alone, same move `setIsolatedLayer` makes on a click, just without hiding
+   * anything else or changing what's isolated - for a hover in the panel, as the pro stackup viewers this is built to match
+   * do while a reader's pointer runs down their own layer list. A no-op for a layer with no mesh yet (the lazy dielectric and
+   * inner-copper breakdown builds only once the stack is actually pulled apart or a layer isolated) or one currently hidden. */
+  previewLayer(id: ExplodeLayerId) {
+    this.flyToLayer(id)
+  }
+
+  private meshFor(meshName: string): THREE.Object3D | undefined {
+    return this.board?.group.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName) ?? this.parts?.getObjectByName(meshName)
+  }
+
   /** Animate the camera in to fill the view with the layer named `meshName` alone, looking straight down on it (up, for a
-   * layer that reads from underneath: mask-bottom, copper-bottom). Read after `applyExplode` has moved the mesh, so the box
-   * is where it now sits, pulled apart or not. Free to orbit from the moment it lands, same as any other camera move here. */
-  private flyToIsolated(meshName: string) {
-    const group = this.board?.group
-    const mesh = group?.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName)
-    if (!mesh) return
+   * layer that reads from underneath: mask-bottom, copper-bottom, a side's parts on the back). Read after `applyExplode` has
+   * moved the mesh, so the box is where it now sits, pulled apart or not. Free to orbit from the moment it lands, same as any
+   * other camera move here. */
+  private flyToLayer(meshName: string) {
+    const mesh = this.meshFor(meshName)
+    if (!mesh?.visible) return
     const box = new THREE.Box3().setFromObject(mesh)
     if (box.isEmpty()) return
-    const dir = meshName === "mask-bottom" || meshName === "copper-bottom" ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1)
-    this.viewDirection(dir, true, false, box)
+    const fromBelow = meshName === "mask-bottom" || meshName === "copper-bottom" || meshName === PARTS_BOTTOM_MESH
+    this.viewDirection(new THREE.Vector3(0, 0, fromBelow ? -1 : 1), true, false, box)
   }
 
   setLayerHidden(id: ExplodeLayerId, hidden: boolean) {
