@@ -633,13 +633,19 @@ export class BoardScene {
     if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials[1]
     if (copperTop) copperTop.material = copperMaterial
     if (copperBottom) copperBottom.material = copperMaterial
-    // Its own top and bottom faces never draw (mask always covers them, flush - "hidden" in buildBoard.ts), on the assumption
-    // that mask and copper are always there to cover it. Hiding either by hand breaks that: what's left of the substrate is
-    // only its outer edge and the bare drilled-hole walls inside it, poking through with nothing solid around them, which read
-    // as stray flecks rather than a board. Hide the whole thing once any layer is, same as it already does once the stack is
-    // pulled apart or a layer isolated.
+    // The board's own outer edge and cutouts stay visible like a bare board, hidden only the way the whole stack already was
+    // (pulled apart or a layer isolated) - hiding a layer by hand never takes it down, or hiding "Top mask" left nothing of the
+    // board on screen at all, just the exposed copper and barrels floating with no board under them.
     const substrate = group.getObjectByName("substrate")
-    if (substrate) substrate.visible = !breakdown && this.hiddenLayers.size === 0
+    if (substrate) substrate.visible = !breakdown
+    // A drilled hole's own wall is a different story: its top and bottom faces never draw (mask or copper always covers them,
+    // flush - "hidden" in buildBoard.ts), on the assumption that one of those two is always there to cover it. Hiding both by
+    // hand breaks that: the hole's bare wall pokes through with nothing solid around its opening, which reads as a stray fleck
+    // rather than a hole in a board. It's split into its own mesh (`substrate-holes`, buildBoard.ts) so hiding it doesn't take
+    // the board's own edge down with it - hide it once any layer is, same as it already does once the stack is pulled apart or
+    // a layer isolated.
+    const substrateHoles = group.getObjectByName("substrate-holes")
+    if (substrateHoles) substrateHoles.visible = !breakdown && this.hiddenLayers.size === 0
     // The plated barrels and tented vias' plugs span the whole stack: once it's pulled apart they'd stretch unrealistically, so
     // they fade from view instead, close to collapsed. A barrel's plating and a tent's cap belong to the copper and mask
     // layers they connect, which aren't in this `plan` loop to fade with - hiding any layer by hand left them floating with

@@ -80,6 +80,7 @@ export interface GeometryData {
 
 export interface BoardShapesData {
   substrate: GeometryData
+  substrateHoles: GeometryData | null
   top: GeometryData
   bottom: GeometryData
   copperTop: GeometryData | null
@@ -111,6 +112,7 @@ export async function shapesData(shapes: BoardShapes, bitmap: (picture: BoardPic
   const side = async (s: BoardShapes["sides"]["top"]) => ({ albedo: await bitmap(s.albedo), surface: await bitmap(s.surface) })
   const data: BoardShapesData = {
     substrate: geometryData(shapes.substrate),
+    substrateHoles: geometry(shapes.substrateHoles),
     top: geometryData(shapes.top),
     bottom: geometryData(shapes.bottom),
     copperTop: geometry(shapes.copperTop),
@@ -122,7 +124,7 @@ export async function shapesData(shapes: BoardShapes, bitmap: (picture: BoardPic
     placedCount: shapes.placedCount,
   }
   const buffers = new Set<ArrayBufferLike>()
-  for (const g of [data.substrate, data.top, data.bottom, data.copperTop, data.copperBottom, data.barrels, data.tents]) {
+  for (const g of [data.substrate, data.substrateHoles, data.top, data.bottom, data.copperTop, data.copperBottom, data.barrels, data.tents]) {
     if (!g) continue
     for (const a of Object.values(g.attributes)) buffers.add(a.array.buffer)
     if (g.index) buffers.add(g.index.buffer)
@@ -136,6 +138,7 @@ export function shapesFrom(d: BoardShapesData): BoardShapes {
   const geometry = (g: GeometryData | null) => (g ? geometryFrom(g) : null)
   return {
     substrate: geometryFrom(d.substrate),
+    substrateHoles: geometry(d.substrateHoles),
     top: geometryFrom(d.top),
     bottom: geometryFrom(d.bottom),
     copperTop: geometry(d.copperTop),
@@ -150,7 +153,7 @@ export function shapesFrom(d: BoardShapesData): BoardShapes {
 
 /** Free shapes that are not shown: a later build replaced them, or the scene is gone. */
 export function disposeShapes(shapes: BoardShapes) {
-  for (const g of [shapes.substrate, shapes.top, shapes.bottom, shapes.copperTop, shapes.copperBottom, shapes.barrels, shapes.tents]) g?.dispose()
+  for (const g of [shapes.substrate, shapes.substrateHoles, shapes.top, shapes.bottom, shapes.copperTop, shapes.copperBottom, shapes.barrels, shapes.tents]) g?.dispose()
   for (const p of [shapes.sides.top.albedo, shapes.sides.top.surface, shapes.sides.bottom.albedo, shapes.sides.bottom.surface, shapes.drills]) {
     if (typeof ImageBitmap !== "undefined" && p instanceof ImageBitmap) p.close()
   }

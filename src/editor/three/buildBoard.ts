@@ -336,8 +336,12 @@ export function placedComponents(project: Project): ComponentInstance[] {
  * together (`assembleBoard`).
  */
 export interface BoardShapes {
-  /** The board's walls: its outline's and its drills'. */
+  /** The board's own walls: its outer edge and any cutouts, with no drilled hole in them. */
   substrate: THREE.BufferGeometry
+  /** A drilled hole's wall, split from `substrate` so it alone can be hidden (`boardScene.ts`): every accepted hole's in the
+   * few-drill path, cut straight from the slab; only a bare or tented one's in the many-drill path, where a plated barrel
+   * covers the rest and the others never got a wall of their own. */
+  substrateHoles: THREE.BufferGeometry | null
   /** The faces, which the drawings go on. */
   top: THREE.BufferGeometry
   bottom: THREE.BufferGeometry
@@ -422,27 +426,39 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
     accepted.push(h)
   }
   const cutInGeometry = accepted.length <= DRILLS_IN_GEOMETRY
+  // A pristine copy of the outline, taken before any drilled hole is cut into it: the board's own edge and cutouts, which stay
+  // there to see like a bare board, even with every layer hidden by hand (`substrate`, below). The drilled holes go in a mesh
+  // of their own (`substrateHoles`) so the exploded view can hide just their walls - the "ticks" nothing otherwise covers once
+  // a layer is off - without taking the board's edge down with them (`boardScene.ts`).
+  const outlineForEdge = cutInGeometry ? outlines.map((s) => s.clone()) : null
   if (cutInGeometry) for (const h of accepted) shapeOf(h.x, h.y).holes.push(h.slot ? capsule(h.slot[0], h.slot[1], h.r) : circlePath(h.x, h.y, h.r))
   const tented = new Set(project.vias.filter((v) => !v.kind && viaTentedOn(project.rules, v, "top") && viaTentedOn(project.rules, v, "bottom")).map((v) => `${v.x},${v.y}`))
 
   // Walls (outline edge and hole walls) in FR4; caps replaced by textured faces. With many drills the walls are built from the rings: the outline's,
   // and those of the drills whose wall shows (a bare one, or a tented via's under its plug; a plated barrel covers the rest).
   let substrate: THREE.BufferGeometry
+  let substrateHoles: THREE.BufferGeometry | null
   if (cutInGeometry) {
-    substrate = new THREE.ExtrudeGeometry(outline, { depth: t, bevelEnabled: false, curveSegments: 28 })
+    substrate = new THREE.ExtrudeGeometry(outlineForEdge!, { depth: t, bevelEnabled: false, curveSegments: 28 })
     substrate.translate(0, 0, -t / 2)
+    const holeRings = accepted.map((h) => ringWalls(drillRing(h), -t / 2, t / 2, true))
+    substrateHoles = holeRings.length ? mergeGeometries(holeRings, false) : null
+    for (const g of holeRings) g.dispose()
   } else {
     const rings: THREE.BufferGeometry[] = []
     for (const sh of outline) {
       const { shape, holes: cut } = sh.extractPoints(28)
       rings.push(ringWalls(shape, -t / 2, t / 2, false), ...cut.map((c) => ringWalls(c, -t / 2, t / 2, true)))
     }
-    for (const h of accepted) if (h.bare || tented.has(`${h.x},${h.y}`)) rings.push(ringWalls(drillRing(h), -t / 2, t / 2, true))
     substrate = mergeGeometries(rings, false) ?? new THREE.BufferGeometry()
     for (const g of rings) g.dispose()
     // The walls' material is the mesh's second, as the extruded slab's walls are.
     substrate.clearGroups()
     substrate.addGroup(0, substrate.attributes.position?.count ?? 0, 1)
+
+    const holeRings = accepted.filter((h) => h.bare || tented.has(`${h.x},${h.y}`)).map((h) => ringWalls(drillRing(h), -t / 2, t / 2, true))
+    substrateHoles = holeRings.length ? mergeGeometries(holeRings, false) : null
+    for (const g of holeRings) g.dispose()
   }
   const painted = paintBoardSides({ project, placed, padsByComponent, fills })
   const drills = cutInGeometry ? null : drillMask(b, accepted)
@@ -514,6 +530,7 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
   }
   return {
     substrate,
+    substrateHoles,
     top,
     bottom,
     copperTop: merged(copperBySide.top),
@@ -536,6 +553,14 @@ export function assembleBoard(project: Project, shapes: BoardShapes, shared: Sha
   walls.castShadow = true
   walls.receiveShadow = true
   group.add(walls)
+
+  if (shapes.substrateHoles) {
+    const holeWalls = new THREE.Mesh(shapes.substrateHoles, shared.edge)
+    holeWalls.name = "substrate-holes"
+    holeWalls.castShadow = true
+    holeWalls.receiveShadow = true
+    group.add(holeWalls)
+  }
 
   const drills = shapes.drills ? pictureTexture(shapes.drills, false, 1) : null
   const textures: BoardTextureSet = sideTextures(shapes.sides, anisotropy, drills ? [drills] : [])
