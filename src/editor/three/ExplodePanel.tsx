@@ -43,19 +43,27 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
     scene?.setExplode(v, animate)
   }
 
+  // Both read and write through the updater's own previous state, not the `isolated`/`hidden` this closure captured at
+  // render time: two clicks in quick succession (two eye icons, one after another, before React re-renders between them)
+  // otherwise both start from the same stale state, and the second click's setState silently overwrites the first's — the
+  // scene received every click correctly, but the panel's own checkmarks fell out of step with it.
   const toggleIsolate = (meshName: string) => {
-    const next = isolated === meshName ? null : meshName
-    setIsolatedState(next)
-    scene?.setIsolatedLayer(next)
+    setIsolatedState((prev) => {
+      const next = prev === meshName ? null : meshName
+      scene?.setIsolatedLayer(next)
+      return next
+    })
   }
 
   const toggleHidden = (meshName: string) => {
-    const was = hidden.has(meshName)
-    const next = new Set(hidden)
-    if (was) next.delete(meshName)
-    else next.add(meshName)
-    setHiddenState(next)
-    scene?.setLayerHidden(meshName, !was)
+    setHiddenState((prev) => {
+      const was = prev.has(meshName)
+      const next = new Set(prev)
+      if (was) next.delete(meshName)
+      else next.add(meshName)
+      scene?.setLayerHidden(meshName, !was)
+      return next
+    })
   }
 
   const pickNet = (id: string) => {

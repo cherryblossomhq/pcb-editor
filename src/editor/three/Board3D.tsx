@@ -231,9 +231,13 @@ export function Board3D() {
                 </select>
               </div>
             )}
-
-            {explodeOpen && project && <ExplodePanel project={project} scene={sceneRef.current} />}
           </div>
+
+          {explodeOpen && project && (
+            <div className={`pointer-events-none absolute ${AT_RIGHT} top-[132px] z-10`}>
+              <ExplodePanel project={project} scene={sceneRef.current} />
+            </div>
+          )}
 
           {stepNotice && (
             <div role="status" className={`absolute ${AT_LEFT} top-14 z-10 max-w-[340px] rounded-[10px] bg-ink px-3 py-2 text-[12.5px] text-surface shadow-lg`}>

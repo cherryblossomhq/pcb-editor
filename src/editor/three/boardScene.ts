@@ -494,11 +494,26 @@ export class BoardScene {
     this.requestRender()
   }
 
-  /** Hide every layer but `id`, to orbit it alone; null shows every layer again (its own eye toggle aside). */
+  /** Hide every layer but `id`, to orbit it alone, and fly the camera in to frame it, as the pro stackup viewers this is
+   * built to match do; null shows every layer again (its own eye toggle aside), with the camera left where it is. */
   setIsolatedLayer(id: ExplodeLayerId | null) {
     this.isolatedLayer = id
     this.applyExplode()
+    if (id) this.flyToIsolated(id)
     this.requestRender()
+  }
+
+  /** Animate the camera in to fill the view with the layer named `meshName` alone, looking straight down on it (up, for a
+   * layer that reads from underneath: mask-bottom, copper-bottom). Read after `applyExplode` has moved the mesh, so the box
+   * is where it now sits, pulled apart or not. Free to orbit from the moment it lands, same as any other camera move here. */
+  private flyToIsolated(meshName: string) {
+    const group = this.board?.group
+    const mesh = group?.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName)
+    if (!mesh) return
+    const box = new THREE.Box3().setFromObject(mesh)
+    if (box.isEmpty()) return
+    const dir = meshName === "mask-bottom" || meshName === "copper-bottom" ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1)
+    this.viewDirection(dir, true, false, box)
   }
 
   setLayerHidden(id: ExplodeLayerId, hidden: boolean) {
@@ -803,12 +818,17 @@ export class BoardScene {
     this.key.shadow.needsUpdate = true
   }
 
-  private fitDistance(): number {
-    const size = this.bounds.getSize(new THREE.Vector3())
+  /** How far back the camera must sit to frame `box`, at its own field of view. */
+  private fitDistanceOf(box: THREE.Box3): number {
+    const size = box.getSize(new THREE.Vector3())
     const radius = Math.max(0.5 * Math.hypot(size.x, size.y, size.z), 5)
     const vFov = THREE.MathUtils.degToRad(FOV)
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect)
     return (radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.06
+  }
+
+  private fitDistance(): number {
+    return this.fitDistanceOf(this.bounds)
   }
 
   view(preset: CameraPreset, animate = true) {
@@ -817,11 +837,15 @@ export class BoardScene {
     else this.viewDirection(HOME_DIR.clone(), animate, true)
   }
 
-  /** Look at the board from `dir` (pointing from the board towards the camera). */
-  viewDirection(dir: THREE.Vector3, animate = true, refit = false) {
-    const center = this.bounds.getCenter(new THREE.Vector3())
-    const target = refit ? center : this.controls.target.clone()
-    const dist = refit ? this.fitDistance() : Math.max(this.camera.position.distanceTo(this.controls.target), this.fitDistance() * 0.3)
+  /**
+   * Look at the board from `dir` (pointing from the board towards the camera); with `frame`, at a box of its own instead of
+   * the whole board's (the exploded view's `flyToIsolated`, framing one isolated layer alone). Framing is never sticky: this
+   * only sets where the camera starts, and the orbit controls are free the moment it lands, exactly as any other call here.
+   */
+  viewDirection(dir: THREE.Vector3, animate = true, refit = false, frame?: THREE.Box3) {
+    const center = (frame ?? this.bounds).getCenter(new THREE.Vector3())
+    const target = frame || refit ? center : this.controls.target.clone()
+    const dist = frame ? this.fitDistanceOf(frame) : refit ? this.fitDistance() : Math.max(this.camera.position.distanceTo(this.controls.target), this.fitDistance() * 0.3)
     const d = dir.clone().normalize()
     // Straight down/up is a pole for z-up orbiting; nudge so the board's north stays up.
     if (Math.abs(d.z) > 0.9995) d.set(0, d.z > 0 ? -0.002 : 0.002, Math.sign(d.z)).normalize()
