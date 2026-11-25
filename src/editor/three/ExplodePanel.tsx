@@ -38,8 +38,17 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
 
   const layers = useMemo(() => explodeLayers(project.board), [project.board])
 
-  const applyExplode = (v: number, animate = true) => {
+  // Collapse and Explode both mean "show the whole stack", so they drop an isolated layer too (`clearIsolate`): leaving one
+  // isolated meant Collapse pulled the layers back together but still showed that one layer alone, gold and flat, since
+  // isolating is what puts the view in its X-ray look in the first place, not just the explode amount being past zero.
+  // Dragging the slider itself doesn't clear it: nudging the amount while looking at an isolated layer shouldn't suddenly
+  // snap back to the whole board.
+  const applyExplode = (v: number, animate = true, clearIsolate = false) => {
     setExplodeState(v)
+    if (clearIsolate) {
+      setIsolatedState(null)
+      scene?.setIsolatedLayer(null)
+    }
     scene?.setExplode(v, animate)
   }
 
@@ -86,11 +95,11 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
       <div className="flex flex-col gap-1.5">
         <span className="font-[600] text-ink">Explode</span>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" className="shrink-0 px-2 text-[12px]" onClick={() => applyExplode(0)}>
+          <Button variant="ghost" className="shrink-0 px-2 text-[12px]" onClick={() => applyExplode(0, true, true)}>
             Collapse
           </Button>
           <Slider label="Explode amount" value={explode} onChange={(v) => applyExplode(v, false)} />
-          <Button variant="ghost" className="shrink-0 px-2 text-[12px]" onClick={() => applyExplode(1)}>
+          <Button variant="ghost" className="shrink-0 px-2 text-[12px]" onClick={() => applyExplode(1, true, true)}>
             Explode
           </Button>
         </div>
