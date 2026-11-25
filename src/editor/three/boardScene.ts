@@ -560,11 +560,15 @@ export class BoardScene {
     const board = this.board
     if (!board || this.xrayFor === board) return
     this.clearXray()
-    const tint = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, color: EXPLODE_XRAY_COLOR, roughness: 0.55, metalness: 0.12 })
+    // Pulling a layer away from the stack (or isolating it) exposes its back, which the board's own flat-plane materials
+    // never render (they're only ever seen from the one side a collapsed board shows): double-sided here, same as the
+    // lazily-built inner-copper plane in explodeStack.ts, or a layer orbited from behind just disappears.
+    const tint = (map: THREE.Texture) =>
+      new THREE.MeshStandardMaterial({ map, color: EXPLODE_XRAY_COLOR, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide })
     this.xray = {
       maskTop: tint(board.textures.top.albedo),
       maskBottom: tint(board.textures.bottom.albedo),
-      copper: new THREE.MeshStandardMaterial({ color: EXPLODE_XRAY_COLOR, roughness: 0.3, metalness: 0.3 }),
+      copper: new THREE.MeshStandardMaterial({ color: EXPLODE_XRAY_COLOR, roughness: 0.3, metalness: 0.3, side: THREE.DoubleSide }),
     }
     this.xrayFor = board
   }

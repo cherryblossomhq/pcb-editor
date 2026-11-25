@@ -9,6 +9,8 @@ import { netCopper } from "../pcb/hitIndex"
 import type { BoardScene } from "./boardScene"
 import { explodeLayers, type ExplodeLayerId, type ExplodeLayerInfo } from "./explodeLayers"
 
+const ALL_NETS = "*"
+
 const shell = "pointer-events-auto flex w-[300px] flex-col gap-3 rounded-[10px] border border-line bg-surface/95 p-3 text-[12.5px] shadow-float backdrop-blur"
 
 /** A swatch bar's height, mm scaled to pixels, floored so a layer with no thickness of its own (silk, paste) still reads as a
@@ -77,6 +79,10 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
 
   const pickNet = (id: string) => {
     setNetId(id)
+    if (id === ALL_NETS) {
+      scene?.setHighlightNet({ traces: project.traces, vias: project.vias })
+      return
+    }
     if (!id || !pcb) {
       scene?.setHighlightNet(null)
       return
@@ -142,6 +148,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
         <span className="font-[600] text-ink">Routing</span>
         <select aria-label="Highlight a net" className="field h-8" value={netId} onChange={(e) => pickNet(e.target.value)}>
           <option value="">None</option>
+          <option value={ALL_NETS}>All nets</option>
           {nets.map((n) => (
             <option key={n.id} value={n.id}>
               {n.name}
