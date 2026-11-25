@@ -649,9 +649,20 @@ export function partModel(project: Project, c: ComponentInstance, model: THREE.G
 export function buildParts(project: Project, model: (c: ComponentInstance) => THREE.Group | null, shared: SharedMaterials): THREE.Group {
   const parts = new THREE.Group()
   parts.name = "parts"
+  // Split by side, not just listed, so the exploded view can move a side's parts with its own outermost layer
+  // (boardScene.ts's applyExplode): a part sits on the board's face, not at its centre, so it has to travel exactly as far as
+  // that face's silkscreen does, or it reads as floating free of its own side (or, as the layers pass its fixed spot, as
+  // poking through the ones that moved past it).
+  const top = new THREE.Group()
+  top.name = "parts-top"
+  const bottom = new THREE.Group()
+  bottom.name = "parts-bottom"
+  parts.add(top, bottom)
   for (const c of placedComponents(project)) {
     const m = model(c)
-    if (m) parts.add(partModel(project, c, m, shared))
+    if (!m) continue
+    const holder = partModel(project, c, m, shared)
+    ;(c.pcb.side === "bottom" ? bottom : top).add(holder)
   }
   return parts
 }

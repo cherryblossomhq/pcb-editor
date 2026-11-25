@@ -415,23 +415,30 @@ export class BoardScene {
     this.reportModels(project)
   }
 
+  /** Every placed holder, across both the top and bottom side's subgroup (`buildParts` in buildBoard.ts splits them so the
+   * exploded view can move a side's parts with its own outermost layer). */
+  private partHolders(): THREE.Object3D[] {
+    return this.parts ? this.parts.children.flatMap((g) => g.children) : []
+  }
+
   /** Add the models whose files have been read since the parts were built, and drop any forgotten (retried), without rebuilding the rest. */
   private refreshModels = () => {
     this.modelsFrame = 0
     const project = this.last?.project
     if (!project || !this.parts || this.disposed) return
-    const held = new Map(this.parts.children.map((h) => [h.userData.componentId as string, h]))
+    const held = new Map(this.partHolders().map((h) => [h.userData.componentId as string, h]))
     let changed = false
     for (const c of placedComponents(project)) {
       const holder = held.get(c.id)
       if (holder && !this.modelReady(project, c)) {
-        this.parts.remove(holder)
+        holder.removeFromParent()
         disposeGeometries(holder)
         changed = true
       } else if (!holder) {
         const model = this.placedModel(project, c)
         if (!model) continue
-        this.parts.add(partModel(project, c, model, this.shared))
+        const side = this.parts.getObjectByName(c.pcb.side === "bottom" ? "parts-bottom" : "parts-top")
+        side?.add(partModel(project, c, model, this.shared))
         changed = true
       }
     }
@@ -620,6 +627,13 @@ export class BoardScene {
       mesh.position.z = gap * explodeOffset(p.rank, maxRank)
       mesh.visible = lazy && !own ? breakdown && visible(p.meshName) : visible(p.meshName)
     }
+    // A part sits on its side's face, so it travels exactly as far as that face's own outermost layer (rank ±maxRank, the
+    // silkscreen) - not fixed in place while the stack pulls out from under it, which read as the part floating free of its
+    // own side, or, on the far side, as the layers passing a part that never moved poking straight through them.
+    const partsTop = this.parts?.getObjectByName("parts-top")
+    const partsBottom = this.parts?.getObjectByName("parts-bottom")
+    if (partsTop) partsTop.position.z = gap * explodeOffset(maxRank, maxRank)
+    if (partsBottom) partsBottom.position.z = gap * explodeOffset(-maxRank, maxRank)
     // mask-top, mask-bottom and the exposed copper go X-ray gold with the rest of the stack once it's shown pulled apart or a
     // layer isolated, their real materials back the moment it's collapsed and whole again (the X-ray look is the exploded
     // view's own, not the board's).
@@ -747,7 +761,7 @@ export class BoardScene {
       this.selectionBox = null
     }
     if (!this.selectedId || !this.parts) return
-    const holder = this.parts.children.find((c) => c.userData.componentId === this.selectedId)
+    const holder = this.partHolders().find((c) => c.userData.componentId === this.selectedId)
     const box = holder ? partBox(holder) : this.courtyardBox(this.selectedId)
     if (!box || box.isEmpty()) return
     box.expandByScalar(0.25)
