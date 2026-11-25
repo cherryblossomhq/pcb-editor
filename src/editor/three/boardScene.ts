@@ -633,11 +633,18 @@ export class BoardScene {
     if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials[1]
     if (copperTop) copperTop.material = copperMaterial
     if (copperBottom) copperBottom.material = copperMaterial
+    // Its own top and bottom faces never draw (mask always covers them, flush - "hidden" in buildBoard.ts), on the assumption
+    // that mask and copper are always there to cover it. Hiding either by hand breaks that: what's left of the substrate is
+    // only its outer edge and the bare drilled-hole walls inside it, poking through with nothing solid around them, which read
+    // as stray flecks rather than a board. Hide the whole thing once any layer is, same as it already does once the stack is
+    // pulled apart or a layer isolated.
     const substrate = group.getObjectByName("substrate")
-    if (substrate) substrate.visible = !breakdown
+    if (substrate) substrate.visible = !breakdown && this.hiddenLayers.size === 0
     // The plated barrels and tented vias' plugs span the whole stack: once it's pulled apart they'd stretch unrealistically, so
-    // they fade from view instead, close to collapsed.
-    const showConnectors = this.explode < 0.04 && !this.isolatedLayer
+    // they fade from view instead, close to collapsed. A barrel's plating and a tent's cap belong to the copper and mask
+    // layers they connect, which aren't in this `plan` loop to fade with - hiding any layer by hand left them floating with
+    // nothing around them to explain what they were (the "ghost" dots of a fully hidden stack).
+    const showConnectors = this.explode < 0.04 && !this.isolatedLayer && this.hiddenLayers.size === 0
     const barrels = group.getObjectByName("barrels")
     const tents = group.getObjectByName("via-tents")
     if (barrels) barrels.visible = showConnectors

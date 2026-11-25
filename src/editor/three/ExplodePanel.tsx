@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Crosshair, Eye, EyeOff } from "lucide-react"
 import { boardColors } from "../../model/board"
 import type { Project } from "../../model/types"
@@ -39,6 +39,19 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
   const [netId, setNetId] = useState("")
 
   const layers = useMemo(() => explodeLayers(project.board), [project.board])
+
+  // The toolbar's own toggle just unmounts this panel - nothing else ever told the scene the exploded view had closed, so
+  // explode, isolate and every hidden layer stuck at whatever they last were: the board could come back looking like
+  // floating copper over nothing (substrate is never drawn while a layer is exploded or isolated) with no panel left to fix
+  // it from. A ref holds the latest reset so the unmount effect itself can stay mount-once and still read current state.
+  const resetSceneRef = useRef<() => void>(undefined)
+  resetSceneRef.current = () => {
+    scene?.setIsolatedLayer(null)
+    scene?.setExplode(0, false)
+    for (const layer of layers) scene?.setLayerHidden(layer.meshName, false)
+    scene?.setHighlightNet(null)
+  }
+  useEffect(() => () => resetSceneRef.current?.(), [])
 
   // Collapse and Explode both mean "show the whole stack", so they drop an isolated layer too (`clearIsolate`): leaving one
   // isolated meant Collapse pulled the layers back together but still showed that one layer alone, gold and flat, since
