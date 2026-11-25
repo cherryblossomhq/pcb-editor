@@ -159,7 +159,7 @@ function holePath(pad: WorldPad): THREE.Path {
 }
 
 /** Extruded slab, both caps and walls; z0 is the face it sits on. */
-function slab(shape: THREE.Shape, depth: number, z0: number, down: boolean, curveSegments = 20): THREE.BufferGeometry {
+export function slab(shape: THREE.Shape, depth: number, z0: number, down: boolean, curveSegments = 20): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments })
   g.translate(0, 0, down ? z0 - depth : z0)
   return g
@@ -223,7 +223,7 @@ function padCurveSegments(pad: WorldPad): number {
 }
 
 /** Geometries as one, or null for none. */
-function merged(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+export function merged(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   if (!geoms.length) return null
   // Indexed when they all are (the copper's), its shared corners kept once.
   const indexed = geoms.every((g) => g.index)
@@ -243,7 +243,7 @@ function addMesh(group: THREE.Group, geometry: THREE.BufferGeometry | null, mate
 }
 
 /** Flat face at height z with UVs spanning the board rectangle; `down` flips it to face -z. */
-function boardFace(outline: THREE.Shape | THREE.Shape[], z: number, down: boolean, bounds: { minX: number; minY: number; w: number; h: number }) {
+export function boardFace(outline: THREE.Shape | THREE.Shape[], z: number, down: boolean, bounds: { minX: number; minY: number; w: number; h: number }) {
   const g = new THREE.ShapeGeometry(outline, 32)
   const pos = g.attributes.position
   const uv = g.attributes.uv
@@ -320,7 +320,10 @@ function drillMask(b: Project["board"], drills: readonly { x: number; y: number;
 export interface BoardBuild {
   group: THREE.Group
   textures: BoardTextureSet
-  faceMaterials: THREE.Material[]
+  /** mask-top's material, mask-bottom's, and the tented vias' plugs': named, not just listed, so the exploded view can swap
+   * mask-top and mask-bottom back from its X-ray tint (`boardScene.ts`) without guessing array order; `for...of` still
+   * disposes all three. */
+  faceMaterials: [top: THREE.Material, bottom: THREE.Material, tents: THREE.Material]
   placedCount: number
 }
 
@@ -347,6 +350,26 @@ export interface BoardShapes {
   /** The drills to cut from the faces, when there are too many to cut from their geometry. */
   drills: BoardPicture | null
   placedCount: number
+}
+
+/** A board's outline as shapes to extrude or face: the pieces it is, cutouts and all, for a board with an outline of its own; the
+ * plain rounded rectangle otherwise. Shared with the exploded view's lazily-built dielectric and inner-copper layers
+ * (`explodeStack.ts`), so they follow the same board edge as the collapsed board's own substrate and faces. */
+export function boardOutlineShapes(b: Project["board"]): THREE.Shape[] {
+  const found = outlineGeometry(b)
+  const custom = found && found.rings.length ? found : null
+  if (!custom) return [roundedRect(b.x, b.y, b.width, b.height, b.cornerRadius)]
+  const ringShape = (pts: Vec2[]) => {
+    const sh = new THREE.Shape()
+    pts.forEach((q, i) => (i ? sh.lineTo(q.x, q.y) : sh.moveTo(q.x, q.y)))
+    sh.closePath()
+    return sh
+  }
+  return custom.regions.map((r) => {
+    const sh = ringShape(r.outer)
+    for (const hole of r.holes) sh.holes.push(new THREE.Path(hole.map((q) => new THREE.Vector2(q.x, q.y))))
+    return sh
+  })
 }
 
 export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
@@ -378,19 +401,7 @@ export function boardShapes(project: Project, fills: ZoneFill[]): BoardShapes {
   for (const v of project.vias) if (!v.kind) holes.push({ x: v.x, y: v.y, r: v.drill / 2 })
   for (const h of holesMounting) holes.push({ x: h.x, y: h.y, r: h.drill / 2 })
 
-  const ringShape = (pts: Vec2[]) => {
-    const sh = new THREE.Shape()
-    pts.forEach((q, i) => (i ? sh.lineTo(q.x, q.y) : sh.moveTo(q.x, q.y)))
-    sh.closePath()
-    return sh
-  }
-  const outlines: THREE.Shape[] = custom
-    ? custom.regions.map((r) => {
-        const sh = ringShape(r.outer)
-        for (const hole of r.holes) sh.holes.push(new THREE.Path(hole.map((q) => new THREE.Vector2(q.x, q.y))))
-        return sh
-      })
-    : [roundedRect(b.x, b.y, b.width, b.height, b.cornerRadius)]
+  const outlines: THREE.Shape[] = boardOutlineShapes(b)
   const outline = outlines
   const shapeOf = (x: number, y: number) => {
     if (!custom) return outlines[0]

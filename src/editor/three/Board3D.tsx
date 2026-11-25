@@ -4,7 +4,7 @@ import { downloadText, projectFileName } from "../../export/bundle"
 import { boardColors, boardFinish, DEFAULT_FINISH, DEFAULT_MASK_COLOR, defaultSilkColor, SURFACE_FINISHES } from "../../model/board"
 import { ColorField } from "../../ui/form"
 import type { SurfaceFinish } from "../../model/types"
-import { getLiveZoneFills, useFillTick, usePcbAnalysis } from "../../store/analysis"
+import { getLiveZoneFills, useFillTick } from "../../store/analysis"
 import { projectApi, useProjectStore } from "../../store/projectStore"
 import { selectionIds, uiApi, useUi } from "../../store/uiStore"
 import { IconButton } from "../../ui/controls"
@@ -47,7 +47,6 @@ export function Board3D() {
   const [showGrid, setShowGrid] = useState(true)
   const [finishOpen, setFinishOpen] = useState(false)
   const [explodeOpen, setExplodeOpen] = useState(false)
-  const pcb = usePcbAnalysis()
   const [busy, setBusy] = useState(false)
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null)
   const [building, setBuilding] = useState(false)
@@ -233,7 +232,7 @@ export function Board3D() {
               </div>
             )}
 
-            {explodeOpen && project && <ExplodePanel project={project} pcb={pcb} scene={sceneRef.current} />}
+            {explodeOpen && project && <ExplodePanel project={project} scene={sceneRef.current} />}
           </div>
 
           {stepNotice && (

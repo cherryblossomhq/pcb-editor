@@ -202,7 +202,7 @@ function drawTexts(ctx: CanvasRenderingContext2D, project: Project, layer: strin
 // ---------- layer content ----------
 
 /** Fill every copper shape on one layer with the current fill/stroke style. */
-function drawCopper(ctx: CanvasRenderingContext2D, input: PaintInput, layer: CopperLayer) {
+export function drawCopper(ctx: CanvasRenderingContext2D, input: PaintInput, layer: CopperLayer) {
   const { project, padsByComponent, fills } = input
   for (const fill of fills) {
     if (fill.layer !== layer) continue
@@ -424,6 +424,25 @@ export function paintBoardSides(input: PaintInput): { top: SidePictures; bottom:
   const b = input.project.board
   const ppm = texelsPerMm(b.width, b.height)
   return { top: paintSide(input, "top", ppm), bottom: paintSide(input, "bottom", ppm) }
+}
+
+/**
+ * An inner copper layer's own fill pattern alone, in one flat copper colour on a transparent ground, for the exploded view's
+ * lazily-built layer plane (`explodeStack.ts`): there is no mask over an inner layer to paint, and no separate exposed-copper
+ * mesh for it either, so this is simpler than `paintSide` and is never called from the board's default, collapsed build.
+ */
+export function paintCopperLayer(input: PaintInput, layer: CopperLayer, ppm: number, color: string): BoardPicture {
+  const b = input.project.board
+  const minX = b.x - b.width / 2
+  const maxY = b.y + b.height / 2
+  const w = Math.max(2, Math.round(b.width * ppm))
+  const h = Math.max(2, Math.round(b.height * ppm))
+  const { canvas, ctx } = makeCanvas(w, h)
+  ctx.setTransform(w / b.width, 0, 0, -h / b.height, -minX * (w / b.width), maxY * (h / b.height))
+  ctx.fillStyle = color
+  ctx.strokeStyle = color
+  drawCopper(ctx, input, layer)
+  return canvas
 }
 
 /** The textures of drawn sides; disposing them closes a worker's bitmaps too. */

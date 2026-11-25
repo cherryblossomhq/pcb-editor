@@ -4,10 +4,13 @@ import { pcbCourtyard } from "../../model/instances"
 import { componentModel } from "../../model/models3d"
 import { naturalCompare } from "../../lib/natural"
 import type { ZoneFill } from "../../model/pour"
-import type { ComponentInstance, Model3D, Project } from "../../model/types"
+import { boardFinish, finishMetal } from "../../model/board"
+import { copperLayers, kicadLayerName } from "../../model/stack"
+import type { ComponentInstance, CopperLayer, Model3D, Project } from "../../model/types"
 import { bigBoard, projectFileOf } from "../../store/analysis"
 import { disposeShapes, packFills, shapesFrom, type BoardBuildReply, type BoardBuildRequest } from "./boardTransfer"
-import { EXPLODE_OFFSET, type ExplodeLayerId } from "./explodeLayers"
+import { buildExplodedStack, type ExplodedStackBuild } from "./explodeStack"
+import { EXPLODE_XRAY_COLOR, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId } from "./explodeLayers"
 import { netHighlightGeometry, type NetHighlightInput } from "./netHighlight"
 import {
   assembleBoard,
@@ -104,6 +107,17 @@ export class BoardScene {
   private explodeTween: { from: number; to: number; start: number } | null = null
   private isolatedLayer: ExplodeLayerId | null = null
   private hiddenLayers = new Set<ExplodeLayerId>()
+  // The layers the board's default, collapsed build has no mesh for (every dielectric, every inner copper layer):
+  // built once, the first time the exploded view is actually used on a board (`ensureExplodedStack`), and cached by
+  // the board and fills it was built from, so a board nobody explodes never pays for it.
+  private explodedStack: ExplodedStackBuild | null = null
+  private explodedStackFor: { board: Project["board"]; fills: ZoneFill[] } | null = null
+  // The exploded view's X-ray look: mask-top, mask-bottom, copper-top and copper-bottom swap from their real materials to
+  // one warm gold tone while the stack is shown pulled apart (`applyExplode`'s `breakdown`), reusing the board's own
+  // textures so the silkscreen and copper pattern still read, just tinted. Built once per board build (`xrayFor`, keyed by
+  // the `BoardBuild` itself, which is fresh every rebuild) and disposed with it.
+  private xray: { maskTop: THREE.Material; maskBottom: THREE.Material; copper: THREE.Material } | null = null
+  private xrayFor: BoardBuild | null = null
   private highlightNet: NetHighlightInput | null = null
   private highlightGroup = new THREE.Group()
   private highlightMaterial = new THREE.MeshBasicMaterial({ color: "#6f97ff", toneMapped: false })
@@ -207,6 +221,8 @@ export class BoardScene {
       this.boardAsked++
       this.stopBuilding()
       this.clearBoard()
+      this.clearExplodedStack()
+      this.clearXray()
       this.clearParts()
       this.last = null
       this.requestRender()
@@ -492,6 +508,61 @@ export class BoardScene {
     this.requestRender()
   }
 
+  /**
+   * Build the exploded view's dielectric and inner-copper layers for the board now shown, if they haven't been already (or
+   * refresh them, if the board or its fills changed since): called from `applyExplode` only while the breakdown is actually
+   * shown (exploded past a hair, or a layer of its own isolated), so a board nobody explodes never pays for it, and a board
+   * edited while it IS shown stays in step rather than going stale or disappearing.
+   */
+  private ensureExplodedStack() {
+    const last = this.last
+    if (!last) return
+    if (this.explodedStackFor?.board === last.project.board && this.explodedStackFor.fills === last.fills) return
+    if (this.explodedStack) {
+      this.content.remove(this.explodedStack.group)
+      this.explodedStack.dispose()
+      this.explodedStack = null
+    }
+    this.explodedStack = buildExplodedStack(last.project, last.fills, this.maxAnisotropy)
+    this.explodedStackFor = { board: last.project.board, fills: last.fills }
+    this.content.add(this.explodedStack.group)
+  }
+
+  /** Drop the exploded view's lazily-built layers outright: the project is gone, or the scene is (`clearBoard`'s own callers). */
+  private clearExplodedStack() {
+    if (!this.explodedStack) return
+    this.content.remove(this.explodedStack.group)
+    this.explodedStack.dispose()
+    this.explodedStack = null
+    this.explodedStackFor = null
+  }
+
+  /** Build the exploded view's X-ray materials for the board now shown, if they haven't been already: mask-top and
+   * mask-bottom keep their real albedo texture (so the silkscreen and copper pattern still read) tinted gold, and copper-top
+   * and copper-bottom take a plain gold material of their own, so swapping to them never mutates `shared.pad`, which every
+   * board's copper-top and copper-bottom (and the next board built) share. */
+  private ensureXrayMaterials() {
+    const board = this.board
+    if (!board || this.xrayFor === board) return
+    this.clearXray()
+    const tint = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, color: EXPLODE_XRAY_COLOR, roughness: 0.55, metalness: 0.12 })
+    this.xray = {
+      maskTop: tint(board.textures.top.albedo),
+      maskBottom: tint(board.textures.bottom.albedo),
+      copper: new THREE.MeshStandardMaterial({ color: EXPLODE_XRAY_COLOR, roughness: 0.3, metalness: 0.3 }),
+    }
+    this.xrayFor = board
+  }
+
+  private clearXray() {
+    if (!this.xray) return
+    this.xray.maskTop.dispose()
+    this.xray.maskBottom.dispose()
+    this.xray.copper.dispose()
+    this.xray = null
+    this.xrayFor = null
+  }
+
   /** Light a net's traces and vias at their layers' current Z; null clears it. */
   setHighlightNet(copper: NetHighlightInput | null) {
     this.highlightNet = copper
@@ -499,19 +570,52 @@ export class BoardScene {
     this.requestRender()
   }
 
-  /** Move each layer mesh to its exploded position, show or hide it, and rebuild the net highlight to match. */
+  /**
+   * Move every stackup layer's mesh to its exploded position, show or hide it, and rebuild the net highlight to match. The
+   * board's own meshes (mask-top, copper-top, copper-bottom, mask-bottom) and, once built, the lazy dielectric and inner-copper
+   * ones (`ensureExplodedStack`) all move by the same plan (`explodeStackPlan` in explodeLayers.ts), so an eight-layer board's
+   * stack pulls apart exactly as a two-layer board's does, just with more, thinner steps.
+   */
   private applyExplode() {
     const group = this.board?.group
-    if (!group) return
-    const thickness = this.last?.project.board.thickness ?? 1.6
-    const gap = Math.max(4, thickness * 3) * this.explode
+    const project = this.last?.project
+    if (!group || !project) return
+    const gap = Math.max(4, project.board.thickness * 3) * this.explode
+    const plan = explodeStackPlan(explodeLayers(project.board), project.board.thickness)
+    const maxRank = plan.reduce((m, p) => Math.max(m, p.rank), 0)
     const visible = (id: ExplodeLayerId) => !this.hiddenLayers.has(id) && (!this.isolatedLayer || this.isolatedLayer === id)
-    for (const id of Object.keys(EXPLODE_OFFSET) as ExplodeLayerId[]) {
-      const mesh = group.getObjectByName(id)
-      if (!mesh) continue
-      mesh.position.z = gap * EXPLODE_OFFSET[id]
-      mesh.visible = visible(id)
+    // The per-layer breakdown (the solid "substrate" block split into its real dielectrics and inner copper) only shows once
+    // the user actually pulls the stack apart or isolates one of those layers; collapsed and untouched, the board renders
+    // exactly as it always has, "substrate" included, whether or not the breakdown has ever been built. Building it is kept
+    // to this one gate, so a board nobody explodes never pays for it, however often it's otherwise edited or redrawn.
+    const breakdown = this.explode >= 0.04 || this.isolatedLayer !== null
+    if (breakdown) {
+      this.ensureExplodedStack()
+      this.ensureXrayMaterials()
     }
+    for (const p of plan) {
+      const own = group.getObjectByName(p.meshName)
+      const lazy = this.explodedStack?.group.getObjectByName(p.meshName)
+      const mesh = own ?? lazy
+      if (!mesh) continue
+      mesh.position.z = gap * explodeOffset(p.rank, maxRank)
+      mesh.visible = lazy && !own ? breakdown && visible(p.meshName) : visible(p.meshName)
+    }
+    // mask-top, mask-bottom and the exposed copper go X-ray gold with the rest of the stack once it's shown pulled apart or a
+    // layer isolated, their real materials back the moment it's collapsed and whole again (the X-ray look is the exploded
+    // view's own, not the board's).
+    const board = this.board!
+    const maskTop = group.getObjectByName("mask-top") as THREE.Mesh | undefined
+    const maskBottom = group.getObjectByName("mask-bottom") as THREE.Mesh | undefined
+    const copperTop = group.getObjectByName("copper-top") as THREE.Mesh | undefined
+    const copperBottom = group.getObjectByName("copper-bottom") as THREE.Mesh | undefined
+    const copperMaterial = breakdown && this.xray ? this.xray.copper : this.shared.pad[finishMetal(boardFinish(project.board))]
+    if (maskTop) maskTop.material = breakdown && this.xray ? this.xray.maskTop : board.faceMaterials[0]
+    if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials[1]
+    if (copperTop) copperTop.material = copperMaterial
+    if (copperBottom) copperBottom.material = copperMaterial
+    const substrate = group.getObjectByName("substrate")
+    if (substrate) substrate.visible = !breakdown
     // The plated barrels and tented vias' plugs span the whole stack: once it's pulled apart they'd stretch unrealistically, so
     // they fade from view instead, close to collapsed.
     const showConnectors = this.explode < 0.04 && !this.isolatedLayer
@@ -529,19 +633,32 @@ export class BoardScene {
     }
   }
 
+  /** A copper layer's current world Z, read from its mesh's own extreme (the outer face for the outer two, the middle for a
+   * flat inner-layer plane); undefined while that layer is hidden or has no mesh (not yet built, or isolate hides it). */
+  private copperLayerZ(layer: CopperLayer): number | undefined {
+    const group = this.board?.group
+    if (!group) return undefined
+    const meshName = layer === "top" ? "copper-top" : layer === "bottom" ? "copper-bottom" : kicadLayerName(layer)
+    const mesh = (group.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName)) as THREE.Mesh | undefined
+    if (!mesh?.visible) return undefined
+    const box = new THREE.Box3().setFromObject(mesh)
+    if (layer === "top") return box.max.z
+    if (layer === "bottom") return box.min.z
+    return (box.max.z + box.min.z) / 2
+  }
+
   private rebuildHighlight() {
     this.clearHighlight()
     const copper = this.highlightNet
-    const group = this.board?.group
-    if (!copper || !group) return
-    const topMesh = group.getObjectByName("copper-top") as THREE.Mesh | undefined
-    const bottomMesh = group.getObjectByName("copper-bottom") as THREE.Mesh | undefined
-    if (!topMesh?.visible && !bottomMesh?.visible) return
-    const topZ = topMesh?.visible ? new THREE.Box3().setFromObject(topMesh).max.z : 0
-    const bottomZ = bottomMesh?.visible ? new THREE.Box3().setFromObject(bottomMesh).min.z : 0
-    const traces = copper.traces.filter((t) => (t.layer === "bottom" ? bottomMesh?.visible : topMesh?.visible))
-    const vias = topMesh?.visible && bottomMesh?.visible ? copper.vias : []
-    const { traces: traceGeom, vias: viaGeom } = netHighlightGeometry({ traces, vias }, topZ, bottomZ)
+    const project = this.last?.project
+    if (!copper || !project || !this.board) return
+    const layerZ = new Map<CopperLayer, number>()
+    for (const layer of copperLayers(project.board)) {
+      const z = this.copperLayerZ(layer)
+      if (z !== undefined) layerZ.set(layer, z)
+    }
+    if (!layerZ.size) return
+    const { traces: traceGeom, vias: viaGeom } = netHighlightGeometry(project.board, copper, layerZ)
     if (traceGeom) this.highlightGroup.add(new THREE.Mesh(traceGeom, this.highlightMaterial))
     if (viaGeom) this.highlightGroup.add(new THREE.Mesh(viaGeom, this.highlightMaterial))
   }
@@ -899,6 +1016,8 @@ export class BoardScene {
     this.controls.removeEventListener("change", this.requestRender)
     this.controls.dispose()
     this.clearBoard()
+    this.clearExplodedStack()
+    this.clearXray()
     this.clearParts()
     this.setSelected(null)
     this.highlightMaterial.dispose()

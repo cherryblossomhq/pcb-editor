@@ -204,3 +204,8 @@ export function defaultStackup(count: number, thickness = 1.6): StackRow[] {
   return rows
 }
 
+/** The board's physical stackup, front to back: what a board read from KiCad has (`board.stack.rows`), else the standard rows for its copper count and thickness. What the exploded 3D view (`editor/three/explodeLayers.ts`) reads for every row's material, thickness and (for a copper row) which layer it is; unlike it, the board properties' Stackup section shows the stored rows only, with a button to write the standard ones out. */
+export function boardStackRows(board: { stack?: BoardStack; thickness: number }): StackRow[] {
+  return board.stack?.rows ?? defaultStackup(copperCount(board), board.thickness)
+}
+

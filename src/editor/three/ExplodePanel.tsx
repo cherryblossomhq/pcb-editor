@@ -1,49 +1,61 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Crosshair, Eye, EyeOff } from "lucide-react"
 import { boardColors } from "../../model/board"
-import type { PcbAnalysis } from "../../model/pcb"
 import type { Project } from "../../model/types"
-import { getConnectivity } from "../../store/analysis"
+import { getConnectivity, usePcbAnalysis } from "../../store/analysis"
 import { Button, IconButton, Slider } from "../../ui/controls"
+import { Tooltip } from "../../ui/Tooltip"
 import { netCopper } from "../pcb/hitIndex"
 import type { BoardScene } from "./boardScene"
-import { EXPLODE_LAYERS, type ExplodeLayerId } from "./explodeLayers"
+import { explodeLayers, type ExplodeLayerId, type ExplodeLayerInfo } from "./explodeLayers"
 
-const shell = "pointer-events-auto flex w-[280px] flex-col gap-3 rounded-[10px] border border-line bg-surface/95 p-3 text-[12.5px] shadow-float backdrop-blur"
+const shell = "pointer-events-auto flex w-[300px] flex-col gap-3 rounded-[10px] border border-line bg-surface/95 p-3 text-[12.5px] shadow-float backdrop-blur"
 
-/** A reasonable swatch per layer: the board's own mask colour for the mask layers, FR4 tan for the substrate, a copper tone for the rest. */
-function layerColor(id: ExplodeLayerId, mask: string): string {
-  if (id === "mask-top" || id === "mask-bottom") return mask
-  if (id === "substrate") return "#c9b98a"
-  return "#c9824f"
+/** A swatch bar's height, mm scaled to pixels, floored so a layer with no thickness of its own (silk, paste) still reads as a
+ * row: real board layers span a thousandfold in thickness (35 µm copper foil to a 1.5 mm core), so the scale is square-root,
+ * which keeps a core visibly thicker than a prepreg without a copper row collapsing to nothing. */
+function swatchHeight(thickness: number | undefined): number {
+  return Math.round(Math.max(4, Math.sqrt(Math.max(0, thickness ?? 0)) * 34))
+}
+
+/** The one swatch colour that reflects the board itself rather than a generic material tone: the mask layers take the
+ * board's own soldermask colour, as the rendered board does. */
+function swatchColor(layer: ExplodeLayerInfo, mask: string): string {
+  return layer.kind === "mask" ? mask : layer.swatch
 }
 
 /** The floating panel for the 3D view's exploded layers: a slider to pull the stack apart, a layer list to isolate or hide one,
  * and a net picker that lights its traces and vias at their layers' current Z (`BoardScene.setHighlightNet`). */
-export function ExplodePanel({ project, pcb, scene }: { project: Project; pcb: PcbAnalysis | null; scene: BoardScene | null }) {
+export function ExplodePanel({ project, scene }: { project: Project; scene: BoardScene | null }) {
+  // Only subscribed while the panel is open, so the 3D view doesn't pay for PCB analysis when it isn't in use.
+  const pcb = usePcbAnalysis()
   const [explode, setExplodeState] = useState(0)
+  // Isolate and hide act on a layer's mesh, not the stackup row: the top side's silk, paste and mask are one baked face
+  // (explodeLayers.ts), so isolating or hiding any one of them does the same to the others, which share its mesh name.
   const [isolated, setIsolatedState] = useState<ExplodeLayerId | null>(null)
   const [hidden, setHiddenState] = useState<ReadonlySet<ExplodeLayerId>>(() => new Set())
   const [netId, setNetId] = useState("")
+
+  const layers = useMemo(() => explodeLayers(project.board), [project.board])
 
   const applyExplode = (v: number, animate = true) => {
     setExplodeState(v)
     scene?.setExplode(v, animate)
   }
 
-  const toggleIsolate = (id: ExplodeLayerId) => {
-    const next = isolated === id ? null : id
+  const toggleIsolate = (meshName: string) => {
+    const next = isolated === meshName ? null : meshName
     setIsolatedState(next)
     scene?.setIsolatedLayer(next)
   }
 
-  const toggleHidden = (id: ExplodeLayerId) => {
-    const was = hidden.has(id)
+  const toggleHidden = (meshName: string) => {
+    const was = hidden.has(meshName)
     const next = new Set(hidden)
-    if (was) next.delete(id)
-    else next.add(id)
+    if (was) next.delete(meshName)
+    else next.add(meshName)
     setHiddenState(next)
-    scene?.setLayerHidden(id, !was)
+    scene?.setLayerHidden(meshName, !was)
   }
 
   const pickNet = (id: string) => {
@@ -76,24 +88,32 @@ export function ExplodePanel({ project, pcb, scene }: { project: Project; pcb: P
         </div>
       </div>
 
-      <ul className="flex flex-col gap-0.5" aria-label="Layers">
-        {EXPLODE_LAYERS.map((layer) => {
-          const isHidden = hidden.has(layer.id)
-          const isIsolated = isolated === layer.id
+      <ul className="flex max-h-[360px] flex-col gap-0.5 overflow-y-auto" aria-label="Layers">
+        {layers.map((layer) => {
+          const isHidden = hidden.has(layer.meshName)
+          const isIsolated = isolated === layer.meshName
+          const thickness = layer.thickness !== undefined ? `${layer.thickness.toFixed(3)} mm` : "—"
+          const hint = [layer.material, layer.epsilonR !== undefined ? `εr ${layer.epsilonR}` : null, layer.lossTangent !== undefined ? `tan δ ${layer.lossTangent}` : null].filter(Boolean).join(" · ")
           return (
             <li key={layer.id} className={`flex items-center gap-2 rounded-[6px] px-1.5 py-1 ${isIsolated ? "bg-chrome" : ""}`}>
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-ink/10" style={{ background: layerColor(layer.id, mask), opacity: isHidden ? 0.3 : 1 }} aria-hidden />
-              <span className={`min-w-0 flex-1 truncate ${isHidden ? "text-ink-3" : "text-ink"}`} title={layer.tag}>
-                {layer.label}
-              </span>
+              <Tooltip label={`${layer.label} — ${thickness}`} hint={hint || layer.tag}>
+                <span className="flex min-w-0 flex-1 items-center gap-2" tabIndex={0}>
+                  <span
+                    className="w-2 shrink-0 self-stretch rounded-[2px] border border-ink/10"
+                    style={{ background: swatchColor(layer, mask), minHeight: swatchHeight(layer.thickness), opacity: isHidden ? 0.3 : 1 }}
+                    aria-hidden
+                  />
+                  <span className={`min-w-0 flex-1 truncate ${isHidden ? "text-ink-3" : "text-ink"}`}>{layer.label}</span>
+                </span>
+              </Tooltip>
               <IconButton
                 label={isIsolated ? `Stop isolating ${layer.label}` : `Isolate ${layer.label} and orbit it alone`}
                 active={isIsolated}
-                onClick={() => toggleIsolate(layer.id)}
+                onClick={() => toggleIsolate(layer.meshName)}
               >
                 <Crosshair size={14} />
               </IconButton>
-              <IconButton label={isHidden ? `Show ${layer.label}` : `Hide ${layer.label}`} onClick={() => toggleHidden(layer.id)}>
+              <IconButton label={isHidden ? `Show ${layer.label}` : `Hide ${layer.label}`} onClick={() => toggleHidden(layer.meshName)}>
                 {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
               </IconButton>
             </li>
