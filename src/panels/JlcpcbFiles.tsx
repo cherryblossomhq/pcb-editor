@@ -9,8 +9,8 @@ import type { Project } from "../model/types"
 import { useProjectStore } from "../store/projectStore"
 import { Button } from "../ui/controls"
 
-// JLCPCB's files, under the fabrication files' prices in the Export dialog. JLCPCB prices and orders boards only on its own site, with
-// no way in for another tool (the website's guide, "Board prices and carts"), so it has no price or order button here: what its order
+// JLCPCB's row of the fabs to order from in the Export dialog (`FabOrders.tsx`), after PCBWay's. JLCPCB orders boards only on its own
+// site, with no way in for another tool (the website's guide, "Board prices and carts"), so it has no order button: what its order
 // page takes is downloaded instead, in its formats, to upload there by hand (`export/jlcpcb.ts`). The download reads JLCPCB's
 // footprint of each part with an LCSC number that doesn't sit on it, through the host's parts source (the parts database first), so
 // the CPL turns each part as JLCPCB draws it; those reads are kept for the page.
@@ -68,42 +68,38 @@ export function JlcpcbFiles({ placed, disabled }: { placed: () => Project; disab
 
   if (!project) return null
   return (
-    <section className="mt-5" aria-labelledby="jlcpcb-files">
-      <h3 id="jlcpcb-files" className="text-[11px] font-[600] uppercase tracking-[0.04em] text-ink-3">
-        JLCPCB
-      </h3>
-      <div className="mt-2 rounded-[8px] border border-line px-3 py-2.5" data-fab="jlcpcb">
-        <p className="text-[12px] leading-[1.45] text-ink-2">
-          JLCPCB prices and takes orders on its own site only. Download its files here, in its formats, and upload them on{" "}
-          <a className="underline hover:text-ink" href="https://jlcpcb.com/quote" target="_blank" rel="noreferrer">
-            jlcpcb.com
-          </a>
-          : the Gerbers, and for assembly the BOM by LCSC part number and the pick-and-place (CPL), each part turned as JLCPCB draws it.
+    <li className="px-3 py-2.5" data-fab="jlcpcb">
+      <div className="text-[13px] font-[600] text-ink">JLCPCB</div>
+      <p className="mt-0.5 text-[12px] leading-[1.45] text-ink-2">
+        Orders on its own site only: download its files and upload them on{" "}
+        <a className="underline hover:text-ink" href="https://jlcpcb.com/quote" target="_blank" rel="noreferrer">
+          jlcpcb.com
+        </a>
+        . The Gerbers, and for assembly the BOM by LCSC part number and the CPL, each part turned as JLCPCB draws it.
+      </p>
+      {parts.length > 0 && (
+        <p className="mt-0.5 text-[11.5px] leading-[1.45] text-ink-3" data-testid="jlcpcb-numbers">
+          {noNumber.length === 0
+            ? `Every part has an LCSC part number (${parts.length}).`
+            : noNumber.length === parts.length
+              ? `No part has an LCSC part number yet: pick each in JLCPCB's BOM step.`
+              : `${parts.length - noNumber.length} of ${parts.length} parts have an LCSC part number. Pick one for ${listRefs(noNumber)} in JLCPCB's BOM step.`}
         </p>
-        {parts.length > 0 && (
-          <p className="mt-1 text-[11.5px] leading-[1.45] text-ink-3" data-testid="jlcpcb-numbers">
-            {noNumber.length === 0
-              ? `Every part has an LCSC part number (${parts.length}).`
-              : noNumber.length === parts.length
-                ? `No part has an LCSC part number yet: pick each in JLCPCB's BOM step.`
-                : `${parts.length - noNumber.length} of ${parts.length} parts have an LCSC part number. Pick one for ${listRefs(noNumber)} in JLCPCB's BOM step.`}
-          </p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void download()} disabled={disabled || saving.state === "saving"} aria-label="Download for JLCPCB">
-            {saving.state === "saving" ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-            {saving.state === "saving" ? "Reading JLCPCB's footprints…" : "Download for JLCPCB"}
-          </Button>
-          <span className="text-[11.5px] leading-[1.45] text-ink-3" role={saving.state === "failed" ? "alert" : "status"}>
-            {saving.state === "idle" && "A .zip: the Gerbers, BOM and CPL, and how to order."}
-            {saving.state === "saved" &&
-              (saving.check.length
-                ? `Downloaded. Check ${listRefs(saving.check)} in JLCPCB's placement preview: ${saving.check.length === 1 ? "its rotation isn't" : "their rotation isn't"} read off JLCPCB's own footprint.`
-                : "Downloaded. Every rotation is read off JLCPCB's own footprints, or doesn't matter.")}
-            {saving.state === "failed" && <span className="text-danger">{saving.message}</span>}
-          </span>
-        </div>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button onClick={() => void download()} disabled={disabled || saving.state === "saving"} aria-label="Download for JLCPCB">
+          {saving.state === "saving" ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+          {saving.state === "saving" ? "Reading JLCPCB's footprints…" : "Download for JLCPCB"}
+        </Button>
+        <span className="text-[11.5px] leading-[1.45] text-ink-3" role={saving.state === "failed" ? "alert" : "status"}>
+          {saving.state === "idle" && "A .zip: the Gerbers, BOM and CPL, and how to order."}
+          {saving.state === "saved" &&
+            (saving.check.length
+              ? `Downloaded. Check ${listRefs(saving.check)} in JLCPCB's placement preview: ${saving.check.length === 1 ? "its rotation isn't" : "their rotation isn't"} read off JLCPCB's own footprint.`
+              : "Downloaded. Every rotation is read off JLCPCB's own footprints, or doesn't matter.")}
+          {saving.state === "failed" && <span className="text-danger">{saving.message}</span>}
+        </span>
       </div>
-    </section>
+    </li>
   )
 }

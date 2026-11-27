@@ -20,8 +20,7 @@ import { projectApi, useProjectStore } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button } from "../ui/controls"
-import { FabQuotes } from "./FabQuotes"
-import { JlcpcbFiles } from "./JlcpcbFiles"
+import { FabOrders } from "./FabOrders"
 
 // The Export dialog: every file the editor makes, in one place, each with what is in it, what it needs from the board, and the
 // options it has (the KiCad and Altium projects' 3D models). It was a menu of eight rows until the exports began to have options.
@@ -340,8 +339,7 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
               ))}
             </ul>
             <Options format={format} models={models} setModels={setModels} disabled={busy} />
-            {format === "fabrication" && <FabQuotes placed={placedProject} disabled={busy} />}
-            {format === "fabrication" && <JlcpcbFiles placed={placedProject} disabled={busy} />}
+            {format === "fabrication" && <FabOrders placed={placedProject} disabled={busy} />}
             <BoardStatus format={format} models={models} />
           </div>
         </div>

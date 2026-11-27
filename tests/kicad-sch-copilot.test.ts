@@ -9,7 +9,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "646006dcb60b83ad094395032ffb516a2c9f565f"
+const BASE_SHA = "9f2fc313082f774086f58c13b0d39280f25bfc48"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -63,6 +63,7 @@ const BASE_SHA = "646006dcb60b83ad094395032ffb516a2c9f565f"
  * Then 8 shorter: Tools, Share, Version history and Export moved to the right, after the faces and before Undo.
  * Then 31 longer: Share moved between Redo and Settings, and the tools' panel lies over the canvas's right side.
  * Then 204 longer: ordering says JLCPCB orders on its own site only, and Download for JLCPCB makes the .zip for its order page.
+ * Then the same length: the Export dialog's prices went, and ordering names its Order list (PCBWay, JLCPCB, OSH Park).
  */
 const BASE_CHARS = 24298
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
