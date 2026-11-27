@@ -2697,7 +2697,7 @@ function runBatch(spec: ToolSpec, batch: Batch, project: Project, input: ToolInp
     try {
       outcome = runOne(spec, current, call, prepared, ctx)
     } catch (e) {
-      outcome = fail(current, e instanceof Error ? e.message : String(e))
+      outcome = crashed(current, spec.name, e)
     }
     if (!outcome.isError) current = outcome.project
     results.push({ outcome, label })
@@ -2844,7 +2844,20 @@ export function runTool(project: Project, name: string, rawInput: unknown, conte
   try {
     return runSpec(spec, project, (input ?? {}) as ToolInput, undefined, context)
   } catch (e) {
-    return fail(project, e instanceof Error ? e.message : String(e))
+    return crashed(project, name, e)
+  }
+}
+
+/**
+ * A tool that threw: said as a fault of Cherry Blossom's, which calling the same way again won't get past, and kept (`thrown`) for the host
+ * to report. A bug's own words ("Cannot read properties of undefined (reading 'paths')") read like a refusal to fix the input for.
+ */
+function crashed(project: Project, tool: string, e: unknown): ToolOutcome {
+  const message = e instanceof Error ? e.message : String(e)
+  const bug = e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError
+  return {
+    ...fail(project, bug ? `${tool} broke inside Cherry Blossom (${message}), which is a fault on its side, not in what was asked, and nothing was changed. The same call would break the same way: do it another way, or tell the user.` : message),
+    thrown: e,
   }
 }
 
@@ -2878,7 +2891,7 @@ export async function executeTool(
     return { ...runSpec(spec, base, args, prepared, ctx), base }
   } catch (e) {
     if (ctx.signal?.aborted) return stopped()
-    return { ...fail(start, e instanceof Error ? e.message : String(e)), base: start }
+    return { ...crashed(start, name, e), base: start }
   }
 }
 

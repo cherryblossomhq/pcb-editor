@@ -997,6 +997,31 @@ function dogleg(a: Vec2, b: Vec2): Vec2[] {
 
 const at = (p: Vec2) => `(${round(p.x, 3)}, ${round(p.y, 3)})`
 
+/**
+ * A surface-mount pad narrower than `width` left the way a designer leaves it: straight out along its longer side, away from its part
+ * (or toward `toward` when that is unclear), necked to the pad's width until the full width is clear of it (`neckDown`), then a little at
+ * the full width. Null where that would crowd anything, or the pad is wide enough, through-hole or at an angle.
+ */
+function escapeOut(project: Project, pad: WorldPad, width: number, toward: Vec2): { project: Project; at: Vec2 } | null {
+  if (pad.layers.length !== 1 || pad.points || pad.holeDiameter) return null
+  if (Math.min(pad.width, pad.height) >= width - 1e-9) return null
+  const part = project.components.find((c) => c.id === pad.componentId)
+  const alongX = pad.width >= pad.height
+  const away = alongX ? pad.x - (part?.pcb.x ?? pad.x) : pad.y - (part?.pcb.y ?? pad.y)
+  const sign = Math.abs(away) > 1e-6 ? Math.sign(away) : Math.sign(alongX ? toward.x - pad.x : toward.y - pad.y) || 1
+  const reach = (alongX ? pad.width : pad.height) / 2 + width * 0.75 + 0.1
+  const end = alongX ? { x: round(pad.x + sign * reach, 3), y: pad.y } : { x: pad.x, y: round(pad.y + sign * reach, 3) }
+  const start = { x: pad.x, y: pad.y }
+  const neck = padNeck(pad, start, width, project.rules.minTraceWidth)
+  let next = project
+  for (const piece of neckDown([start, end], width, neck, null)) {
+    const added = addTrace(next, { layer: pad.layers[0], width: piece.width, points: piece.points })
+    if (!added.trace) return null
+    next = added.project
+  }
+  return errorsAdded(project, next, COPPER_ERRORS).length ? null : { project: next, at: end }
+}
+
 /** A stretch of trace at one width on one layer. */
 type Piece = { points: Vec2[]; width: number; layer: string }
 
@@ -1157,12 +1182,30 @@ const drawTraceTool: PcbToolSpec = {
     const nameA = from && typeof from !== "string" ? from.spec : endA ? at(endA) : ""
     const nameB = to && typeof to !== "string" ? to.spec : endB ? at(endB) : ""
     const endsText = `${nameA} and ${nameB}`
-    /** The connection laid by the router (`routeConnection`), checked as a drawn trace is: what the call answers when asked to route it. */
+    /**
+     * The connection laid by the router (`routeConnection`), checked as a drawn trace is: what the call answers when asked to route it.
+     * Where it goes narrower than the width, it is tried again leaving each pin's pad that is narrower than the width as an agent does by
+     * hand: straight out along the pad, away from its part, necked to the pad's width (`escapeOut`), then routed from there at the width.
+     * The router alone left a fine-pitch pin at 0.25 mm for 1.8 mm, where that way out kept the trace at 0.8 mm past its neck.
+     */
     const routed = (): RoutedConnection | "joined" | null => {
       if (!endA || !endB || !(width0 >= project.rules.minTraceWidth - 1e-9)) return null
-      const r = routeConnection(project, { netId, from: endA, to: endB, width: width0 })
-      if (!r || r === "joined") return r
-      return errorsAdded(project, r.project, COPPER_ERRORS).length ? null : r
+      const checked = (r: RoutedConnection | "joined" | null) => (!r || r === "joined" ? r : errorsAdded(project, r.project, COPPER_ERRORS).length ? null : r)
+      const first = checked(routeConnection(project, { netId, from: endA, to: endB, width: width0 }))
+      if (first === "joined" || (first && first.narrowLength === 0)) return first
+      let p = project
+      let a: Vec2 = endA
+      let b: Vec2 = endB
+      const outA = from && typeof from !== "string" ? escapeOut(p, from.pads[0], width0, endB) : null
+      if (outA) ({ project: p, at: a } = outA)
+      const outB = to && typeof to !== "string" ? escapeOut(p, to.pads[0], width0, a) : null
+      if (outB) ({ project: p, at: b } = outB)
+      if (p === project) return first
+      const second = routeConnection(p, { netId, from: a, to: b, width: width0 })
+      const via = second === "joined" ? { project: p, traces: [], vias: [], narrowLength: 0, narrowWidth: null } : second
+      const ok2 = checked(via)
+      if (!ok2 || ok2 === "joined") return first
+      return !first || ok2.narrowLength < first.narrowLength ? ok2 : first
     }
     const drawRouted = (r: RoutedConnection, why: string): ToolOutcome => {
       let next = r.project

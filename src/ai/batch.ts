@@ -47,8 +47,10 @@ export function batchOutcome(start: Project, end: Project, results: { outcome: T
   const head = done === results.length ? `All ${done} done.` : done === 0 ? `None of the ${results.length} was done.` : `${done} of ${results.length} done; the others changed nothing and are listed as not done.`
   const text = `${head}\n${lines.join("\n")}`
   const summary = done === results.length ? `${done} done` : `${done} of ${results.length} done`
-  if (!done) return { project: start, result: `Error: ${text}`, summary, isError: true }
-  return { project: end, result: text, summary, isError: false, ...(results.some((r) => r.outcome.images?.length) && { images: results.flatMap((r) => r.outcome.images ?? []) }) }
+  const thrown = results.find((r) => r.outcome.thrown !== undefined)?.outcome.thrown
+  const faults = thrown !== undefined ? { thrown } : {}
+  if (!done) return { project: start, result: `Error: ${text}`, summary, isError: true, ...faults }
+  return { project: end, result: text, summary, isError: false, ...faults, ...(results.some((r) => r.outcome.images?.length) && { images: results.flatMap((r) => r.outcome.images ?? []) }) }
 }
 
 type Project = ToolOutcome["project"]

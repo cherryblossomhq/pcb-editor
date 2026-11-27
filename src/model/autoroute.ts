@@ -523,6 +523,8 @@ class Router {
   private modes = 1
   /** What a via costs a search, in cells of track: `VIA_COST`, or another for a variant of the run (`Variant.viaCost`). */
   viaCost = VIA_COST
+  /** What a cell at the narrower width costs more (`route` with `narrow`): `routeConnection` raises it, since a width asked for by hand is meant. */
+  narrowExtra = NARROW_EXTRA
   /** A cost factor per layer and direction for a step of track (`layerDirCosts`); null is one everywhere. */
   dirCost: Float64Array | null = null
   private stamp = 0
@@ -1291,6 +1293,7 @@ class Router {
     const cap = (this.strictVias ? FINE_MAX_EXPANSIONS : MAX_EXPANSIONS) * M
     const viaCostBase = this.viaCost
     const dirCost = this.dirCost
+    const narrowExtra = this.narrowExtra
     for (const node of seeds) {
       seen[node] = s
       cost[node] = 0
@@ -1359,7 +1362,7 @@ class Router {
         const e = esc[j]
         const len = ((d & 1) === 1 ? Math.SQRT2 : 1) * (dirCost ? dirCost[li * 8 + d] : 1)
         let step = len + turn + (e >= 0 && e !== net ? ESCAPE_COST : 0)
-        if (m === 1) step += len * NARROW_EXTRA
+        if (m === 1) step += len * narrowExtra
         if (soft && laidOther(laid, li, j, net)) step += soft.penalty + soft.history[li][j]
         relax(off + li * n + j, base + step, node, d, j)
       }
@@ -1723,6 +1726,9 @@ function apply(project: Project, paths: RoutedPath[], rr: RouteRules, laid?: (pa
   return { ...project, updatedAt: Date.now(), traces: [...project.traces, ...traces], vias: [...project.vias, ...vias] }
 }
 
+/** What a cell at a narrower width costs more in `routeConnection`, against the router's own `NARROW_EXTRA`. */
+const ROUTED_NARROW_EXTRA = 30
+
 /** What `routeConnection` laid: the traces and vias of the one path, and how much of it went narrower than asked. */
 export interface RoutedConnection {
   project: Project
@@ -1751,18 +1757,42 @@ export function routeConnection(project: Project, req: { netId: string; from: Ve
   const b = islandAt(entry, req.to)
   if (a === null || b === null) return null
   if (a === b) return "joined"
-  const narrow = project.rules.traceWidth < req.width - 1e-9 ? project.rules.traceWidth : undefined
-  const widths = narrow !== undefined ? [req.width, narrow] : [req.width]
+  // Narrower only where the width has no room, and then as wide as there is room for: the preferred widths below it, widest first, down
+  // to the rules' trace width. A stretch at the narrower width costs much more than a detour at the width asked (`narrowExtra`): at the
+  // router's own price an agent's 0.8 mm supply went 0.25 mm wide for 1.8 mm beside a QFP, where it had room to go round at 0.8.
+  const floor = Math.min(project.rules.traceWidth, req.width)
+  const steps = [...new Set([...project.rules.preferredWidths, round(req.width / 2, 2), floor].filter((w) => w < req.width - 1e-9 && w >= floor - 1e-9))].sort((x, y) => y - x)
+  const widths = [req.width, ...steps]
   const rule = rr.of(req.netId)
   const profiles: Profile[] = widths.map((width) => ({ width, clearance: rr.classed ? rule.clearance : rr.of(null).clearance, ...(rr.classed && rule.own !== undefined && { own: rule.own }) }))
-  const drills = fromKicad(project) && kicadHoleClearance(project) > 0 ? new Map(project.vias.map((v) => [v.id, v.drill])) : undefined
-  const router = new Router(project, obstacleShapes(analysis, drills), profiles, req.timeLimitMs ?? 4000, false, rr, rr.classed ? [req.netId] : [null])
-  const src = entry.shapes.get(a)!
-  const tgt = entry.shapes.get(b)!
-  const path = router.route(req.netId, src, tgt, req.width) ?? (narrow !== undefined ? router.route(req.netId, src, tgt, req.width, undefined, undefined, narrow) : null)
+  // Every via's drill, and a new via's kept clear of them (the fine-pitch mode's rule): without it one landed with its drill in another's.
+  const drills = new Map(project.vias.map((v) => [v.id, v.drill]))
+  const router = new Router(project, obstacleShapes(analysis, drills), profiles, req.timeLimitMs ?? 4000, true, rr, rr.classed ? [req.netId] : [null])
+  router.narrowExtra = ROUTED_NARROW_EXTRA
+  // From the copper at the two points alone (the pad there, the via, or a trace's end), not anywhere on their pieces of the net: started
+  // anywhere, a wide trace began beside a fine-pitch pad where it had no room, 0.18 mm from the next pin.
+  const at = (root: number, q: Vec2): Shape[] => {
+    const shapes = entry.shapes.get(root)!
+    const pads = shapes.filter((x) => x.kind === "pad" && samePoint(q, x.pad))
+    if (pads.length) return pads
+    const vias = shapes.filter((x) => x.kind === "via" && samePoint(q, x.at))
+    if (vias.length) return vias
+    const ends = shapes.filter((x): x is Extract<Shape, { kind: "segment" }> => x.kind === "segment" && (samePoint(q, x.a) || samePoint(q, x.b)))
+    if (ends.length) return [{ kind: "segment", a: q, b: q, width: Math.max(...ends.map((x) => x.width)), layers: ends[0].layers }]
+    return shapes
+  }
+  const src = at(a, req.from)
+  const tgt = at(b, req.to)
+  let path = router.route(req.netId, src, tgt, req.width)
+  let narrowWidth: number | null = null
+  for (const nw of steps) {
+    if (path) break
+    path = router.route(req.netId, src, tgt, req.width, undefined, undefined, nw)
+    if (path?.narrowIdx?.length) narrowWidth = nw
+  }
   if (!path) return null
   const narrowLength = (path.narrowIdx ?? []).reduce((sum, i) => sum + polylineLength(path.traces[i].points), 0)
-  return { project: apply(project, [path], rr), traces: path.traces, vias: path.vias, narrowLength: round(narrowLength, 2), narrowWidth: path.narrowIdx?.length ? narrow! : null }
+  return { project: apply(project, [path], rr), traces: path.traces, vias: path.vias, narrowLength: round(narrowLength, 2), narrowWidth }
 }
 
 /** Time for one route, in total: the normal pass and the fine-pitch pass share it. */

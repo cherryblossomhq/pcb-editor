@@ -17,6 +17,12 @@ export interface ToolOutcome {
   /** One line for the transcript, e.g. "Added R1 (Resistor, 10k)". */
   summary: string
   isError: boolean
+  /**
+   * What a tool threw: a fault of the editor's (a bug, a lookup that broke), never a refusal. The call still answers with an error, and a
+   * host that reports faults reports this (the MCP server's `reportFault`): over MCP they were answered as refusals and reported nowhere, so
+   * `set_board`'s "Cannot read properties of undefined" was retried ten times and only an agent's feedback told anyone (November 2026).
+   */
+  thrown?: unknown
   /** Pictures for the model to see, sent with the next request (see `look`). */
   images?: LookImage[]
   /**
