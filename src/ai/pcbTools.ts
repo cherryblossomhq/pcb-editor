@@ -1273,7 +1273,7 @@ const drawTraceTool: PcbToolSpec = {
       const r = routed()
       if (r === "joined") return fail(project, `${why} ${endsText} are already joined by copper of ${net}: nothing needs drawing between them.`)
       if (!r) return fail(project, why)
-      if (auto) return drawRouted(r, `The straight way was blocked (${why.replace(/^Not drawn[^:]*: /, "").split(/(?<=\.) /)[0]}), so it goes round it. `)
+      if (auto) return drawRouted(r, `The straight way was blocked (${why.replace(/^Not drawn[^:]*: /, "").split(/(?<=\.) /)[0].replace(/\.$/, "")}), so it goes round it. `)
       const vias = r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""}` : ""
       return fail(project, `${why} A clear way between ${endsText} at ${len(width0)} mm exists (on ${[...new Set(r.traces.map((t) => t.layer))].join(" and ")}${vias}): call draw_trace again with route true and the same ends to draw it.`)
     }

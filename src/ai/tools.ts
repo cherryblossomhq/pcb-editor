@@ -2882,8 +2882,16 @@ export async function executeTool(
   const args = (input ?? {}) as ToolInput
   const stopped = () => ({ ...fail(start, "Stopped before the change was made."), base: null })
   if (ctx.signal?.aborted) return stopped()
+  let prepared: unknown
   try {
-    const prepared = spec.prepare ? await spec.prepare(start, args, ctx) : undefined
+    prepared = spec.prepare ? await spec.prepare(start, args, ctx) : undefined
+  } catch (e) {
+    if (ctx.signal?.aborted) return stopped()
+    // A lookup or the storage that failed on the way (Node's dropped fetch is a TypeError too): kept to report, but not said to be a bug
+    // the same call would meet again, since trying again is what gets past a network that dropped.
+    return { ...fail(start, e instanceof Error ? e.message : String(e)), thrown: e, base: start }
+  }
+  try {
     // A lookup that ended because of Stop answers with an error of its own: don't make a change on it.
     if (ctx.signal?.aborted) return stopped()
     const base = latest()
@@ -2916,13 +2924,13 @@ export function toolActivityLabel(name: string, input: unknown): string {
     case "verify_parts":
       return "Checking project parts against supplier data"
     case "add_component":
-      return `Adding ${String(i.part_id ?? "a part")}`
+      return Array.isArray(i.parts) ? `Adding ${plural(i.parts.length, "part")}` : `Adding ${String(i.part_id ?? "a part")}`
     case "update_component":
-      return `Updating ${String(i.ref ?? "a part")}`
+      return Array.isArray(i.parts) ? `Updating ${plural(i.parts.length, "part")}` : `Updating ${String(i.ref ?? "a part")}`
     case "remove_component":
-      return `Removing ${String(i.ref ?? "a part")}`
+      return Array.isArray(i.refs) ? `Removing ${i.refs.join(", ")}` : `Removing ${String(i.ref ?? "a part")}`
     case "connect":
-      return `Connecting ${Array.isArray(i.pins) ? i.pins.join(", ") : "pins"}`
+      return Array.isArray(i.connections) ? `Making ${plural(i.connections.length, "connection")}` : `Connecting ${Array.isArray(i.pins) ? i.pins.join(", ") : "pins"}`
     case "remove_wiring":
       return Array.isArray(i.pins) && i.pins.length ? `Removing the wiring at ${i.pins.join(", ")}` : "Removing loose wiring"
     case "set_no_connect":

@@ -46,7 +46,10 @@ export function batchOutcome(start: Project, end: Project, results: { outcome: T
   const lines = results.map((r, i) => `${i + 1}. ${r.outcome.isError ? `Not done (${r.label}): ${r.outcome.result.replace(/^Error: /, "")}` : r.outcome.result}`)
   const head = done === results.length ? `All ${done} done.` : done === 0 ? `None of the ${results.length} was done.` : `${done} of ${results.length} done; the others changed nothing and are listed as not done.`
   const text = `${head}\n${lines.join("\n")}`
-  const summary = done === results.length ? `${done} done` : `${done} of ${results.length} done`
+  // The transcript's line and the undo step's label: what was done, as one call's would say it, not a count alone.
+  const said = results.filter((r) => !r.outcome.isError).map((r) => r.outcome.summary)
+  const listed = said.length <= 3 ? said.join("; ") : `${said.slice(0, 2).join("; ")} and ${said.length - 2} more`
+  const summary = !done ? `None of ${results.length} done` : done === results.length ? listed : `${listed} (${results.length - done} of ${results.length} not done)`
   const thrown = results.find((r) => r.outcome.thrown !== undefined)?.outcome.thrown
   const faults = thrown !== undefined ? { thrown } : {}
   if (!done) return { project: start, result: `Error: ${text}`, summary, isError: true, ...faults }

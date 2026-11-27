@@ -42,6 +42,8 @@ describe("lists of calls", () => {
     expect(added.result).toMatch(/^All 3 done\./)
     expect(added.project.components.map((c) => c.ref)).toEqual(["D1", "R1", "J1"])
     expect(added.project.components[1].props.resistance).toBe("1k")
+    // The transcript's line and the undo step's label say what was done, as a single call's would.
+    expect(added.summary).toMatch(/D1.*R1.*J1/)
     const wired = await run(added.project, "connect", {
       connections: [{ pins: ["J1.1", "D1.A"], net_name: "VIN" }, { pins: ["D1.K", "R1.1"] }, { pins: ["R1.2", "J1.2"], net_name: "GND" }],
     })
@@ -59,6 +61,7 @@ describe("lists of calls", () => {
     expect(some.isError).toBe(false)
     expect(some.result).toMatch(/^1 of 2 done/)
     expect(some.result).toMatch(/2\. Not done \(Q9\.G, R1\.1\): Unknown pin "Q9\.G"/)
+    expect(some.summary).toMatch(/\(1 of 2 not done\)$/)
     expect(pinNet(some.project, "R1", "2")).toBe(pinNet(some.project, "R2", "1"))
     const none = await run(start, "connect", { connections: [{ pins: ["Q9.G", "R1.1"] }, { net_name: "GND" }] })
     expect(none.isError).toBe(true)
@@ -75,6 +78,17 @@ describe("lists of calls", () => {
     const removed = await run(changed.project, "remove_component", { refs: ["R1", "R3"] })
     expect(removed.isError, removed.result).toBe(false)
     expect(removed.project.components.map((c) => c.ref)).toEqual(["R7"])
+  })
+
+  it("say a lookup that broke on the way as itself, not as a bug the same call meets again, and keep it to report", async () => {
+    // Node's fetch throws a TypeError when the network drops: trying again is what gets past it.
+    const dropped = new TypeError("fetch failed")
+    const versions = { name: () => Promise.reject(dropped), list: () => Promise.reject(dropped), open: () => Promise.reject(dropped), keep: () => Promise.reject(dropped) }
+    const out = await run(createProject("p", ""), "save_version", { name: "before" }, { versions })
+    expect(out.isError).toBe(true)
+    expect(out.result).toMatch(/fetch failed/)
+    expect(out.result).not.toMatch(/broke inside Cherry Blossom/)
+    expect(out.thrown).toBe(dropped)
   })
 
   it("still check one call's own fields, and say the list is the other way", async () => {
@@ -98,7 +112,7 @@ describe("draw_trace round what is in the way", () => {
     // U1.5 (GND) sits between the two VCC pins: the straight trace would short it, which is how Haiku's first draw failed.
     const out = await run(p, "draw_trace", { from: "U1.4", to: "U1.6", width: 0.8 })
     expect(out.isError, out.result).toBe(false)
-    expect(out.result).toMatch(/straight way was blocked \(it would short 5V to another net\.\), so it goes round it\. Drew 5V from U1\.4 to U1\.6 at 0\.8 mm/)
+    expect(out.result).toMatch(/straight way was blocked \(it would short 5V to another net\), so it goes round it\. Drew 5V from U1\.4 to U1\.6 at 0\.8 mm/)
     const net = getConnectivity(out.project).nets.find((n) => n.name === "5V")!.id
     const a = getPcbAnalysis(out.project)
     expect(a.violations.filter((v) => v.severity === "error" && v.kind !== "unrouted")).toEqual([])
