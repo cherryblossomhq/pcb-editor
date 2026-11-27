@@ -13,11 +13,15 @@ import { fromKicad, kicadHoleClearance } from "./checkRules"
 import type { ZoneFill } from "./pour"
 import { classIndex, hasClearanceRules, hasNetClasses, type ClassIndex } from "./netClasses"
 import { copperLayers } from "./stack"
+import { bgaFanout, pruneFanout } from "./fanout"
+import { planeLayers } from "./planes"
 import type { CopperLayer, Project, Trace, Vec2, Via } from "./types"
 
 export interface AutorouteOptions {
   /** Only route these net ids; all nets when omitted. */
   nets?: string[]
+  /** Route along the inner layers that are planes (`planeLayers`) as along any other: off by default, as the planes are kept clear. */
+  throughPlanes?: boolean
   /** Width for supply and ground nets; defaults to max(rule width, 0.4 mm). */
   powerWidth?: number
   /** Give up after this long (ms), for everything one call does, the fine-pitch retry included. Default 10 s. */
@@ -33,6 +37,38 @@ export interface AutorouteOptions {
    * the best so far leaves a connection open or a net narrower; a board that routes whole at its widths is routed once, as it always was.
    */
   optimize?: boolean
+  /**
+   * The dense-board mode, each part of it on (true) or off (false); absent, `withDenseMode` decides from the time per connection.
+   * `fanout`: every ball grid array fanned out before routing (`bgaFanout`), what the routing leaves unused taken back after (`pruneFanout`).
+   */
+  fanout?: boolean
+  /** On a board of more than two layers, the first pass routes on every layer, not the outer two alone (part of the dense-board mode). */
+  allLayersFirst?: boolean
+  /** On a board of more than two layers, track on an outer layer costs more and each inner layer has a preferred direction (`layerDirCosts`; part of the dense-board mode). */
+  layerCosts?: boolean
+  /** Called with the best routing so far each time it leaves fewer connections open, before the call returns: the toolbar's progress, and what its Stop keeps. */
+  onProgress?: (result: AutorouteResult) => void
+}
+
+/**
+ * What a step of track costs, per layer and per direction, on a board of more than two layers: the outer layers a quarter more (they hold
+ * the pads, so routing there walls pins in), and the inner layers in alternation horizontal and vertical, a step across the layer's
+ * direction 1.6 times one along it, a diagonal 1.2. Layers then share the work instead of all taking the shortest way on top.
+ */
+export function layerDirCosts(L: number): Float64Array {
+  const out = new Float64Array(L * 8).fill(1)
+  if (L <= 2) return out
+  for (let li = 0; li < L; li++) {
+    for (let d = 0; d < 8; d++) {
+      if (li === 0 || li === L - 1) out[li * 8 + d] = 1.25
+      else {
+        const horizontal = li % 2 === 1
+        const along = horizontal ? d === 0 || d === 4 : d === 2 || d === 6
+        out[li * 8 + d] = (d & 1) === 1 ? 1.2 : along ? 1 : 1.6
+      }
+    }
+  }
+  return out
 }
 
 /** A connection of a net with a width of its own that went in narrower for want of room, and where. */
@@ -87,6 +123,13 @@ export interface AutorouteResult {
 }
 
 const FREE = -1
+/**
+ * What a keepout adds for copper a cell's centre is measured against exactly: a via, which stands on a cell's centre, and the coordinates the
+ * router writes, which are rounded to 0.1 um. A trace's keepout adds what a step between cells needs (`Router.reach`).
+ */
+const AT_CELL = 2e-4
+/** How far from a fine-pitch pad (mm) copper is kept clear by its exact keepout (`Router.reach`), not half a cell over it. */
+const DENSE_REACH = 2
 const BLOCKED = -2
 /**
  * A grid of which net holds each cell (a net's index, or FREE, BLOCKED, CONTESTED, MIXED): two bytes a cell, four on a board of more than
@@ -134,6 +177,22 @@ const CONTESTED = -3
 const MAX_EXPANSIONS = 700_000
 /** Fine-pitch mode gives up on a search sooner: it runs several, inside one budget, and a failed one floods the free area. */
 const FINE_MAX_EXPANSIONS = 150_000
+/**
+ * How much more the search trusts its distance to the target than the length behind it (`Router.route`: weighted A*). Above 1 it goes
+ * through fewer cells for a path a little longer, so more connections fit in the time: on 13 open KiCad boards routed back to back
+ * (November 25 2026), with the dead-end check, the share routed in 30 s went from 82.9% to 84.3% at 1.25 (LumenPnP 92 to 96%, ULX3S 63 to
+ * 64%, Corne 73 to 74%); 1.1 gave 84.0% and 1.5 84.3% with 5% more vias, 2 fewer routed than 1.25 (LumenPnP 173 open where 1.25 left 164).
+ */
+const HEURISTIC_WEIGHT = 1.25
+/**
+ * After this many cells a search checks whether its target is walled in (`Router.route`): a search for a target other copper walls in goes
+ * through everything its source reaches, to its cap, before it fails. On 14 open KiCad boards routed with and without the check back to
+ * back (November 25 2026) a few such searches took most of the 30 s (Cynthion: 6 searches, 22 s), and the share routed went from 77.4% to
+ * 82.1% (Corne 35 to 73%, Keks 66 to 77%, Glasgow 60 to 72%). Checked at 8,000 cells, and again at 120,000, it did no better.
+ */
+const SEAL_CHECK_AT = 30_000
+/** How far that check floods back from the target before it gives up and lets the search go on: a target with more room than this round it is not walled in tightly enough to be worth knowing. */
+const SEAL_FLOOD = 40_000
 /** A fine-pitch escape stub ends this far past its pad's end at the least, and at most. */
 const ESCAPE_STUB_MIN = 0.35
 const ESCAPE_STUB_MAX = 2.5
@@ -313,6 +372,8 @@ class RouteRules {
   constructor(
     project: Project,
     private netNames: Map<string, string>,
+    /** The inner layers that are planes (`planeLayers`), which no track runs along. */
+    readonly planes: ReadonlySet<CopperLayer> = planeLayers(project),
   ) {
     // Clearance rules go through the same per-net lookups as classes: a board with neither is routed as it always was.
     this.classed = hasNetClasses(project.rules) || hasClearanceRules(project.rules)
@@ -440,7 +501,11 @@ class Router {
   private readonly holeNeed: number
   private ox: number
   private oy: number
-  private margin: number
+  /**
+   * The margin around a hole (KiCad's hole clearance): a whole cell, wider than `reach` gives other copper. Traces came out 0.02 mm inside
+   * the 0.25 mm hole clearance of fanned-out vias on Glasgow when holes had half a cell.
+   */
+  private holeMargin: number
   /** Trace keepouts per width and class clearance, per layer; `laid`, in a router that can take copper up again, those of the run's own copper. */
   private owners = new Map<string, { profile: Profile; arr: Cells[]; laid?: Laid }>()
   /** Via keepouts per size and class clearance. */
@@ -458,6 +523,8 @@ class Router {
   private modes = 1
   /** What a via costs a search, in cells of track: `VIA_COST`, or another for a variant of the run (`Variant.viaCost`). */
   viaCost = VIA_COST
+  /** A cost factor per layer and direction for a step of track (`layerDirCosts`); null is one everywhere. */
+  dirCost: Float64Array | null = null
   private stamp = 0
   private cost: Float32Array
   private parent: Int32Array
@@ -485,6 +552,7 @@ class Router {
     this.layers = copperLayers(b)
     this.L = this.layers.length
     this.layers.forEach((l, i) => this.layerAt.set(l, i))
+    this.plane = this.layers.map((l) => rr.planes.has(l))
     this.holeNeed = fromKicad(project) ? kicadHoleClearance(project) : 0
     const L = this.L
     const perLayer = <T>(make: () => T): T[] => Array.from({ length: L }, make)
@@ -493,10 +561,7 @@ class Router {
     // pad; a coarse grid often has no cell centre in it, so they force the finest grid.
     const fine = hasFinePitch(shapes)
     this.g = fine || area <= 2500 ? 0.1 : area > 6000 ? 0.2 : 0.15
-    // Keepouts are exact at cell centres; a step between two free centres can only pass
-    // sqrt(c^2 + g^2/2) - c closer to copper (c = clearance + half width), under 0.06 mm for
-    // any c >= 0.15 at g = 0.2. Much more than half a cell seals 0.65 mm pitch pads in.
-    this.margin = this.g * 0.5
+    this.holeMargin = this.g
     this.ox = b.x - b.width / 2
     this.oy = b.y - b.height / 2
     this.nx = Math.ceil(b.width / this.g) + 1
@@ -525,6 +590,7 @@ class Router {
     this.seen = new Uint32Array(n * L)
     this.closed = new Uint32Array(n * L)
     this.deadline = performance.now() + timeLimitMs
+    this.markDense(shapes)
     this.markEdge()
     this.markKeepouts()
     for (const s of shapes) this.addShape(s.shape, s.net)
@@ -618,19 +684,19 @@ class Router {
     const g = outlineGeometry(b)
     const onBoard = g?.rings.length ? rasterizeInside(g, this.ox, this.oy, this.nx, this.ny, this.g) : null
     // How far from a cell the nearest edge can matter: the widest trace or via (of any class) that is routed.
-    let reachLimit = this.project.rules.edgeClearance + this.margin + 1e-6
-    for (const { profile } of this.owners.values()) reachLimit = Math.max(reachLimit, this.project.rules.edgeClearance + profile.width / 2 + this.margin + 1e-6)
-    for (const vp of this.viaProfiles.values()) reachLimit = Math.max(reachLimit, this.project.rules.edgeClearance + vp.viaDiameter / 2 + this.margin + 1e-6)
+    let reachLimit = this.reach(this.project.rules.edgeClearance)
+    for (const { profile } of this.owners.values()) reachLimit = Math.max(reachLimit, this.reach(this.project.rules.edgeClearance + profile.width / 2))
+    for (const vp of this.viaProfiles.values()) reachLimit = Math.max(reachLimit, this.project.rules.edgeClearance + vp.viaDiameter / 2 + this.viaPad())
     for (let iy = 0; iy < this.ny; iy++) {
       for (let ix = 0; ix < this.nx; ix++) {
         const at = { x: this.cx(ix), y: this.cy(iy) }
         const d = g ? (onBoard && !onBoard[iy * this.nx + ix] ? -1 : g.nearest(at, reachLimit)) : edgeDistance(b, at)
         const i = iy * this.nx + ix
         for (const { profile, arr } of this.owners.values()) {
-          if (d < this.project.rules.edgeClearance + profile.width / 2 + this.margin) for (const layer of arr) layer[i] = BLOCKED
+          if (d < this.reach(this.project.rules.edgeClearance + profile.width / 2)) for (const layer of arr) layer[i] = BLOCKED
         }
         for (const vp of this.viaProfiles.values()) {
-          if (d < this.project.rules.edgeClearance + vp.viaDiameter / 2 + this.margin) for (const layer of vp.owner) layer[i] = BLOCKED
+          if (d < this.project.rules.edgeClearance + vp.viaDiameter / 2 + this.viaPad()) for (const layer of vp.owner) layer[i] = BLOCKED
         }
       }
     }
@@ -646,7 +712,7 @@ class Router {
       const area = zoneArea(z)
       if (!area) continue
       const layers = zoneLayers(z)
-      const reach = reachLimit + this.margin + 1e-6
+      const reach = this.reach(reachLimit)
       const x0 = Math.max(0, Math.floor((area.box.minX - reach - this.ox) / this.g))
       const x1 = Math.min(this.nx - 1, Math.ceil((area.box.maxX + reach - this.ox) / this.g))
       const y0 = Math.max(0, Math.floor((area.box.minY - reach - this.oy) / this.g))
@@ -658,12 +724,12 @@ class Router {
           const i = iy * this.nx + ix
           if (z.keepout.tracks) {
             for (const { profile, arr } of this.owners.values()) {
-              if (d < profile.width / 2 + this.margin) for (const l of layers) if (this.layerIndex(l) >= 0) arr[this.layerIndex(l)][i] = BLOCKED
+              if (d < this.reach(profile.width / 2)) for (const l of layers) if (this.layerIndex(l) >= 0) arr[this.layerIndex(l)][i] = BLOCKED
             }
           }
           if (z.keepout.vias) {
             for (const vp of this.viaProfiles.values()) {
-              if (d < vp.viaDiameter / 2 + this.margin) for (const layer of vp.owner) layer[i] = BLOCKED
+              if (d < vp.viaDiameter / 2 + this.viaPad()) for (const layer of vp.owner) layer[i] = BLOCKED
             }
           }
         }
@@ -723,10 +789,10 @@ class Router {
     for (const layer of s.layers) {
       const at = this.layerIndex(layer)
       if (at < 0) continue
-      for (const { profile, laid } of this.owners.values()) if (laid) this.markLaidArea(laid, at, box, this.rr.gap(profile, netName, s) + profile.width / 2 + this.margin, s, net, delta)
+      for (const { profile, laid } of this.owners.values()) if (laid) this.markLaidArea(laid, at, box, this.reach(this.rr.gap(profile, netName, s) + profile.width / 2, box), s, net, delta)
       for (const vp of this.viaProfiles.values()) {
         if (!vp.laid) continue
-        const reach = Math.max(this.rr.gap(vp, netName, s) + vp.viaDiameter / 2, this.holeNeed ? this.holeNeed + vp.viaDrill / 2 : 0) + this.margin
+        const reach = Math.max(this.rr.gap(vp, netName, s) + vp.viaDiameter / 2 + this.viaPad(box), this.holeNeed ? this.holeNeed + vp.viaDrill / 2 + this.holeMargin : 0)
         this.markLaidArea(vp.laid, at, box, reach, s, net, delta)
       }
     }
@@ -736,8 +802,8 @@ class Router {
       for (const layer of hole.layers) {
         const at = this.layerIndex(layer)
         if (at < 0) continue
-        for (const { profile, laid } of this.owners.values()) if (laid) this.markLaidArea(laid, at, hb, this.holeNeed + profile.width / 2 + this.margin, hole, net, delta)
-        for (const vp of this.viaProfiles.values()) if (vp.laid) this.markLaidArea(vp.laid, at, hb, this.holeNeed + vp.viaDiameter / 2 + this.margin, hole, net, delta)
+        for (const { profile, laid } of this.owners.values()) if (laid) this.markLaidArea(laid, at, hb, this.holeNeed + profile.width / 2 + this.holeMargin, hole, net, delta)
+        for (const vp of this.viaProfiles.values()) if (vp.laid) this.markLaidArea(vp.laid, at, hb, this.holeNeed + vp.viaDiameter / 2 + this.holeMargin, hole, net, delta)
       }
     }
   }
@@ -763,9 +829,60 @@ class Router {
     this.modes = m
   }
 
-  /** The grid spacing's half, by which every keepout is wider than its clearance. */
-  get keepMargin(): number {
-    return this.margin
+  /**
+   * How far from copper a cell's centre is kept for a trace whose centre has to stay `r` (a clearance and half its width) from it, the
+   * copper's `box` saying where it is. A centre is measured exactly; a step to the next cell, diagonal at worst and so g√2 long, passes no
+   * nearer to anything than sqrt(d² - g²/2) when both its ends are d from it, so sqrt(r² + g²/2) holds `r` along every step. That is
+   * the keepout within DENSE_REACH of a fine-pitch pad; elsewhere it is half a cell over `r`, as everywhere before November 25 2026. On the
+   * 0.1 mm grid half a cell is 0.05 mm where 0.008 is enough at r = 0.325, which shut the 0.35 mm a 0.25 mm trace has on the centre line
+   * between two pads of a 0.5 mm pitch QFP. Exact keepouts everywhere routed about as much on 15 KiCad boards (79.0% against 78.4%) with
+   * more rule breaks (9 against 4), and when the machine was loaded the biggest board fell from 67% to 9%: the wider keepouts away from
+   * the pins are cheaper to search. Against half a cell everywhere (76.3%): LumenPnP 81 to 91%, Bus Pirate 80 to 88%, Corne 28 to 34%.
+   */
+  reach(r: number, box?: Box | null): number {
+    if (!(box && this.denseAt(box))) return r + this.g / 2
+    return Math.sqrt(r * r + (this.g * this.g) / 2) + AT_CELL
+  }
+
+  /** What a via's keepout adds to its clearance: a via stands on a cell's centre, so near a fine-pitch pad nothing (`reach`). */
+  private viaPad(box?: Box | null): number {
+    return box && this.denseAt(box) ? AT_CELL : this.g / 2
+  }
+
+  /** Millimetre cells within DENSE_REACH of a fine-pitch pad: where keepouts are exact (`reach`). */
+  private dense: Uint8Array | null = null
+  private denseW = 0
+  private markDense(shapes: { shape: Shape; net: string | null }[]) {
+    const b = this.project.board
+    const w = Math.ceil(b.width) + 1
+    const h = Math.ceil(b.height) + 1
+    this.denseW = w
+    this.dense = new Uint8Array(w * h)
+    const pads = shapes.filter((x): x is { shape: Extract<Shape, { kind: "pad" }>; net: string | null } => x.shape.kind === "pad" && x.shape.layers.length === 1 && !x.shape.pad.holeDiameter)
+    const byPart = new Map<string, WorldPad[]>()
+    for (const { shape } of pads) (byPart.get(shape.pad.componentId) ?? byPart.set(shape.pad.componentId, []).get(shape.pad.componentId)!).push(shape.pad)
+    for (const list of byPart.values()) {
+      for (const p of list) {
+        if (!list.some((o) => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < FINE_PITCH)) continue
+        const x0 = Math.max(0, Math.floor(p.x - this.ox - DENSE_REACH))
+        const x1 = Math.min(w - 1, Math.floor(p.x - this.ox + DENSE_REACH))
+        const y0 = Math.max(0, Math.floor(p.y - this.oy - DENSE_REACH))
+        const y1 = Math.min(h - 1, Math.floor(p.y - this.oy + DENSE_REACH))
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.dense[y * w + x] = 1
+      }
+    }
+  }
+  private denseAt(box: Box): boolean {
+    const d = this.dense
+    if (!d) return false
+    const w = this.denseW
+    const h = d.length / w
+    const x0 = Math.max(0, Math.floor(box.minX - this.ox))
+    const x1 = Math.min(w - 1, Math.floor(box.maxX - this.ox))
+    const y0 = Math.max(0, Math.floor(box.minY - this.oy))
+    const y1 = Math.min(h - 1, Math.floor(box.maxY - this.oy))
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (d[y * w + x]) return true
+    return false
   }
 
   /**
@@ -773,6 +890,9 @@ class Router {
    * The first pass of a board of more than two layers routes so, at a board of two's speed, and what it leaves open is routed on every layer.
    */
   outerOnly = false
+
+  /** By layer index, the planes (`RouteRules.planes`): no move along them and no via onto them; a via still goes through, and a search into a pour's fill ends in one. */
+  private plane: boolean[] = []
 
   /** A history for `SoftCost`, one per layer, all zero. */
   newHistory(): Float32Array[] {
@@ -821,10 +941,10 @@ class Router {
     for (const layer of s.layers) {
       const at = this.layerIndex(layer)
       if (at < 0) continue
-      for (const { profile, arr } of this.owners.values()) this.markArea(arr[at], box, Math.max(own, this.rr.gap(profile, netName, s)) + profile.width / 2 + this.margin, s, net)
+      for (const { profile, arr } of this.owners.values()) this.markArea(arr[at], box, this.reach(Math.max(own, this.rr.gap(profile, netName, s)) + profile.width / 2, box), s, net)
       for (const vp of this.viaProfiles.values()) {
         // A via's drill keeps KiCad's hole clearance from this copper too, where that reaches further than its own copper's clearance.
-        const reach = Math.max(Math.max(own, this.rr.gap(vp, netName, s)) + vp.viaDiameter / 2, this.holeNeed ? this.holeNeed + vp.viaDrill / 2 : 0) + this.margin
+        const reach = Math.max(Math.max(own, this.rr.gap(vp, netName, s)) + vp.viaDiameter / 2 + this.viaPad(box), this.holeNeed ? this.holeNeed + vp.viaDrill / 2 + this.holeMargin : 0)
         this.markArea(vp.owner[at], box, reach, s, s.kind === "pad" ? BLOCKED : net)
       }
     }
@@ -876,8 +996,8 @@ class Router {
     for (const layer of hole.layers) {
       const at = this.layerIndex(layer)
       if (at < 0) continue
-      for (const { profile, arr } of this.owners.values()) this.markArea(arr[at], box, this.holeNeed + profile.width / 2 + this.margin, hole, net)
-      for (const vp of this.viaProfiles.values()) this.markArea(vp.owner[at], box, this.holeNeed + vp.viaDiameter / 2 + this.margin, hole, net)
+      for (const { profile, arr } of this.owners.values()) this.markArea(arr[at], box, this.holeNeed + profile.width / 2 + this.holeMargin, hole, net)
+      for (const vp of this.viaProfiles.values()) this.markArea(vp.owner[at], box, this.holeNeed + vp.viaDiameter / 2 + this.holeMargin, hole, net)
     }
   }
 
@@ -1069,15 +1189,95 @@ class Router {
       const iy = (i - ix) / nx
       const dx = Math.max(tb.minX - ix, 0, ix - tb.maxX)
       const dy = Math.max(tb.minY - iy, 0, iy - tb.maxY)
-      return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)
+      return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * HEURISTIC_WEIGHT
     }
     const outerOnly = this.outerOnly && L > 2
+    const plane = this.plane
+    /** A layer the search may not run along nor via onto: an inner one in an outer-only search, a plane in any. */
+    const offLayer = (li: number) => (outerOnly && li > 0 && li < L - 1) || plane[li]
     const passable = (m: number, li: number, i: number) => {
       const v = owners[m][li][i]
       const laid = lays[m]
       if ((v === FREE || v === net) && !(laid !== undefined && soft === undefined && laid.cnt[li][i] > 0 && laid.net[li][i] !== net)) return true
       return stampSrc[m][li][i] === srcStamps[m] || (target !== null && stampTgt[m][li][i] === tgtStamps[m])
     }
+
+    /**
+     * Whether the target is walled in: a flood back from its cells over every cell the search could step through (either width, every
+     * via the search could make) ends within SEAL_FLOOD cells without meeting the source. A search for a target it cannot reach would
+     * otherwise go through everything the source reaches, to its cap, before failing.
+     */
+    const targetSealed = (): boolean => {
+      const ok = (li: number, i: number) => passable(0, li, i) || (M === 2 && passable(1, li, i))
+      const isSrc = (li: number, i: number) => stampSrc[0][li][i] === srcStamps[0] || (M === 2 && stampSrc[1][li][i] === srcStamps[1])
+      const isTgt = (li: number, i: number) => stampTgt[0][li][i] === tgtStamps[0] || (M === 2 && stampTgt[1][li][i] === tgtStamps[1])
+      const planar = (li: number) => !offLayer(li)
+      const seenF = new Set<number>()
+      const queue: number[] = []
+      const x0 = Math.max(0, Math.floor(tb.minX))
+      const x1 = Math.min(nx - 1, Math.ceil(tb.maxX))
+      const y0 = Math.max(0, Math.floor(tb.minY))
+      const y1 = Math.min(this.ny - 1, Math.ceil(tb.maxY))
+      for (let li = 0; li < L; li++) {
+        if (!planar(li)) continue
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const i = y * nx + x
+            if (isTgt(li, i)) {
+              seenF.add(li * n + i)
+              queue.push(li * n + i)
+            }
+          }
+      }
+      const o = [false, false, false, false]
+      const ny = this.ny
+      const soft2 = soft !== undefined
+      for (let q = 0; q < queue.length; q++) {
+        if (q >= SEAL_FLOOD) return false
+        const k = queue[q]
+        const li = (k / n) | 0
+        const i = k - li * n
+        if (isSrc(li, i)) return false
+        const ix = i % nx
+        const iy = (i - ix) / nx
+        if (planar(li)) {
+          o[0] = ix + 1 < nx && ok(li, i + 1)
+          o[1] = iy + 1 < ny && ok(li, i + nx)
+          o[2] = ix > 0 && ok(li, i - 1)
+          o[3] = iy > 0 && ok(li, i - nx)
+          for (let d = 0; d < 8; d++) {
+            let j: number
+            if ((d & 1) === 0) {
+              if (!o[d >> 1]) continue
+              j = i + DIR_OFFSET_X[d] + DIR_OFFSET_Y[d] * nx
+            } else {
+              const jx = ix + DIR_OFFSET_X[d]
+              const jy = iy + DIR_OFFSET_Y[d]
+              if (jx < 0 || jy < 0 || jx >= nx || jy >= ny) continue
+              j = jy * nx + jx
+              if (!ok(li, j)) continue
+              if (!o[DIAGONAL_SIDES[d][0]] && !o[DIAGONAL_SIDES[d][1]]) continue
+            }
+            const kk = li * n + j
+            if (!seenF.has(kk)) {
+              seenF.add(kk)
+              queue.push(kk)
+            }
+          }
+        }
+        if (this.viaAllowed(i, net, vp, soft2))
+          for (let lj = 0; lj < L; lj++) {
+            if (lj === li || !planar(lj) || !ok(lj, i)) continue
+            const kk = lj * n + i
+            if (!seenF.has(kk)) {
+              seenF.add(kk)
+              queue.push(kk)
+            }
+          }
+      }
+      return true
+    }
+    const sealCheck = target !== null
 
     this.search++
     const s = this.search
@@ -1090,6 +1290,7 @@ class Router {
     const ny = this.ny
     const cap = (this.strictVias ? FINE_MAX_EXPANSIONS : MAX_EXPANSIONS) * M
     const viaCostBase = this.viaCost
+    const dirCost = this.dirCost
     for (const node of seeds) {
       seen[node] = s
       cost[node] = 0
@@ -1119,6 +1320,7 @@ class Router {
       }
       if (++expansions > cap) break
       if ((expansions & 4095) === 0 && performance.now() > this.deadline) break
+      if (sealCheck && expansions === SEAL_CHECK_AT && targetSealed()) break
       const m = node >= NL ? 1 : 0
       const rest = node - m * NL
       const li = (rest / n) | 0
@@ -1130,7 +1332,7 @@ class Router {
       const esc = this.escape[li]
       const laid = lays[m]
       const off = m * NL
-      const stay = !(outerOnly && li > 0 && li < L - 1)
+      const stay = !offLayer(li)
       orth[0] = stay && ix + 1 < nx && passable(m, li, i + 1)
       orth[1] = stay && iy + 1 < ny && passable(m, li, i + nx)
       orth[2] = stay && ix > 0 && passable(m, li, i - 1)
@@ -1155,7 +1357,7 @@ class Router {
           turn = TURN_COST[Math.min(diff, 8 - diff)]
         }
         const e = esc[j]
-        const len = (d & 1) === 1 ? Math.SQRT2 : 1
+        const len = ((d & 1) === 1 ? Math.SQRT2 : 1) * (dirCost ? dirCost[li * 8 + d] : 1)
         let step = len + turn + (e >= 0 && e !== net ? ESCAPE_COST : 0)
         if (m === 1) step += len * NARROW_EXTRA
         if (soft && laidOther(laid, li, j, net)) step += soft.penalty + soft.history[li][j]
@@ -1168,7 +1370,7 @@ class Router {
       if (viaHere) {
         const viaCost = viaCostBase + (soft ? this.viaSoftCost(i, net, vp, soft) : 0)
         for (let lj = 0; lj < L; lj++) {
-          if (lj === li || (outerOnly && lj > 0 && lj < L - 1) || !passable(m, lj, i)) continue
+          if (lj === li || offLayer(lj) || !passable(m, lj, i)) continue
           relax(off + lj * n + i, base + viaCost, node, -1, i)
         }
       }
@@ -1218,6 +1420,10 @@ class Router {
             const [cx, cy] = this.cellOf({ x: sh.pad.x, y: sh.pad.y })
             const v = this.inGrid(cx, cy) ? owner[this.layerIndex(layer)][cy * nx + cx] : FREE
             if (v !== FREE && v !== net) return p
+            // Near a fine-pitch pad the keepouts are exact (`reach`), so a free cell beside the centre says nothing of the centre: with a
+            // part's clearance rule letting its pads sit closer than the board's, a trace drawn on to the centre came 0.275 mm from the next
+            // pad's at 0.3. It starts where the search did.
+            if (this.denseAt(padBox(sh.pad)) && Math.hypot(p.x - sh.pad.x, p.y - sh.pad.y) > 1e-6) return p
           }
           return { x: sh.pad.x, y: sh.pad.y }
         }
@@ -1523,6 +1729,11 @@ const DEFAULT_BUDGET_MS = 10_000
 interface FineReport {
   /** Nets with a pad at the end of an open connection that no grid cell can start from. */
   stuck: Set<string>
+  /**
+   * Fine-pitch pads (their ids) at open connections with a cell to start from but no row of cells to leave by between their neighbours
+   * (`padHasExit`): the normal attempt gives each an escape stub before routing (`AttemptMode.sealed`).
+   */
+  sealed: Set<string>
   /** False when no such pad could take a trace at the board's rules, so no stub would help. */
   feasible: boolean
 }
@@ -1545,6 +1756,43 @@ function padHasSeed(pad: WorldPad, width: number, ox: number, oy: number): boole
 }
 
 /**
+ * Whether a trace of `width` can leave a long fine-pitch pad along its length on a row of cells of the 0.1 mm grid: a row inside the pad
+ * with room for the trace, and as far from every pad of another net beside it as its clearance and the router's keepout (`Router.reach`)
+ * ask. Between the pads of a 0.5 mm pitch QFP, 0.3 mm wide at 0.2 mm, a 0.25 mm trace has 0.35 mm to the next pad's edge on the pad's
+ * centre line and needs 0.333: a row within 0.017 mm of the centre line is free, and a pad a fraction of a cell off the grid has none,
+ * though `padHasSeed` finds one in the pad. True for a pad that is not long (a ball), which leaves any way.
+ */
+function padHasExit(it: PadItem, pads: PadItem[], width: number, ox: number, oy: number, gapTo: (o: PadItem) => number): boolean {
+  const pad = it.pad
+  if (Math.abs(pad.width - pad.height) < 0.1) return true
+  const g = 0.1
+  const alongX = pad.width > pad.height
+  const centre = alongX ? pad.y : pad.x
+  const half = (alongX ? pad.height : pad.width) / 2
+  const origin = alongX ? oy : ox
+  const lo = alongX ? pad.x - pad.width / 2 : pad.y - pad.height / 2
+  const hi = alongX ? pad.x + pad.width / 2 : pad.y + pad.height / 2
+  // The pads beside it: another net's, on its part and layer, over the same stretch of the pad's length.
+  const beside = pads.filter((o) => {
+    if (o === it || o.netId === it.netId || o.pad.componentId !== pad.componentId || o.layers[0] !== it.layers[0]) return false
+    const olo = alongX ? o.pad.x - o.pad.width / 2 : o.pad.y - o.pad.height / 2
+    const ohi = alongX ? o.pad.x + o.pad.width / 2 : o.pad.y + o.pad.height / 2
+    return ohi > lo && olo < hi
+  })
+  for (let k = Math.ceil((centre - half + width / 2 - origin) / g - 1e-9); origin + k * g <= centre + half - width / 2 + 1e-9; k++) {
+    const row = origin + k * g
+    const clear = beside.every((o) => {
+      const edge = Math.abs((alongX ? o.pad.y : o.pad.x) - row) - (alongX ? o.pad.height : o.pad.width) / 2
+      // The router's keepout for a trace there (`Router.reach`).
+      const r = width / 2 + gapTo(o)
+      return edge >= Math.sqrt(r * r + (g * g) / 2) + AT_CELL - 1e-9
+    })
+    if (clear) return true
+  }
+  return false
+}
+
+/**
  * What the fine-pitch pads at the ends of open connections look like before anything is routed;
  * null when the board has no fine-pitch pads or none of them is at an open connection. A pad is
  * `stuck` when the grid has no cell to leave it from, which no amount of retrying changes. It is
@@ -1562,6 +1810,7 @@ function fineReport(project: Project, sch: SchematicConnectivity): { report: Fin
   const { clearance, traceWidth, minTraceWidth } = project.rules
   const rr = new RouteRules(project, new Map(sch.nets.map((n) => [n.id, n.name])))
   const stuck = new Set<string>()
+  const sealed = new Set<string>()
   let any = false
   let feasible = false
   for (const r of analysis.ratsnest) {
@@ -1582,10 +1831,13 @@ function fineReport(project: Project, sch: SchematicConnectivity): { report: Fin
       }
       const room = (Math.min(it.pad.width, it.pad.height) - minTraceWidth) / 2
       if (rr.classed ? slack + room >= -1e-6 : gap + room >= clearance - 1e-6) feasible = true
+      // No cell to start from, or none to leave by between its neighbours: only an escape stub's exact geometry gets out.
+      const gapTo = (o: PadItem) => rr.gap(rr.of(it.netId), o.netId, { kind: "pad", pad: o.pad, layers: o.layers })
       if (!padHasSeed(it.pad, traceWidth, ox, oy)) stuck.add(r.netId)
+      else if (!padHasExit(it, pads, traceWidth, ox, oy, gapTo)) sealed.add(it.id)
     }
   }
-  return { report: any ? { stuck, feasible } : null, analysis }
+  return { report: any ? { stuck, sealed, feasible } : null, analysis }
 }
 
 /** What one attempt left: the result, the nets still open, how many of those are at fine-pitch pads, and how it was routed. */
@@ -1605,6 +1857,8 @@ interface AttemptMode {
   stagger: boolean
   /** The nets whose fine-pitch pads get stubs: the ones that stayed open without. */
   nets: Set<string>
+  /** Outside fine-pitch mode, the pads that get an escape stub at the default width all the same (`FineReport.sealed`). */
+  sealed?: Set<string>
 }
 
 /**
@@ -1704,20 +1958,56 @@ export function compareResults(a: AutorouteResult, b: AutorouteResult): number {
  * still open is routed last. Existing copper is kept and avoided. Connections left open at
  * fine-pitch pads get another go in fine-pitch mode (see `attempt`).
  */
-export function autoroute(project: Project, opts: AutorouteOptions = {}): AutorouteResult {
+export function autoroute(input: Project, given: AutorouteOptions = {}): AutorouteResult {
+  const opts = withDenseMode(input, given)
+  // BGAs fanned out first; what the routing then leaves unused is taken back at the end (`pruneFanout`).
+  const fan = opts.fanout && !opts.nets ? bgaFanout(input) : null
+  const unfanned = (r: AutorouteResult): AutorouteResult => (fan ? { ...r, project: pruneFanout(r.project, fan.pairs) } : r)
+  const progress = given.onProgress
+  return unfanned(route(fan ? fan.project : input, progress ? { ...opts, onProgress: (r) => progress(unfanned(r)) } : opts))
+}
+
+/** Time per signal connection from which the router runs in its dense-board mode (`withDenseMode`). */
+export const DENSE_MODE_MS_PER_CONNECTION = 35
+
+/**
+ * The dense-board mode, when the caller does not say: BGAs fanned out, every layer routed from the first pass, and layer costs. Measured on
+ * 15 open-source KiCad boards of 2 to 8 layers in their designers' placements (November 2026): the share of signal connections routed went
+ * from 59% to 70% on average in 10 s and from 68% to 81% in 30 s (a 6-layer FPGA and DDR3 board from 53% to 87% and 89%), and placed by
+ * the placement benchmark's ways, from 55% to 68% and 54% to 64%. With too little time each search covers every layer and fewer
+ * connections fit (Glasgow, 1,282 connections: 70% in 30 s the usual way, 66% this way; 73% against 77% in 2 min), so it is on from
+ * about this much time per connection no pour joins. The layer costs add about a point. Off when routing some nets only.
+ */
+function withDenseMode(project: Project, opts: AutorouteOptions): AutorouteOptions {
+  if (opts.fanout !== undefined || opts.allLayersFirst !== undefined || opts.nets) return opts
+  const budget = opts.timeLimitMs ?? DEFAULT_BUDGET_MS
+  const poured = new Set(project.zones.filter((z) => z.net && !z.keepout && !z.teardrop).map((z) => z.net))
+  let connections = 0
+  for (const n of computeConnectivity(project).nets) if (!poured.has(n.name)) connections += Math.max(0, n.pins.length - 1)
+  const dense = connections > 0 && budget / connections >= DENSE_MODE_MS_PER_CONNECTION
+  return dense ? { ...opts, fanout: true, allLayersFirst: true, layerCosts: true } : opts
+}
+
+function route(project: Project, opts: AutorouteOptions): AutorouteResult {
   const sch = computeConnectivity(project)
+  // Open connections at fine-pitch pads: a grid router can't leave a pad that is off its grid by a
+  // fraction of a cell, and wide copper joining a connector's outer pads can seal in the rest. Fine-
+  // pitch mode adds escape stubs, routes those nets first and uses thinner traces, which retrying as
+  // before cannot do (it would give the same answer). Not when asked for some nets only: a caller
+  // routing in stages expects the rest to wait.
+  const fine = opts.nets ? { report: null, analysis: undefined } : fineReport(project, sch)
+  const report = fine.report
+  // The board as the fine-pitch check analysed it, before the clock starts: the time limit is the routing's. On a big board with pours that
+  // analysis is mostly filling them (Glasgow 9 s, Cynthion 8 s), and it used to come out of a 30 s limit. A board with no fine-pitch pads is
+  // analysed by its first attempt as before (in milliseconds, but an analysis made up front fills the pours exactly where the attempt's own
+  // carves them, which picks between equal routings differently).
+  const firstAnalysis = fine.analysis
   const start = performance.now()
   const budget = opts.timeLimitMs ?? DEFAULT_BUDGET_MS
   const end = start + budget
   // With a time limit, the passes and their retries get most of it and the repair the rest, which takes up and lays again copper for the
   // connections still open (`repair` in `attempt`). A board that routes whole never gets to the repair, so it routes as it always did.
   const deadline = Number.isFinite(budget) && budget >= REPAIR_SHARE_FROM_MS ? start + budget * GREEDY_SHARE : end
-  // Open connections at fine-pitch pads: a grid router can't leave a pad that is off its grid by a
-  // fraction of a cell, and wide copper joining a connector's outer pads can seal in the rest. Fine-
-  // pitch mode adds escape stubs, routes those nets first and uses thinner traces, which retrying as
-  // before cannot do (it would give the same answer). Not when asked for some nets only: a caller
-  // routing in stages expects the rest to wait. All of it is inside the one budget.
-  const { report, analysis: firstAnalysis } = opts.nets ? { report: null, analysis: undefined } : fineReport(project, sch)
   const fineModes = (nets: Set<string>): AttemptMode[] =>
     [[true, false], [true, true], [false, false], [false, true]].map(([stagger, narrow]) => ({ fine: true, narrow, stagger, nets }))
   type Attempt = ReturnType<typeof attempt>
@@ -1730,13 +2020,22 @@ export function autoroute(project: Project, opts: AutorouteOptions = {}): Autoro
   let slowest = 0
   const best = (): Attempt => top!
   /** Run one attempt; true once something routed completely. */
-  const run = (priority: Set<string>, mode?: AttemptMode) => {
+  /**
+   * The normal attempt, with stubs for the sealed pads when there are any and a time limit: with one, the normal attempt can use all of it before
+   * fine-pitch mode has its turn (LumenPnP); with none, fine-pitch mode always has it, and the stubs only slowed a small board's routing down.
+   */
+  const normal: AttemptMode | undefined = report?.sealed.size && Number.isFinite(budget) ? { fine: false, narrow: false, stagger: false, nets: new Set(), sealed: report.sealed } : undefined
+  const run = (priority: Set<string>, given?: AttemptMode) => {
+    const mode = given ?? normal
     const t0 = performance.now()
     const a = attempt(project, sch, opts, priority, deadline, mode, firstAnalysis)
     slowest = Math.max(slowest, performance.now() - t0)
     tries++
     if (a.mode.fine) fineTried = true
-    if (!top || a.result.remaining < top.result.remaining) top = a
+    if (!top || a.result.remaining < top.result.remaining) {
+      top = a
+      opts.onProgress?.(a.result)
+    }
     return a.result.remaining === 0
   }
   const fineFrom = (nets: Set<string>) => {
@@ -1749,7 +2048,8 @@ export function autoroute(project: Project, opts: AutorouteOptions = {}): Autoro
   // spending the budget on a normal pass first: fine-pitch mode goes first.
   if (report?.feasible && report.stuck.size) {
     fineFrom(report.stuck)
-    if (best().result.remaining && performance.now() < deadline) run(new Set())
+    // A budget the fine-pitch report used up leaves no attempt yet (the Corne keyboard: `best()` was null): one is always made.
+    if (!top || (best().result.remaining && performance.now() < deadline)) run(new Set())
   } else {
     run(new Set())
     if (best().result.remaining && best().fineOpen && report?.feasible) fineFrom(new Set(best().failed))
@@ -1770,7 +2070,10 @@ export function autoroute(project: Project, opts: AutorouteOptions = {}): Autoro
     const t0 = performance.now()
     const repaired = best().repair(end)
     slowestRepair = performance.now() - t0
-    if (repaired.result.remaining <= out.result.remaining) out = repaired
+    if (repaired.result.remaining <= out.result.remaining) {
+      if (repaired.result.remaining < out.result.remaining) opts.onProgress?.(repaired.result)
+      out = repaired
+    }
   }
   top = null
   // Other orders and via costs, while the best leaves a connection open or a net narrower (or, asked to optimize, while there is time), as
@@ -1804,6 +2107,7 @@ export function autoroute(project: Project, opts: AutorouteOptions = {}): Autoro
       }
       slowest = Math.max(slowest, performance.now() - t0)
       if (compareResults(a.result, out.result) < 0) {
+        if (a.result.remaining < out.result.remaining) opts.onProgress?.(a.result)
         out = a
         stale = 0
       } else stale++
@@ -1828,11 +2132,16 @@ function attempt(
   const powerW = Math.max(signalW, opts.powerWidth ?? 0.4)
   const netWidths = project.rules.netWidths ?? {}
   // Net classes: each net's clearance, via size and, where its class names one, its trace width (`netClasses.ts`). With none this is the rules' own.
-  const rr = new RouteRules(project, new Map(sch.nets.map((n) => [n.id, n.name])))
+  const rr = new RouteRules(project, new Map(sch.nets.map((n) => [n.id, n.name])), opts.throughPlanes ? new Set() : planeLayers(project))
   const classes = classIndex(project.rules)
   const classWidth = (name: string | undefined): number | undefined => (rr.classed && name !== undefined ? classes.classOf(name)?.traceWidth : undefined)
   // In fine-pitch mode, narrower widths down to the board's minimum are tried last.
   const ladder = mode.fine ? widthLadder(project) : []
+  // Outside fine-pitch mode, the nets of the sealed pads (`AttemptMode.sealed`) may go down the same widths: two 0.25 mm traces 0.2 mm apart
+  // need 0.45 mm and the router's keepout margin, where a 0.5 mm pitch QFP's pads leave 0.5 and the grid puts them a whole number of cells apart.
+  const sealedNets = new Set<string>()
+  if (!mode.fine && mode.sealed?.size) for (const it of (first ?? analyzePcb(project, sch)).items) if (it.kind === "pad" && mode.sealed.has(it.id) && it.netId) sealedNets.add(it.netId)
+  const sealedLadder = sealedNets.size ? widthLadder(project) : []
   /**
    * The widths below a net's own it may go at where it has no room for it, widest last: a half and a quarter of it, then the rules'
    * preferred widths, above `floor` (the supply width or the default).
@@ -1841,7 +2150,7 @@ function attempt(
     [...new Set([round(own / 2, 2), round(own / 4, 2), ...project.rules.preferredWidths].filter((w) => w < own - 1e-9 && w > floor + 1e-9))].sort((a, b) => b - a)
   const ownWidths = [...Object.values(netWidths), ...(rr.classed ? (project.rules.netClasses ?? []).flatMap((c) => (c.traceWidth !== undefined ? [c.traceWidth] : [])) : [])]
   // Every width `widthsFor` can give a net, so a router built for every net (fine-pitch mode, the repair) has the keepouts of each.
-  const widths = [...new Set([signalW, powerW, ...ownWidths, ...ownWidths.flatMap((w) => narrowerSteps(w, signalW)), ...ladder])]
+  const widths = [...new Set([signalW, powerW, ...ownWidths, ...ownWidths.flatMap((w) => narrowerSteps(w, signalW)), ...ladder, ...sealedLadder])]
   // Widths to try for a net, widest first: its own width, the power width, then the default.
   // A connection that can't be made wide, e.g. into a small pad, falls back to the next. The
   // fine-pitch mode adds widths down to the board's minimum, but only for a signal net with no width of
@@ -1862,7 +2171,8 @@ function attempt(
     if (own !== undefined) out.push(...narrowerSteps(own, Math.max(signalW, power ? powerW : 0)))
     if (power && (own === undefined || own > powerW)) out.push(powerW)
     if (!out.includes(signalW) && (own === undefined || own > signalW)) out.push(signalW)
-    if (ladder.length && own === undefined && !isPowerNet(sch, p, netId)) out.push(...ladder.filter((w) => w < Math.min(...out) - 1e-9))
+    const steps = ladder.length ? ladder : sealedNets.has(netId) ? sealedLadder : []
+    if (steps.length && own === undefined && !isPowerNet(sch, p, netId)) out.push(...steps.filter((w) => w < Math.min(...out) - 1e-9))
     return out
   }
   /**
@@ -1972,7 +2282,9 @@ function attempt(
   const everyNet = () => sch.nets.map((n) => n.id)
   // A board from KiCad holds every hole to KiCad's hole clearance, so the router needs the drill of each via already on it.
   const kicadHoles = fromKicad(project) && kicadHoleClearance(project) > 0
-  const routerFor = (analysis: PcbAnalysis, obstacles = obstacleShapes(analysis, (rr.classed && mode.fine) || kicadHoles ? new Map(p.vias.map((v) => [v.id, v.drill])) : undefined), use?: { profiles: Profile[]; viaNets: (string | null)[] }) => {
+  /** The drill of each via on the board, where the router keeps holes apart; undefined where it needs none. */
+  const viaDrills = () => ((rr.classed && mode.fine) || kicadHoles ? new Map(p.vias.map((v) => [v.id, v.drill])) : undefined)
+  const routerFor = (analysis: PcbAnalysis, obstacles = obstacleShapes(analysis, viaDrills()), use?: { profiles: Profile[]; viaNets: (string | null)[] }) => {
     if (mode.fine && live?.p === p) {
       // Only a pass asks for the outer layers alone (`pass` sets it again): the steps after the first pass route on every layer.
       live.router.outerOnly = false
@@ -1980,6 +2292,7 @@ function attempt(
     }
     const chosen = mode.fine || !use ? useFor(everyNet(), widths) : use
     const router = new Router(p, obstacles, chosen.profiles, deadline - performance.now(), mode.fine, rr, chosen.viaNets)
+    if (opts.layerCosts) router.dirCost = layerDirCosts(copperLayers(p.board).length)
     if (variant?.viaCost) router.viaCost = variant.viaCost
     for (const t of p.traces) if (stubIds.has(t.id)) router.stubKeys.add(stubKey(t))
     live = mode.fine ? { router, p } : null
@@ -2134,8 +2447,12 @@ function attempt(
     const pads = analysis.items.filter((it): it is PadItem => it.kind === "pad")
     const poured = new Set<number>()
     for (const it of analysis.items) if (it.kind === "zone") poured.add(analysis.island.get(it.id)!)
-    const obstacles = obstacleShapes(analysis)
+    // With the vias' drills: in fine-pitch mode this router is kept for the steps after (`live`), and without them it kept no hole clearance
+    // from the vias already on the board (a KiCad board's own, a fan-out's): traces passed 0.225 mm from their holes where 0.25 was the rule.
+    const obstacles = obstacleShapes(analysis, viaDrills())
     const stubs: Omit<Trace, "id">[] = []
+    /** Each stub laid here with its net. */
+    const netOfStub: [Omit<Trace, "id">, string][] = []
     const openEnds = analysis.ratsnest.flatMap((r) => [r.a, r.b])
     const wantsStub = (it: PadItem) =>
       !!it.netId && (!wanted || wanted.has(it.netId)) && isFinePad(it, pads) && (!poured.has(analysis.island.get(it.id)!) || openEnds.some((e) => samePoint(e, it.pad))) && analysis.ratsnest.some((r) => r.netId === it.netId) && want(it)
@@ -2156,10 +2473,18 @@ function attempt(
       if (!wantsStub(it)) continue
       const net = it.netId!
       const mates = pads.filter((o) => o.pad.componentId === it.pad.componentId && o.layers[0] === it.layers[0])
-      const stub = escapeStub(router, obstacles, it, mates, net, Math.min(widthsFor(net)[0] ?? signalW, signalW), ladder, mode.narrow, mode.stagger && turn.get(it.id)! % 2 === 1, (other, shape) => rr.gap(rr.of(net), other, shape))
+      const stub = escapeStub(router, obstacles, it, mates, net, Math.min(widthsFor(net)[0] ?? signalW, signalW), ladder.length ? ladder : [signalW], mode.narrow, mode.stagger && turn.get(it.id)! % 2 === 1, (other, shape) => rr.gap(rr.of(net), other, shape))
       if (!stub) continue
+      // Outside fine-pitch mode (a sealed pad's stub), a stub that walls in the end of one laid before it is not laid: that end is the only cell
+      // its connection can start from, and with it closed every search for it went round the whole board before failing (Bus Pirate: 333
+      // connections, none routed in 30 s). Fine-pitch mode, with its rip-up, keeps laying them as it always did.
+      const seg = { kind: "segment" as const, a: stub.points[0], b: stub.points[1], width: stub.width, layers: [stub.layer] }
+      if (!mode.fine && netOfStub.some(([o, on]) => o.layer === stub.layer && on !== net && pointSegmentDistance(o.points[1], seg.a, seg.b) - stub.width / 2 < router.reach(rr.gap(rr.of(on), net, seg) + o.width / 2, shapeBox(seg)))) continue
       stubs.push(stub)
-      fineNets.add(net)
+      netOfStub.push([stub, net])
+      // In fine-pitch mode the stubs' nets go first; a sealed pad's stub outside it keeps its net's place, or a hundred QFP nets would take the
+      // whole time limit before anything else was routed.
+      if (mode.fine) fineNets.add(net)
       router.commit(net, { traces: [stub], vias: [] })
       obstacles.push({ shape: { kind: "segment", a: stub.points[0], b: stub.points[1], width: stub.width, layers: [stub.layer] }, net })
     }
@@ -2176,11 +2501,14 @@ function attempt(
   // first, so that wide copper joining a connector's outer pads cannot seal in the signal pads between them.
   // A pour net's pads wait: the pour usually reaches them, and a stub there only gets in its way.
   if (mode.fine) addStubs((it) => mode.nets.has(it.netId!) && !pourNets.has(it.netId!))
+  // Outside it, a pad sealed in by its neighbours gets its stub all the same: the grid cannot leave it, and the whole fine-pitch mode (every
+  // width down to the minimum tried for each failure) was what a big board could not afford first (LumenPnP's QFP: 151 ends left open).
+  else if (mode.sealed?.size) addStubs((it) => mode.sealed!.has(it.id) && !pourNets.has(it.netId!))
 
   // A supply net that failed before gets its pads into the pour first, before signals take their room.
   if (priority.size) fanout(priority)
   // The first pass keeps to the outer layers, as fast as a board of two; the passes after it route what it left on every layer.
-  pass((net) => !pourNets.has(net) || priority.has(net) || fineNets.has(net) || orderRank.has(net), copperLayers(project.board).length > 2)
+  pass((net) => !pourNets.has(net) || priority.has(net) || fineNets.has(net) || orderRank.has(net), copperLayers(project.board).length > 2 && !opts.allLayersFirst)
   fanout()
   for (let i = 0; i < 2; i++) if (!pass(() => true)) break
   // Signals leaving a fine-pitch part can cut its ground pads off from the pour they were in
@@ -2246,6 +2574,18 @@ function attempt(
 
   /** The result as the board stands: copper the retries left connecting nothing taken up (fine-pitch mode), what is still open, what went in narrower. */
   const finish = (): AttemptOutcome => {
+    if (!mode.fine && stubIds.size) {
+      // A stub nothing was routed on from is a spur off its pad: outside fine-pitch mode it goes (its connection is reported open either way).
+      const used = (t: Trace) => {
+        const end = t.points[t.points.length - 1]
+        return p.traces.some((o) => o.id !== t.id && o.points.some((q) => Math.hypot(q.x - end.x, q.y - end.y) < 0.06)) || p.vias.some((v) => Math.hypot(v.x - end.x, v.y - end.y) < v.diameter / 2)
+      }
+      const spurs = new Set(p.traces.filter((t) => stubIds.has(t.id) && !used(t)).map((t) => t.id))
+      if (spurs.size) {
+        p = { ...p, traces: p.traces.filter((t) => !spurs.has(t.id)) }
+        addedTraces -= spurs.size
+      }
+    }
     let final = analyze(true)
     if (mode.fine) {
       // Copper the retries left connecting no pad (a trace and its vias cut loose by a rip-up) goes.
@@ -2351,6 +2691,7 @@ function attempt(
     const fixed = obstacleShapes(an, drills, (it) => (it.kind === "segment" && own.has(it.traceId)) || (it.kind === "via" && own.has(it.viaId)))
     // In fine-pitch mode, as the passes' router does, a new via keeps its drill clear of every other via's.
     const router = new Router(p, fixed, use.profiles, until - performance.now(), mode.fine, rr, use.viaNets, true)
+    if (opts.layerCosts) router.dirCost = layerDirCosts(copperLayers(p.board).length)
     if (variant?.viaCost) router.viaCost = variant.viaCost
     for (const t of p.traces) if (stubIds.has(t.id)) router.stubKeys.add(stubKey(t))
     const take = (rp: { path: RoutedPath; traceIds: string[]; viaIds: string[] }): Taken => {
@@ -2364,7 +2705,7 @@ function attempt(
       for (const s of t.shapes) router.addShape(s, t.net, true)
       laidList.push(t)
     }
-    const margin = router.keepMargin
+    const margin = AT_CELL
     const holeNeed = kicadHoles ? kicadHoleClearance(project) : 0
     /** Edge to edge, between two pieces of copper a router lays. */
     const apart = (a: Shape, b: Shape): number => {

@@ -861,16 +861,18 @@ function nearestPointOf(it: CopperItem, ref: Vec2): Vec2 {
   return itemCenter(it)
 }
 
-function tieExempt(ties: NetTies, x: CopperItem, y: CopperItem): boolean {
+function tieExempt(ties: NetTies, x: CopperItem, y: CopperItem, islandX?: string | null, islandY?: string | null): boolean {
   const ox = ownerOf(x)
   const oy = ownerOf(y)
   // The tie's own copper: its pads and drawings may overlap each other.
   const nx = netOfItem(x)
   const ny = netOfItem(y)
   if (ox !== null && ox === oy && ties.pads.has(ox) && nx && ny && nx !== ny) return true
-  for (const [foreign, own, owner] of [[x, y, oy], [y, x, ox]] as const) {
+  for (const [foreign, own, owner, island] of [[x, y, oy, islandX], [y, x, ox, islandY]] as const) {
     if (owner === null || !ties.pads.has(owner) || ownerOf(foreign) === owner) continue
-    const net = netOfItem(foreign)
+    // A track or via drawn here names no net: it is on the net of what it touches, its piece's (the autorouter lays its tracks so). Read by
+    // their own net only, the tracks the router ran into a tie pad were each a clearance error against the tie's copper (Lowe's four 0603 ties).
+    const net = netOfItem(foreign) ?? ((foreign.kind === "segment" || foreign.kind === "via") && island && island !== "short" ? island : null)
     if (!net) continue
     for (const p of ties.pads.get(owner)!) {
       if (p.net !== net) continue
@@ -1361,7 +1363,7 @@ export function analyzePcb(
     // Copper drawings that name no net are checked against copper that has one, not against each other or against copper that has none.
     if ((x.kind === "shape" || y.kind === "shape") && !ni && !nj) return
     // A net tie's own copper, and a track entering a tie pad of its own net, are excused (see `tieExempt`); and so is a part's own copper against itself.
-    if (ties && tieExempt(ties, x, y)) return
+    if (ties && tieExempt(ties, x, y, ni, nj)) return
     if (x.kind === "shape" || y.kind === "shape") {
       const ox = ownerOf(x)
       // KiCad leaves a part's own drawings alone against each other, and a net tie's against its pads; a part's other pads it checks against its drawings.

@@ -5,18 +5,18 @@ import { addImage } from "../model/boardObjects"
 import { putImageFile } from "../store/imageFiles"
 import { DIMENSION_KINDS, DIMENSION_NAMES, DIMENSION_TOOL_KEY } from "../editor/pcb/boardObjectEditing"
 import { uid } from "../lib/id"
-import { autoroute } from "../model/autoroute"
 import { decouplingSummary } from "../model/decoupling"
 import { autoPlacePcb, repackCopper, repackPcb, unplacedParts } from "../model/ops"
 import { worldShapes } from "../model/shapeItems"
 import { worldTexts } from "../model/texts"
-import { routeAroundStitching, stitchVias } from "../model/stitch"
+import { stitchVias } from "../model/stitch"
 import type { Project } from "../model/types"
 import { getConnectivity } from "../store/analysis"
-import { heldNote, renewBoardNow, useBoardLease, withBoard } from "../store/boardLease"
+import { heldNote, useBoardLease, withBoard } from "../store/boardLease"
 import { projectApi, useProjectStore } from "../store/projectStore"
 import { useUi, type LabelChoice, type LayerVisibility, type PcbTool, type SchTool, type ViaChoice } from "../store/uiStore"
 import type { OtherLayers, PourLook } from "../store/settings"
+import { AUTOROUTE_LIMIT_MS, routeBoard, stopRoute, type RouteProgressNote } from "../editor/pcb/routeAction"
 import { useAt } from "../model/sheets"
 import { shownPath } from "../store/sheetScope"
 import { copperLayers, layerLabel } from "../model/stack"
@@ -475,43 +475,34 @@ export function PcbToolbar() {
   const [status, setStatus] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
 
+  // A message goes after a while; the count of a routing in progress stays while it runs.
   useEffect(() => {
-    if (!status) return
+    if (!status || routing) return
     const timer = setTimeout(() => setStatus(null), 4500)
     return () => clearTimeout(timer)
-  }, [status])
+  }, [status, routing])
 
-  // Re-pack and Autoroute rewrite much of the board: one tab at a time (the board lease).
+  // Re-pack and Autoroute rewrite much of the board: one tab at a time (the board lease). Autoroute runs in a worker, so the page goes
+  // on meanwhile: for up to 30 s, less when every connection is routed, counting as it goes, and its button stops it, keeping the best
+  // routing so far.
   const runAutoroute = () => {
     setRouting(true)
-    void withBoard(
-      "autoroute",
-      () =>
-        new Promise<void>((resolve) => {
-          // Let the spinner paint before the router blocks the main thread.
-          setTimeout(() => {
-            try {
-              renewBoardNow()
-              const res = routeAroundStitching(projectApi().project!, (p) => autoroute(p))
-              renewBoardNow()
-              if (res.addedTraces || res.addedVias) projectApi().commit(() => res.project)
-              if (!res.routed && !res.remaining) setStatus("Nothing left to route")
-              else if (res.remaining) {
-                const nets = [...new Set(res.open.map((o) => o.net))]
-                setStatus(`Routed ${res.routed} connections; ${res.remaining} need routing by hand (${nets.slice(0, 3).join(", ")}${nets.length > 3 ? "…" : ""})`)
-              }
-              else setStatus(`Routed ${res.routed} connections with ${res.addedVias} vias`)
-            } finally {
-              setRouting(false)
-              resolve()
-            }
-          }, 30)
-        }),
-    ).then((done) => {
+    setStatus("Routing...")
+    const onProgress = ({ routed, remaining }: RouteProgressNote) => setStatus(`Routing: ${routed} of ${routed + remaining} connections`)
+    void withBoard("autoroute", () => routeBoard(AUTOROUTE_LIMIT_MS, { onProgress })).then((done) => {
+      setRouting(false)
       if (!done.ok) {
-        setRouting(false)
         setStatus(done.message)
+        return
       }
+      const r = done.value
+      const nets = (open: string[]) => `${open.slice(0, 3).join(", ")}${open.length > 3 ? "…" : ""}`
+      if (r.kind === "stale") setStatus("The board changed while it was being routed, so nothing was changed")
+      else if (r.kind === "stopped") setStatus(r.kept ? `Stopped: kept ${r.kept.routed} routed connections; ${r.kept.remaining} still open` : "Routing stopped; nothing was changed")
+      else if (r.kind === "failed") setStatus(r.message)
+      else if (!r.routed && !r.remaining) setStatus("Nothing left to route")
+      else if (r.remaining) setStatus(`Routed ${r.routed} connections; ${r.remaining} left (${nets(r.openNets)}): move parts apart, add a layer, or route them by hand`)
+      else setStatus(`Routed ${r.routed} connections with ${r.addedVias} vias`)
     })
   }
   const runRepack = () => {
@@ -562,7 +553,12 @@ export function PcbToolbar() {
           <IconButton label="Re-pack parts" hint={held ?? "Lines up the parts, decoupling capacitors beside their chips; clears the traces and stitches pours again"} disabled={viewer || !!held} onClick={runRepack}>
             <Wand2 size={16} />
           </IconButton>
-          <IconButton label="Autoroute" hint={held ?? "Draws traces for the connections that are still open"} disabled={routing || viewer || !!held} onClick={runAutoroute}>
+          <IconButton
+            label={routing ? "Stop routing" : "Autoroute"}
+            hint={held ?? (routing ? "Stops, keeping what is routed so far" : "Draws traces for the connections that are still open, for up to 30 s")}
+            disabled={viewer || !!held}
+            onClick={() => (routing ? stopRoute() : runAutoroute())}
+          >
             {routing ? <LoaderCircle size={16} className="animate-spin" /> : <Waypoints size={16} />}
           </IconButton>
           <IconButton label={hasPours ? "Remove copper pours" : "Pour ground"} hint={hasPours ? undefined : "Fills both layers with the ground net"} active={hasPours} disabled={viewer} onClick={() => setStatus(toggleGroundPour())}>

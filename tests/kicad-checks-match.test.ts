@@ -95,6 +95,39 @@ describe("a net tie's bridge inside another part's pad of the tie's net", () => 
   })
 })
 
+describe("a track drawn here, which names no net, entering a net tie's pad of its net", () => {
+  // A 0603 net tie (Lowe's): pads of A and B, and a bridge between them reaching into both. KiCad's tracks say their net; the router's do not,
+  // and are of the net they touch. Each track starts in the tie's pad of B, 0.025 mm from the bridge's edge.
+  const tied = () =>
+    imp(
+      board({
+        nets: NETS,
+        body: [
+          footprint({
+            ref: "NT1",
+            at: "10 5",
+            pads: [pad({ number: "1", at: "-0.825 0", size: "0.8 0.95", net: net(1, "A") }), pad({ number: "2", at: "0.825 0", size: "0.8 0.95", net: net(2, "B") })],
+            extra: '(net_tie_pad_groups "1, 2") (fp_rect (start -0.85 -0.425) (end 0.925 0.425) (stroke (width 0.1) (type solid)) (fill solid) (layer "F.Cu"))',
+          }),
+        ],
+        outline: OUTLINE,
+      }),
+    )
+  /** The track through points given from the tie's centre, x along it, y across (the tie's pads are 0.95 mm across, the bridge 0.95). */
+  const near = (...from: [number, number][]) => {
+    const p = tied()
+    const { x, y } = p.components[0].pcb
+    const track = { id: "t1", layer: "top" as const, width: 0.2, points: from.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) }
+    return analysis({ ...p, traces: [...p.traces, track] }).violations.filter((v) => /copper drawing of NT1/.test(v.message)).map((v) => v.message)
+  }
+  it("is excused where it meets the bridge inside that pad, as KiCad excuses its own tracks there", () => {
+    expect(near([1.1, 0.3], [3, 0.3])).toEqual([])
+  })
+  it("and not where it runs on outside the pad beside the bridge, 0.125 mm from it", () => {
+    expect(near([1.1, 0.4], [1.1, 0.7], [0, 0.7])).toEqual(["Clearance 0.125 mm < 0.2 mm between a trace and a copper drawing of NT1"])
+  })
+})
+
 describe("courtyards as the footprint draws them", () => {
   // An L: the box of two Ls fitted into each other overlaps, the Ls do not. One drawn as a polygon, the other as lines end to end.
   const lPoly = '(fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 1) (xy 1 1) (xy 1 4) (xy 0 4)) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))'

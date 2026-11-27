@@ -198,13 +198,16 @@ export function restitch(project: Project, nets: Iterable<string>): Project {
  * copper. Left in, the vias are obstacles in the channels between parts, and a board that routes
  * fully without them can come out a connection short; a grid fitted after routing never blocks a
  * trace. Nothing changes when the router adds nothing. Locked stitching vias stay where they are.
+ * `onProgress` hears each better routing on the way (`AutorouteOptions.onProgress`), stitched again the same way.
  */
-export function routeAroundStitching(project: Project, route: (p: Project) => AutorouteResult): AutorouteResult {
+export function routeAroundStitching(
+  project: Project,
+  route: (p: Project, onProgress?: (r: AutorouteResult) => void) => AutorouteResult,
+  onProgress?: (r: AutorouteResult) => void,
+): AutorouteResult {
   const nets = new Set(project.vias.filter((v) => v.net && !v.locked).map((v) => v.net!))
-  if (!nets.size) return route(project)
-  const res = route({ ...project, vias: project.vias.filter((v) => !(v.net && nets.has(v.net) && !v.locked)) })
-  if (!res.addedTraces && !res.addedVias) return { ...res, project }
-  let next = res.project
-  for (const net of nets) if (next.zones.some((z) => isWholeBoardPour(z) && z.net === net)) next = stitchVias(next, net).project
-  return { ...res, project: next }
+  if (!nets.size) return route(project, onProgress)
+  const finish = (res: AutorouteResult): AutorouteResult => (!res.addedTraces && !res.addedVias ? { ...res, project } : { ...res, project: restitch(res.project, nets) })
+  const stripped = { ...project, vias: project.vias.filter((v) => !(v.net && nets.has(v.net) && !v.locked)) }
+  return finish(route(stripped, onProgress && ((r) => onProgress(finish(r)))))
 }

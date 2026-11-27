@@ -112,7 +112,8 @@ describe("USB-C receptacle (USB4105, 0.5 mm pitch) on the session's board", () =
         expect(n.widths.filter((x) => x === w).length, `${n.net} at ${w} mm`).toBeLessThanOrEqual(laid.length)
       }
     }
-  }, 120_000)
+    // With no time limit it tries every way of routing it: about two minutes on the layout layout_pcb gives it since November 25 2026.
+  }, 300_000)
 })
 
 describe("what route_pcb says about connections it could not route", () => {
@@ -218,6 +219,19 @@ describe("other fine-pitch parts escaping on 2 layers", () => {
       }
     }
   }, 300_000)
+
+  it("leaves a 0.5 mm pitch pad along its centre line with no stub, where the gap holds a trace and its clearances exactly", () => {
+    // A 0.25 mm trace at 0.2 mm clearance needs 0.325 mm from its centre to the next pad, which is 0.35 mm from the pad's centre line.
+    // Keepouts half a cell (0.05 mm) wider than that shut the line; `Router.reach` adds what a step between cells needs, 0.008 mm. The
+    // board is moved 0.05 mm so the chip's pads lie on the grid. Routed alone (`nets`), it gets no escape stub.
+    let p = chipBoard({ name: "TSSOP28", footprint: "tssop28_p0.5mm", leads: 28, board: { width: 44, height: 38 } })
+    p = { ...p, board: { ...p.board, y: p.board.y + 0.05 }, rules: { ...p.rules, clearance: 0.2, traceWidth: 0.25 } }
+    const res = autoroute(p, { nets: ["net:S2", "net:S3"], timeLimitMs: 20_000 })
+    const a = analysis(res.project)
+    expect(a.ratsnest.filter((r) => r.netId === "net:S2" || r.netId === "net:S3")).toEqual([])
+    expect(res.project.traces.every((t) => t.width === 0.25)).toBe(true)
+    expect(drcErrors(res.project).map((v) => v.message)).toEqual([])
+  }, 120_000)
 
   it("routes a TSSOP-28 at 0.5 mm pitch (0.3 mm pads, 0.2 mm apart) completely", () => {
     // Before the fine-pitch retry all 26 connections stayed open.
