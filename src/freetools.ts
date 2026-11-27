@@ -47,3 +47,14 @@ export { excellonDrill } from "./export/excellon"
 export { buildFabricationFiles } from "./export/bundle"
 
 export type { Project } from "./model/types"
+
+// The same SVG renderers the `look` MCP tool rasterizes server-side (`ai/vision/pcbSvg.ts`,
+// `schematicSvg.ts`) — reused here as plain SVG markup instead, since a browser draws that natively
+// and a free tool page needs no PNG rasterization (no resvg, no AI vision token budget). `frame`
+// with an empty `FrameRequest` is "the whole board" or "the whole sheet"; a real selection or region
+// is the look tool's own job, not a one-shot viewer's.
+export { frame, matchAspect, type FrameRequest, type ViewKind } from "./ai/vision/framing"
+export { fitSize, type LookDetail, type PixelSize } from "./ai/vision/limits"
+export { describePcb, describeSchematic, measurePcb, measureSchematic, type PcbMeasure, type SchematicMeasure } from "./ai/vision/measure"
+export { DEFAULT_PCB_EXTRAS, PCB_EXTRAS, pcbSvg, type PcbExtra, type PcbSide } from "./ai/vision/pcbSvg"
+export { schematicSvg } from "./ai/vision/schematicSvg"
