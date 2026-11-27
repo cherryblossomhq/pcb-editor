@@ -421,9 +421,11 @@ const CATEGORY_WORDS: [RegExp, PartCategory][] = [
   [/\b(controller|bridge|transceiver|driver|amplifier|op-?amp|comparator|mcu|microcontroller|sensor|adc|dac|codec|eeprom|flash|sram|logic|buffer|multiplexer|interface ic|uart|phy)\b/i, "ICs"],
   [/\b(mosfet|transistor|bjt|igbt|jfet)\b/i, "Transistors"],
   [/\b(diode|led|tvs|zener|schottky|rectifier)\b/i, "Diodes"],
-  [/\b(connector|header|terminal block|terminal|socket|receptacle|wafer|jack|plug|fpc|ffc|crimp|housing|pin strip)\b/i, "Connectors"],
-  [/\b(switch|button|relay|buzzer|speaker|motor|encoder|potentiometer)\b/i, "Electromechanical"],
-  [/\b(resistor|capacitor|inductor|ferrite|bead|crystal|resonator|oscillator|fuse|thermistor|varistor)\b/i, "Passives"],
+  // Plurals too, as the supplier's categories are written ("Centronics Connectors", "Fuseholders"): a SATA connector and a fuse holder
+  // read as no category, and their numbered pins were refused.
+  [/\b(connector|header|terminal block|terminal|socket|receptacle|wafer|jack|plug|fpc|ffc|crimp|housing|pin strip|fuse ?holder|battery holder|holder|clip)s?\b/i, "Connectors"],
+  [/\b(switch|button|relay|buzzer|speaker|motor|encoder|potentiometer)(e?s)?\b/i, "Electromechanical"],
+  [/\b(resistor|capacitor|inductor|ferrite|bead|crystal|resonator|oscillator|fuse|thermistor|varistor)s?\b/i, "Passives"],
 ]
 const PREFIX_CATEGORY: Record<string, PartCategory> = { J: "Connectors", P: "Connectors", CN: "Connectors", D: "Diodes", LED: "Diodes", Q: "Transistors", SW: "Electromechanical", K: "Electromechanical", BZ: "Electromechanical", R: "Passives", C: "Passives", L: "Passives", Y: "Passives", F: "Passives", FB: "Passives", U: "ICs", IC: "ICs", M: "Modules" }
 
@@ -770,6 +772,10 @@ From memory (no supplier record):
           // A connector's pins are its contacts in order: the numbers are the pinout, and the supplier's land is the part.
           pins = pads.map((n) => ({ number: n, name: n }))
           notes = [...notes, `LCSC ${part.lcsc}'s symbol names no pins, so each of its ${pads.length} contacts is named by its number, as its land numbers them; shell or mounting pads are pins too, to wire to GND or leave unconnected. Pin 1 is where the land puts it: check it against the datasheet's drawing if the order matters.`]
+        } else if (pads.length && category === "Passives") {
+          // A crystal of four pads, a fuse or a network: its terminals by number, as for a connector.
+          pins = pads.map((n) => ({ number: n, name: n }))
+          notes = [...notes, `LCSC ${part.lcsc}'s symbol names no pins, so each of its ${pads.length} terminals is named by its number, as its land numbers them. Which pads belong together (a crystal's case pins, a fuse holder's clips) is in the datasheet's drawing: read it before wiring.`]
         } else if (pads.length && category === "Electromechanical") {
           // A switch, a pot or a relay names its terminals by number too, and its datasheet's drawing says which is which: 30 refusals over
           // MCP in a month were these (tact and slide switches, pots, a relay), each then built again with pins typed from the datasheet.
@@ -822,7 +828,8 @@ From memory (no supplier record):
       }
     } else {
       const note = prepared?.kind === "memory" ? prepared.note : "no supplier lookup was made"
-      if (!name) return fail(project, "name is required when lcsc isn't given")
+      name ||= props.mpn?.trim() ?? ""
+      if (!name) return fail(project, "name is required when lcsc isn't given: the part number, e.g. \"TPS63020\"")
       if (!drawn || !footprintIn) {
         return fail(project, `No supplier record to build ${name} from (${note}). Pass pins and footprint (or land, pad by pad) from the datasheet; the part will be marked unverified, so tell the user.`)
       }
@@ -839,7 +846,8 @@ From memory (no supplier record):
         ...(pending && { check: { at: new Date().toISOString(), verdict: "pending" as const, findings: [pending] } }),
       }
     }
-    if (!description) return fail(project, "description is required when lcsc isn't given")
+    // A part made from the datasheet with no description is described by its name: 52 calls in a week were refused for want of one.
+    description ||= name
     if (given && land === given.land) notes.push(`Land from ${given.from}: ${describeLand(summarizeLand(landPads(land.pads)))}.`)
     if (!props.mpn && ["ICs", "Power", "Modules", "Transistors", "Diodes"].includes(category)) props.mpn = name
 

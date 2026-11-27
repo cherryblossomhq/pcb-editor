@@ -1723,6 +1723,48 @@ function apply(project: Project, paths: RoutedPath[], rr: RouteRules, laid?: (pa
   return { ...project, updatedAt: Date.now(), traces: [...project.traces, ...traces], vias: [...project.vias, ...vias] }
 }
 
+/** What `routeConnection` laid: the traces and vias of the one path, and how much of it went narrower than asked. */
+export interface RoutedConnection {
+  project: Project
+  traces: Omit<Trace, "id">[]
+  vias: Vec2[]
+  /** Length (mm) laid at `narrowWidth` because the width asked had no room there; 0 when it is that width all the way. */
+  narrowLength: number
+  narrowWidth: number | null
+}
+
+/**
+ * One connection laid by the router alone: from the copper of `netId` at `from` (a pad's centre, a via, a trace's end) to its copper
+ * at `to`, at `width`, on any copper layer the router routes on, through vias, keeping every clearance. The way `draw_trace` takes when
+ * the one it was given, or the straight one, is blocked: agents redrew a refused trace with its corners moved a little, and the try after
+ * a refusal was refused again 78% of the time (production's MCP analytics, November 2026). It goes narrower (to the rules' trace width)
+ * only for a stretch with no room at `width`, and says how much. "joined" when the two are one piece of copper already; null when the
+ * points touch no copper of the net or no way exists.
+ */
+export function routeConnection(project: Project, req: { netId: string; from: Vec2; to: Vec2; width: number; timeLimitMs?: number }): RoutedConnection | "joined" | null {
+  const sch = computeConnectivity(project)
+  const rr = new RouteRules(project, new Map(sch.nets.map((n) => [n.id, n.name])))
+  const analysis = analyzePcb(project, sch)
+  const entry = islandsByNet(analysis).get(req.netId)
+  if (!entry) return null
+  const a = islandAt(entry, req.from)
+  const b = islandAt(entry, req.to)
+  if (a === null || b === null) return null
+  if (a === b) return "joined"
+  const narrow = project.rules.traceWidth < req.width - 1e-9 ? project.rules.traceWidth : undefined
+  const widths = narrow !== undefined ? [req.width, narrow] : [req.width]
+  const rule = rr.of(req.netId)
+  const profiles: Profile[] = widths.map((width) => ({ width, clearance: rr.classed ? rule.clearance : rr.of(null).clearance, ...(rr.classed && rule.own !== undefined && { own: rule.own }) }))
+  const drills = fromKicad(project) && kicadHoleClearance(project) > 0 ? new Map(project.vias.map((v) => [v.id, v.drill])) : undefined
+  const router = new Router(project, obstacleShapes(analysis, drills), profiles, req.timeLimitMs ?? 4000, false, rr, rr.classed ? [req.netId] : [null])
+  const src = entry.shapes.get(a)!
+  const tgt = entry.shapes.get(b)!
+  const path = router.route(req.netId, src, tgt, req.width) ?? (narrow !== undefined ? router.route(req.netId, src, tgt, req.width, undefined, undefined, narrow) : null)
+  if (!path) return null
+  const narrowLength = (path.narrowIdx ?? []).reduce((sum, i) => sum + polylineLength(path.traces[i].points), 0)
+  return { project: apply(project, [path], rr), traces: path.traces, vias: path.vias, narrowLength: round(narrowLength, 2), narrowWidth: path.narrowIdx?.length ? narrow! : null }
+}
+
 /** Time for one route, in total: the normal pass and the fine-pitch pass share it. */
 const DEFAULT_BUDGET_MS = 10_000
 

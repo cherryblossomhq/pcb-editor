@@ -19,6 +19,7 @@ import { connectRail, netInfo } from "../model/tidy/nets"
 import { tidySchematic } from "../model/tidy"
 import { decouplingSummary } from "../model/decoupling"
 import { clearanceRuleRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
+import { batchCall, batchOutcome, MAX_BATCH, withBatch, type Batch } from "./batch"
 import { dimensionsReport, drawingsReport, groupsReport, imagesReport, textsReport } from "./shapeReport"
 import { padMachining, protectionWords, viaProtection } from "../model/machining"
 import { padDieTimes, tuningPatterns } from "../model/netLengths"
@@ -1724,7 +1725,8 @@ function shapeBoard(project: Project, input: Record<string, unknown>): { project
   let next = project
   const changed: string[] = []
   // Cutouts are removed by the numbers the board had when the call was made, before a new outline replaces its paths.
-  if (input.remove_cutouts !== undefined) {
+  // An empty list is no cutout to remove: some clients send every field, and [] on a board with no outline of its own threw (feedback, November 2026).
+  if (input.remove_cutouts !== undefined && !(Array.isArray(input.remove_cutouts) && !input.remove_cutouts.length)) {
     const list = input.remove_cutouts
     if (!Array.isArray(list) || !list.every((n) => Number.isInteger(n))) return "remove_cutouts must be whole numbers"
     const cuts = cutoutTexts(next.board)
@@ -2503,7 +2505,7 @@ const [addHierLabelTool, wireSheetPinTool] = sheetWiringTools(connectTool)
 // A net with no name is renamed by putting a label on it, which is connect's to draw, on the sheet of its pins.
 const editNet = editNetTool((project, input) => runSpec(connectTool, project, input, undefined, {}))
 
-export const TOOL_SPECS: ToolSpec[] = [
+const SPECS: ToolSpec[] = [
   getDesign,
   getWiringTool,
   searchPartsTool,
@@ -2539,6 +2541,37 @@ export const TOOL_SPECS: ToolSpec[] = [
   ...pcbToolSpecs,
   ...VERSION_TOOLS,
 ]
+
+/** The tools that take many of their calls in one list (`batch.ts`): the field, and what it holds. */
+const BATCHES: Record<string, Batch> = {
+  connect: {
+    field: "connections",
+    describe: "Several connections at once, each {pins, net_name}, made in order; instead of pins and net_name",
+    sentence:
+      "To make several connections in one call, pass connections, a list of {pins, net_name}: they are made in order, the reply answers each, and one that is refused leaves the others made.",
+  },
+  add_component: {
+    field: "parts",
+    describe: "Several parts at once, each with this tool's fields (part_id, ref, props, footprint...), added in order; instead of part_id",
+    sentence: "To add several parts in one call, pass parts, a list of objects with these fields (part_id and the rest): each is added in turn and the reply answers each.",
+  },
+  update_component: {
+    field: "parts",
+    describe: "Several parts' changes at once, each with this tool's fields and its ref, made in order; instead of ref",
+    sentence: "To change several parts in one call, pass parts, a list of objects with these fields, each with its ref: each is changed in turn and the reply answers each.",
+  },
+  remove_component: {
+    field: "refs",
+    scalar: "ref",
+    describe: "Several designators to delete at once, instead of ref",
+    sentence: "To delete several parts in one call, pass refs, a list of designators.",
+  },
+}
+
+/** Each batched tool's own schema, with its required fields: what one call of its list is checked against. */
+const SINGLE_SCHEMAS = new Map(SPECS.filter((s) => BATCHES[s.name]).map((s) => [s.name, s.input_schema]))
+
+export const TOOL_SPECS: ToolSpec[] = SPECS.map((s) => (BATCHES[s.name] ? withBatch(s, BATCHES[s.name]) : s))
 
 const specByName = new Map(TOOL_SPECS.map((t) => [t.name, t]))
 
@@ -2630,6 +2663,49 @@ const SHEET_BUILDERS = new Set(["add_component", "group_parts", "edit_block", "a
 
 /** A tool with a sheet runs on that sheet alone; the others on the project. */
 function runSpec(spec: ToolSpec, project: Project, input: ToolInput, prepared: unknown, ctx: ToolContext): ToolOutcome {
+  const batch = BATCHES[spec.name]
+  if (batch) {
+    if (input[batch.field] !== undefined) return runBatch(spec, batch, project, input, prepared, ctx)
+    // Listed without its required fields (the list stands in for them), so one call is checked against its own schema here.
+    const err = validateInput(SINGLE_SCHEMAS.get(spec.name)!, input)
+    if (err) return fail(project, `Invalid input: ${err}. Or pass ${batch.field}, a list of calls`)
+  }
+  return runOne(spec, project, input, prepared, ctx)
+}
+
+/** The calls a list holds, each run in turn on the project the one before left, as that many calls would be (`batch.ts`). */
+function runBatch(spec: ToolSpec, batch: Batch, project: Project, input: ToolInput, prepared: unknown, ctx: ToolContext): ToolOutcome {
+  const list = input[batch.field]
+  if (!Array.isArray(list) || !list.length) return fail(project, `${batch.field} must be a list of calls, at least one`)
+  if (list.length > MAX_BATCH) return fail(project, `${batch.field} takes at most ${MAX_BATCH} at a time: split it into calls of ${MAX_BATCH} or fewer`)
+  const single = SINGLE_SCHEMAS.get(spec.name)!
+  let current = project
+  const results: { outcome: ToolOutcome; label: string }[] = []
+  for (const item of list) {
+    const call = normalizeInput(current, spec.name, batchCall(input, batch, item)) as ToolInput
+    const label = [call.ref, call.part_id, Array.isArray(call.pins) ? call.pins.join(", ") : undefined, call.net_name].filter((x) => typeof x === "string" && x).join(" ") || "this one"
+    if ("__invalid" in call || call[batch.field] !== undefined) {
+      results.push({ outcome: fail(current, batch.scalar ? `each of ${batch.field} is a designator` : `each of ${batch.field} is an object of this tool's fields`), label })
+      continue
+    }
+    const err = validateInput(single, call)
+    if (err) {
+      results.push({ outcome: fail(current, `Invalid input: ${err.replace(/^input/, batch.field + "[]")}`), label })
+      continue
+    }
+    let outcome: ToolOutcome
+    try {
+      outcome = runOne(spec, current, call, prepared, ctx)
+    } catch (e) {
+      outcome = fail(current, e instanceof Error ? e.message : String(e))
+    }
+    if (!outcome.isError) current = outcome.project
+    results.push({ outcome, label })
+  }
+  return batchOutcome(project, current, results)
+}
+
+function runOne(spec: ToolSpec, project: Project, input: ToolInput, prepared: unknown, ctx: ToolContext): ToolOutcome {
   if (spec.name === "connect") return onSheet(spec, project, input, prepared, ctx, (p) => sheetOfPins(p, input))
   // The blocks' own sheet when they name one, else the sheet the editor shows: it was refused for want of a sheet seven times in a
   // week. With no editor (an assistant over MCP) and no blocks to go by, it still asks which sheet rather than tidy the root.
@@ -2656,7 +2732,17 @@ function runSpec(spec: ToolSpec, project: Project, input: ToolInput, prepared: u
 /** Names assistants reach for in place of a tool's own field, and the field each means: renamed before a call is checked. */
 const ALIASES: Record<string, Record<string, string>> = {
   look: { view: "target" },
-  group_parts: { name: "block" },
+  group_parts: { name: "block", blocks: "block", group: "block", parts: "refs", components: "refs" },
+  // From production's refusals (November 2026), each "x isn't a field here".
+  set_no_connect: { pin: "pins" },
+  edit_net: { name: "net", net_name: "net" },
+  set_pour: { layers: "layer" },
+  save_version: { label: "name", message: "name", title: "name" },
+  place_parts: { parts: "placements", moves: "placements" },
+  add_hier_label: { net_name: "name", net: "name" },
+  set_net_class: { net_name: "name", class: "name" },
+  update_component: { components: "parts" },
+  connect: { pin: "pins" },
   find_part: { q: "query", search: "query", part: "query" },
   search_parts: { q: "query", search: "query" },
   get_design: { ref: "refs" },
@@ -2678,7 +2764,13 @@ export function normalizeInput(project: Project, name: string, input: unknown): 
   for (const [alias, field] of Object.entries(ALIASES[name] ?? {})) {
     if (out[alias] === undefined || out[field] !== undefined || alias in props) continue
     const { [alias]: value, ...rest } = out
-    out = { ...rest, [field]: field === "refs" && typeof value === "string" ? [value] : value }
+    // A list given one item, or one item given as a list: the shape the field takes.
+    const want = props[field]?.type
+    out = { ...rest, [field]: want === "array" && typeof value === "string" ? [value] : want === "string" && Array.isArray(value) && value.length === 1 ? value[0] : value }
+  }
+  if (name === "create_part" && out.land && typeof out.land === "object" && Array.isArray((out.land as { pads?: unknown }).pads)) {
+    const land = out.land as { pads: unknown[] }
+    out = { ...out, land: { ...land, pads: land.pads.map(padFields) } }
   }
   if ((name === "get_part_data" || name === "read_datasheet") && out.lcsc === undefined && out.database_id === undefined && out.name === undefined && out.url === undefined) {
     const ref = typeof out.ref === "string" ? out.ref.trim() : ""
@@ -2689,6 +2781,25 @@ export function normalizeInput(project: Project, name: string, input: unknown): 
       const lcsc = part.source?.supplier?.lcsc ?? part.source?.check?.lcsc ?? part.props?.lcsc
       out = lcsc ? { ...rest, lcsc } : name === "read_datasheet" ? { ...rest, name: part.props?.mpn ?? part.name } : out
     }
+  }
+  return out
+}
+
+/** A land pad with the names agents give its fields (width, height, size, name) as create_part takes them (w, h, number). */
+function padFields(pad: unknown): unknown {
+  if (!pad || typeof pad !== "object" || Array.isArray(pad)) return pad
+  const { width, height, size, name, ...rest } = pad as Record<string, unknown>
+  const out: Record<string, unknown> = { ...rest }
+  if (out.w === undefined && width !== undefined) out.w = width
+  if (out.h === undefined && height !== undefined) out.h = height
+  if (size !== undefined && out.w === undefined && out.h === undefined) {
+    if (Array.isArray(size) && size.length === 2) [out.w, out.h] = size
+    else if (typeof size === "number") out.w = out.h = size
+    else out.size = size
+  }
+  if (name !== undefined) {
+    if (out.number === undefined) out.number = name
+    else out.name = name
   }
   return out
 }

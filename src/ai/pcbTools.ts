@@ -1,5 +1,5 @@
 import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, samePoint, segmentSegmentDistance, type Box } from "../lib/geometry"
-import { neckDown, padNeck } from "../model/autoroute"
+import { neckDown, padNeck, routeConnection, type RoutedConnection } from "../model/autoroute"
 import { resolvedComponents } from "../model/ruleAreas"
 import { besideText, boardObstacles, exitCorridors, lockedBeside, type Obstacle } from "../model/autoplace"
 import { boxOnBoard, outlineGeometry } from "../model/outline"
@@ -1111,7 +1111,7 @@ function aroundIt(obstacles: string[], net: string, via?: { at: Vec2; hits: stri
 const drawTraceTool: PcbToolSpec = {
   name: "draw_trace",
   description:
-    "Draw a trace by hand on one copper layer, at the net's width unless width is given: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, necked to a pad's width where the pad is narrower, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. via_at_end ends it on a via, to go on on another layer. route_pcb clear, clear_routing and layout_pcb relayout_all take up unlocked traces like routed ones: lock: true keeps this one (and its pins' parts where they are) through them.",
+    "Draw a trace by hand on one copper layer, at the net's width unless width is given: how to carry a current-carrying net where route_pcb went narrower or you want the path yourself. from and to are pins (\"J1.1\", \"U1.VIN\"): the trace starts and ends on their pads' centres, necked to a pad's width where the pad is narrower, and its net is theirs. points are its corners in between (mm, y up); from and to with no points run straight, then at 45 degrees into to. Without from or to, points must start or end on its net's copper (a pad's centre, a via or a trace of it). Refused if it would short, crowd other copper or leave the board; the error names what is in the way. With from and to and no points, a blocked straight way is routed round by the router instead (on any copper layer, through vias, at the width); route true asks for that at once, between from (or the first point) and to (or the last). via_at_end ends it on a via, to go on on another layer. route_pcb clear, clear_routing and layout_pcb relayout_all take up unlocked traces like routed ones: lock: true keeps this one (and its pins' parts where they are) through them.",
   input_schema: {
     type: "object",
     properties: {
@@ -1122,6 +1122,7 @@ const drawTraceTool: PcbToolSpec = {
       layer: { type: "string", description: "top, bottom, in1, ...; default the layer of a surface-mount pin's pad, else top" },
       width: { type: "number" },
       via_at_end: { type: "boolean" },
+      route: { type: "boolean", description: "Let the router find the way between the ends, at the width, round what is in the way" },
       lock: { type: "boolean" },
     },
   },
@@ -1147,6 +1148,54 @@ const drawTraceTool: PcbToolSpec = {
     const nums = input.points === undefined ? [] : (input.points as unknown[])
     if (!Array.isArray(nums) || nums.length % 2 || !nums.every((n) => typeof n === "number" && Number.isFinite(n))) return fail(project, "points needs x, y pairs")
     const corners: Vec2[] = Array.from({ length: nums.length / 2 }, (_, i) => ({ x: nums[2 * i] as number, y: nums[2 * i + 1] as number }))
+
+    const netId = named.find((n) => n.name === net)!.id
+    const width0 = typeof input.width === "number" ? round(input.width, 4) : netTraceWidth(project.rules, net)
+    // The ends of the connection, where both are copper of the net already: the pins' pads, else the first and last points.
+    const endA = from && typeof from !== "string" ? from.pads[0] : (corners[0] ?? null)
+    const endB = to && typeof to !== "string" ? to.pads[0] : input.via_at_end === true ? null : (corners.at(-1) ?? null)
+    const nameA = from && typeof from !== "string" ? from.spec : endA ? at(endA) : ""
+    const nameB = to && typeof to !== "string" ? to.spec : endB ? at(endB) : ""
+    const endsText = `${nameA} and ${nameB}`
+    /** The connection laid by the router (`routeConnection`), checked as a drawn trace is: what the call answers when asked to route it. */
+    const routed = (): RoutedConnection | "joined" | null => {
+      if (!endA || !endB || !(width0 >= project.rules.minTraceWidth - 1e-9)) return null
+      const r = routeConnection(project, { netId, from: endA, to: endB, width: width0 })
+      if (!r || r === "joined") return r
+      return errorsAdded(project, r.project, COPPER_ERRORS).length ? null : r
+    }
+    const drawRouted = (r: RoutedConnection, why: string): ToolOutcome => {
+      let next = r.project
+      const traceIds = next.traces.slice(project.traces.length).map((t) => t.id)
+      const viaIds = next.vias.slice(project.vias.length).map((v) => v.id)
+      if (lock) next = { ...next, traces: next.traces.map((t) => (traceIds.includes(t.id) ? { ...t, locked: true } : t)), vias: next.vias.map((v) => (viaIds.includes(v.id) ? { ...v, locked: true } : v)) }
+      const length = r.traces.reduce((sum, t) => sum + t.points.reduce((a, q, i, all) => (i ? a + Math.hypot(q.x - all[i - 1].x, q.y - all[i - 1].y) : a), 0), 0)
+      const onLayers = [...new Set(r.traces.map((t) => t.layer))]
+      const left = getPcbAnalysis(next).ratsnest.filter((x) => x.netId === netId).length
+      const narrowed = r.narrowLength > 0 ? ` It is ${len(r.narrowWidth!)} mm for ${mm(r.narrowLength)} mm, where ${len(width0)} mm had no room.` : ""
+      return ok(
+        next,
+        `${why}Drew ${net} from ${nameA} to ${nameB} at ${len(width0)} mm, the way the router found: ${mm(length)} mm on ${onLayers.join(" and ")}${r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""} (${r.vias.map((v) => at(v)).join(", ")})` : ""} (trace ids ${traceIds.join(", ")}${viaIds.length ? `; via ids ${viaIds.join(", ")}` : ""})${lock ? ", locked" : ""}.${narrowed} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
+        `Routed a ${len(width0)} mm trace of ${net}`,
+      )
+    }
+    if (input.route === true) {
+      if (!endA || !endB) return fail(project, "route true needs both ends: from and to (pins), or points whose first and last are on copper of the net")
+      const r = routed()
+      if (r === "joined") return fail(project, `${endsText} are already joined by copper of ${net}: there is nothing to route between them.`)
+      if (!r) return fail(project, `The router found no way between ${endsText} at ${len(width0)} mm that keeps every clearance. Move what is in the way (place_parts, clear_routing ids), go narrower (width), or draw it by hand on another layer.`)
+      return drawRouted(r, "")
+    }
+    /** A refusal, with the way round when the router finds one: drawn at once for from and to with no points, else said. */
+    const refuse = (why: string): ToolOutcome => {
+      const auto = !corners.length && !!from && !!to && input.via_at_end !== true
+      const r = routed()
+      if (r === "joined") return fail(project, `${why} ${endsText} are already joined by copper of ${net}: nothing needs drawing between them.`)
+      if (!r) return fail(project, why)
+      if (auto) return drawRouted(r, `The straight way was blocked (${why.replace(/^Not drawn[^:]*: /, "").split(/(?<=\.) /)[0]}), so it goes round it. `)
+      const vias = r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""}` : ""
+      return fail(project, `${why} A clear way between ${endsText} at ${len(width0)} mm exists (on ${[...new Set(r.traces.map((t) => t.layer))].join(" and ")}${vias}): call draw_trace again with route true and the same ends to draw it.`)
+    }
 
     const layers = copperLayers(project.board) as string[]
     // A surface-mount pin decides the layer when none is given; a through-hole one is on every layer.
@@ -1203,7 +1252,6 @@ const drawTraceTool: PcbToolSpec = {
       endVia = { id: added.via.id, at: added.via, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
     }
     const after = getPcbAnalysis(next)
-    const netId = named.find((n) => n.name === net)!.id
     const on = drawnPieces.map((t) => after.traceNet.get(t.id))
     const route = `${start ? `from ${fromEnd!.spec} ${at(start)}` : ""}${start && finish ? " " : ""}${finish ? `to ${toEnd!.spec} ${at(finish)}` : ""}`
     const where = route ? ` (${route}, through ${drawnPoints.map(at).join(", ")})` : ""
@@ -1213,7 +1261,7 @@ const drawTraceTool: PcbToolSpec = {
       // Nothing found along it or at its via (a pour of another net, a fill kept from KiCad, copper drawn on the layer): the check's own words
       // say what touches what. About half of Sakura's short refusals named nothing in the way (November 2026).
       const checked = along.length || endVia?.hits.length ? "" : errorsAdded(project, next, ["short"]).slice(0, 2).map((m) => ` The check says: ${m}.`).join("")
-      return fail(project, `Not drawn${where}: it would short ${net} to another net.${checked}${aroundIt(along, net, endVia)}`)
+      return refuse(`Not drawn${where}: it would short ${net} to another net.${checked}${aroundIt(along, net, endVia)}`)
     }
     if (on.some((n) => n !== netId)) {
       const touched = on.find((n) => n !== netId)
@@ -1223,8 +1271,7 @@ const drawTraceTool: PcbToolSpec = {
     if (bad.length) {
       const obstacles = obstaclesAlong(project, asPieces, net)
       const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim()}.`)
-      return fail(
-        project,
+      return refuse(
         `Not drawn${where}: ${bad.slice(0, 4).map(sentence).join(" ")}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ""}${aroundIt(obstacles, net, endVia)}${obstacles.length || endVia?.hits.length ? "" : " Or narrow it."}`,
       )
     }
@@ -1246,6 +1293,19 @@ const drawTraceTool: PcbToolSpec = {
 }
 
 // ---------- pcb_text ----------
+
+/** A text layer as agents name it ("top", "silkscreen_top", "bottom silk") in KiCad's terms: refused 9 times in a week as no layer. */
+function textLayerName(raw: string): string {
+  const t = raw.trim()
+  const k = t.toLowerCase().replace(/[\s_-]+/g, " ")
+  if (/^(top|front|f)( (silk|silkscreen|silk screen|overlay))?$|^(silk|silkscreen|overlay) (top|front)$|^f silkscreen$/.test(k)) return "F.SilkS"
+  if (/^(bottom|back|b)( (silk|silkscreen|silk screen|overlay))?$|^(silk|silkscreen|overlay) (bottom|back)$|^b silkscreen$/.test(k)) return "B.SilkS"
+  if (/^(top|front) (copper|cu)$/.test(k)) return "F.Cu"
+  if (/^(bottom|back) (copper|cu)$/.test(k)) return "B.Cu"
+  if (/^(top|front) fab(rication)?$/.test(k)) return "F.Fab"
+  if (/^(bottom|back) fab(rication)?$/.test(k)) return "B.Fab"
+  return t
+}
 
 const pcbTextTool: PcbToolSpec = {
   name: "pcb_text",
@@ -1270,7 +1330,7 @@ const pcbTextTool: PcbToolSpec = {
   },
   run: (project, input) => {
     const id = typeof input.id === "string" ? input.id.trim().replace(/^x:/, "") : ""
-    const layer = typeof input.layer === "string" ? input.layer.trim() : undefined
+    const layer = typeof input.layer === "string" ? textLayerName(input.layer) : undefined
     if (layer !== undefined && (!isTextLayer(layer) || layer === "Edge.Cuts")) return fail(project, `${layer} is not a layer for text: F.SilkS, B.SilkS, F.Fab, B.Fab, F.Cu, B.Cu, ...`)
     const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
     const size = num(input.size)
