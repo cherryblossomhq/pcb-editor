@@ -19,6 +19,17 @@ export { convertEagle } from "./model/eagle"
 export { ForeignReadError, type ConvertedDesign, type ForeignFile, type ForeignInput, type ForeignNote } from "./model/foreign/types"
 export { projectFromCircuitJson, type CircuitJsonImport, type CircuitJsonImportOptions } from "./model/circuitJsonImport"
 
+// The whole upload pipeline the signed-in dashboard's Import menu uses — pick the board among what
+// was dropped, detect KiCad/Altium/EAGLE, convert and import it — as one call: `runImport` posts the
+// same `WorkerEvent`s a page's own Worker would, so the website's worker file is a direct copy of
+// `kicadImport/worker.ts` pointed at this export instead. A free tool page never re-implements format
+// detection or the choose-a-board flow; it drives this.
+export { runImport, type EngineOptions } from "./kicadImport/engine"
+export type { InputEntry, ImportOutcome, Phase, StartRequest, WorkerEvent } from "./kicadImport/protocol"
+export { PHASE_LABELS } from "./kicadImport/protocol"
+export { ACCEPTED_EXTENSIONS } from "./kicadImport/formats"
+export { MAX_FILE_BYTES, MAX_ZIP_ENTRIES, type BoardChoice } from "./kicadImport/pick"
+
 export { computeConnectivity, type SchematicConnectivity } from "./model/connectivity"
 export { analyzePcb, type PcbAnalysis } from "./model/pcb"
 export { runErc, type ErcFinding } from "./model/erc"
