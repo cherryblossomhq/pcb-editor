@@ -117,6 +117,22 @@ describe("draw_trace round what is in the way", () => {
     expect(routed.project.traces.slice(p.traces.length).every((t) => t.width === 0.8 || t.width < 0.8)).toBe(true)
   })
 
+  it("leaves a fine-pitch pin by a neck and keeps the width after it, as a designer does by hand", async () => {
+    const out = await run(no5v(), "draw_trace", { from: "C6.1", to: "U1.4", width: 0.8 })
+    expect(out.isError, out.result).toBe(false)
+    // The router alone took it out of the QFP's 0.55 mm pad at 0.25 mm for 1.8 mm; the neck is the pad's width, and the rest is 0.8 mm.
+    expect(out.result).not.toMatch(/It is 0\.\d+ mm for/)
+    expect(Math.min(...out.project.traces.slice(no5v().traces.length).map((t) => t.width))).toBe(0.55)
+  })
+
+  it("says the other nets a routed trace cuts off, and how to join them again", async () => {
+    const cuts = /It cuts (\S+) off where it was joined \(a pad off its pour\): route_pcb nets \["\1"\] joins it again/
+    const out = await run(no5v(), "draw_trace", { from: "C7.1", to: "J2.3", width: 0.8 })
+    expect(out.isError, out.result).toBe(false)
+    if (getPcbAnalysis(out.project).ratsnest.some((r) => getConnectivity(out.project).nets.find((n) => n.id === r.netId)?.name === "GND")) expect(out.result).toMatch(cuts)
+    else expect(out.result).not.toMatch(/It cuts/)
+  })
+
   it("says when the two ends are joined already", async () => {
     const p = built("node")
     const out = await run(p, "draw_trace", { from: "U1.4", to: "U1.6", route: true })

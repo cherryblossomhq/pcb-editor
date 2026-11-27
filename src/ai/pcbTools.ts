@@ -1190,9 +1190,9 @@ const drawTraceTool: PcbToolSpec = {
      */
     const routed = (): RoutedConnection | "joined" | null => {
       if (!endA || !endB || !(width0 >= project.rules.minTraceWidth - 1e-9)) return null
-      const checked = (r: RoutedConnection | "joined" | null) => (!r || r === "joined" ? r : errorsAdded(project, r.project, COPPER_ERRORS).length ? null : r)
-      const first = checked(routeConnection(project, { netId, from: endA, to: endB, width: width0 }))
-      if (first === "joined" || (first && first.narrowLength === 0)) return first
+      const checked = (r: RoutedConnection | "joined" | null, basis: Project) => (!r || r === "joined" ? r : errorsAdded(project, r.project, COPPER_ERRORS).length ? null : widened(r, basis))
+      const first = checked(routeConnection(project, { netId, from: endA, to: endB, width: width0 }), project)
+      if (first === "joined" || (first && first.narrowLength === 0 && !cutOff(first).length)) return first
       let p = project
       let a: Vec2 = endA
       let b: Vec2 = endB
@@ -1203,9 +1203,45 @@ const drawTraceTool: PcbToolSpec = {
       if (p === project) return first
       const second = routeConnection(p, { netId, from: a, to: b, width: width0 })
       const via = second === "joined" ? { project: p, traces: [], vias: [], narrowLength: 0, narrowWidth: null } : second
-      const ok2 = checked(via)
+      const ok2 = checked(via, p)
       if (!ok2 || ok2 === "joined") return first
-      return !first || ok2.narrowLength < first.narrowLength ? ok2 : first
+      if (!first) return ok2
+      // The one that cuts no other net's pad off its pour, then the one narrower for less.
+      const rank = (r: RoutedConnection) => [cutOff(r).length, r.narrowLength]
+      const [c1, n1] = rank(first)
+      const [c2, n2] = rank(ok2)
+      return c2 < c1 || (c2 === c1 && n2 < n1) ? ok2 : first
+    }
+    /**
+     * Narrow pieces of a routed connection made its width where that brings no error: the router joins a point off its grid (the end of
+     * a pad's neck) by a short piece at the narrower width, 0.13 mm at 0.4 mm of an 0.8 mm supply.
+     */
+    const widened = (r: RoutedConnection, basis: Project): RoutedConnection => {
+      if (r.narrowLength <= 0) return r
+      // The routed copper only: a pad's neck laid before the routing (`escapeOut`) is meant.
+      const before = new Set(basis.traces.map((t) => t.id))
+      let p = r.project
+      for (const t of r.project.traces) {
+        if (before.has(t.id) || t.width >= width0 - 1e-9) continue
+        const wider = { ...p, traces: p.traces.map((x) => (x.id === t.id ? { ...x, width: width0 } : x)) }
+        if (!errorsAdded(p, wider, COPPER_ERRORS).length) p = wider
+      }
+      if (p === r.project) return r
+      const narrowLength = round(p.traces.filter((t) => !before.has(t.id) && t.width < width0 - 1e-9).reduce((sum, t) => sum + t.points.reduce((acc, q, i, all) => (i ? acc + Math.hypot(q.x - all[i - 1].x, q.y - all[i - 1].y) : acc), 0), 0), 2)
+      return { ...r, project: p, narrowLength, narrowWidth: narrowLength > 0 ? r.narrowWidth : null }
+    }
+    /** The connections of other nets a routed one leaves open that were not: a pad of a pour cut off from it by the new copper. */
+    const openBefore = new Set(getPcbAnalysis(project).ratsnest.filter((x) => x.netId !== netId).map((x) => x.netId))
+    const openCount = (p: Project) => {
+      const counts = new Map<string, number>()
+      for (const x of getPcbAnalysis(p).ratsnest) if (x.netId !== netId) counts.set(x.netId, (counts.get(x.netId) ?? 0) + 1)
+      return counts
+    }
+    const countsBefore = openCount(project)
+    const cutOff = (r: RoutedConnection): string[] => {
+      const after = openCount(r.project)
+      const names = new Map(named.map((n) => [n.id, n.name]))
+      return [...after].filter(([id, n]) => n > (countsBefore.get(id) ?? 0) || (!openBefore.has(id) && n > 0)).map(([id]) => names.get(id) ?? id)
     }
     const drawRouted = (r: RoutedConnection, why: string): ToolOutcome => {
       let next = r.project
@@ -1216,9 +1252,11 @@ const drawTraceTool: PcbToolSpec = {
       const onLayers = [...new Set(r.traces.map((t) => t.layer))]
       const left = getPcbAnalysis(next).ratsnest.filter((x) => x.netId === netId).length
       const narrowed = r.narrowLength > 0 ? ` It is ${len(r.narrowWidth!)} mm for ${mm(r.narrowLength)} mm, where ${len(width0)} mm had no room.` : ""
+      const cut = cutOff(r)
+      const cuts = cut.length ? ` It cuts ${cut.join(", ")} off where ${cut.length > 1 ? "they were" : "it was"} joined (a pad off its pour): route_pcb nets ${JSON.stringify(cut)} joins ${cut.length > 1 ? "them" : "it"} again, or clear_routing this trace's ids and draw it another way.` : ""
       return ok(
         next,
-        `${why}Drew ${net} from ${nameA} to ${nameB} at ${len(width0)} mm, the way the router found: ${mm(length)} mm on ${onLayers.join(" and ")}${r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""} (${r.vias.map((v) => at(v)).join(", ")})` : ""} (trace ids ${traceIds.join(", ")}${viaIds.length ? `; via ids ${viaIds.join(", ")}` : ""})${lock ? ", locked" : ""}.${narrowed} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
+        `${why}Drew ${net} from ${nameA} to ${nameB} at ${len(width0)} mm, the way the router found: ${mm(length)} mm on ${onLayers.join(" and ")}${r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""} (${r.vias.map((v) => at(v)).join(", ")})` : ""} (trace ids ${traceIds.join(", ")}${viaIds.length ? `; via ids ${viaIds.join(", ")}` : ""})${lock ? ", locked" : ""}.${narrowed}${cuts} ${net} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`,
         `Routed a ${len(width0)} mm trace of ${net}`,
       )
     }
