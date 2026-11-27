@@ -30,6 +30,14 @@ export { PHASE_LABELS } from "./kicadImport/protocol"
 export { ACCEPTED_EXTENSIONS } from "./kicadImport/formats"
 export { MAX_FILE_BYTES, MAX_ZIP_ENTRIES, type BoardChoice } from "./kicadImport/pick"
 
+// A project's custom parts (anything the KiCad/Altium/EAGLE import generates, as opposed to a
+// built-in catalog part) resolve through `findPart` only once registered — a side effect
+// `importKicadProject` runs inside whichever JS realm called it. The import Worker's realm is not
+// this one: call this once on the project `runImport` hands back, before view/check/bom/export touch
+// it, or every one of them silently sees an empty registry (a project with real components and an
+// empty BOM, not an error). The same applies again in a routing Worker; see `freetools-route.ts`.
+export { registerProjectParts } from "./model/customParts"
+
 export { computeConnectivity, type SchematicConnectivity } from "./model/connectivity"
 export { analyzePcb, type PcbAnalysis } from "./model/pcb"
 export { runErc, type ErcFinding } from "./model/erc"

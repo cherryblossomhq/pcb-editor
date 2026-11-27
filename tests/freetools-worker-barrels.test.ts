@@ -18,9 +18,13 @@ describe("the worker-facing freetools barrels", () => {
     expect(Object.keys(mod).sort()).toEqual(["runImport"])
   })
 
-  it("freetools-route exports only the router", async () => {
+  it("freetools-route exports only the router and registerProjectParts", async () => {
     const mod = await import("../src/freetools-route")
     expect(typeof mod.autoroute).toBe("function")
-    expect(Object.keys(mod).sort()).toEqual(["autoroute"])
+    // registerProjectParts has to run again in this Worker's own JS realm before autoroute() reads a
+    // part's powerNet flag via findPart - the registration importKicadProject did happened in the
+    // import Worker's realm, which doesn't survive a postMessage.
+    expect(typeof mod.registerProjectParts).toBe("function")
+    expect(Object.keys(mod).sort()).toEqual(["autoroute", "registerProjectParts"])
   })
 })
