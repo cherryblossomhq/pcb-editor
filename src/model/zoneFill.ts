@@ -22,6 +22,7 @@ import {
   pt,
   ring,
   shapeObstacle,
+  shapeObstacles,
   stroke,
   toVec,
   U,
@@ -736,6 +737,7 @@ function fillOne(prep: Prepared, zone: Zone, layer: CopperLayer, netId: string |
     const b = r.item.box
     return b.maxX * U >= reach.minX && b.minX * U <= reach.maxX && b.maxY * U >= reach.minY && b.minY * U <= reach.maxY
   })
+  const shapesAt = new Map<number, Extract<CopperItem, { kind: "shape" }>[]>()
   for (const { item: it, net } of nearby) {
     const on = it.layers.includes(layer)
     const same = netId !== null && net === netId
@@ -807,9 +809,14 @@ function fillOne(prep: Prepared, zone: Zone, layer: CopperLayer, netId: string |
     } else if (it.kind === "shape") {
       if (!on) continue
       if (same && !it.what) continue
-      holes.push(...shapeObstacle(it, gapTo(net) + EXTRA + ROUND))
+      // Grown together by their gap after the loop (`shapeObstacles`): a logo of thousands of little squares is then one polygon to grow.
+      const d = gapTo(net) + EXTRA + ROUND
+      const list = shapesAt.get(d)
+      if (list) list.push(it)
+      else shapesAt.set(d, [it])
     }
   }
+  for (const [d, list] of shapesAt) holes.push(...shapeObstacles(list, d))
 
   // Rule areas that keep pours out (by their outline, with no clearance) and zones of higher priority and another net (by their fill, with the gap).
   if (!teardrop) {

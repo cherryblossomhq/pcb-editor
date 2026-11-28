@@ -578,6 +578,12 @@ function library(el: XmlElement): ELibrary {
   }
 }
 
+/** The library a `.lbr` is (its `<drawing><library>`), or null when the drawing is a board or a schematic. */
+export function readEagleLibrary(root: XmlElement): ELibrary | null {
+  const el = child(child(root, "drawing"), "library")
+  return el ? library(el) : null
+}
+
 /** The library an element or part names: by name and URN (EAGLE 9's managed libraries can hold two versions of one name), else by name alone. Names compare without case, as EAGLE does. */
 export function findLibrary(libraries: ELibrary[], name: string, urn: string | null): ELibrary | undefined {
   const lower = name.toLowerCase()

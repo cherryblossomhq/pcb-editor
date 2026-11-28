@@ -170,6 +170,34 @@ export function shapeObstacle(it: Extract<CopperItem, { kind: "shape" }>, d: num
   return out
 }
 
+/**
+ * The ring of a copper drawing that is nothing but a filled polygon (one ring, no stroke, no line ends, not a text), wound the
+ * positive way; null for any other. Such a drawing's keep-out is its ring grown by the gap (the stroke of its outline lies inside
+ * that), so many of them can be joined and grown at once (`shapeObstacles`).
+ */
+export function plainFillRing(it: Extract<CopperItem, { kind: "shape" }>): Path64 | null {
+  const c = it.copper
+  if (it.what || !it.shape.fill || c.half > 0 || c.parts?.length || c.fill.length !== 1 || lineEndParts(it.shape).length) return null
+  return upright(ring(c.fill[0]))
+}
+
+/**
+ * The keep-outs of copper drawings grown by `d`, as `shapeObstacle` gives each one: the plain filled polygons among them joined
+ * first and grown once, the rest one by one. A bitmap logo drawn as 49,134 little filled squares (an EAGLE board of the corpus)
+ * took three Clipper calls a square and then a union of them all, and its pour never finished; joined, it is two calls.
+ */
+export function shapeObstacles(items: Extract<CopperItem, { kind: "shape" }>[], d: number): Paths64 {
+  const plain: Paths64 = []
+  const out: Paths64 = []
+  for (const it of items) {
+    const r = plainFillRing(it)
+    if (r) plain.push(r)
+    else out.push(...shapeObstacle(it, d))
+  }
+  if (plain.length) out.push(...inflate(union(plain, [], FillRule.NonZero), d))
+  return out
+}
+
 /** What a board's outline leaves of the board as clipper paths: its loops with the cutouts taken out, before any inset. Null when the board has no loop (it is its rectangle). */
 export function boardLoops(b: Project["board"]): Paths64 {
   const g = outlineGeometry(b)
@@ -196,7 +224,16 @@ export function boardArea(b: Project["board"], edge: number): Paths64 {
     if (w <= 0 || h <= 0) return []
     const rr = Math.max(0, Math.min(b.cornerRadius - edge, w / 2, h / 2))
     if (rr < 1e-6) return [rectPath(b.x, b.y, w, h)]
-    return inflate([rectPath(b.x, b.y, w - rr * 2, h - rr * 2)], rr)
+    const iw = w - rr * 2
+    const ih = h - rr * 2
+    // A corner radius of half a side leaves no rectangle to grow: Clipper's offset of a path with no area answers an empty path, which
+    // the step after it can't read (`null 'pt'`), so every pour on a round board failed. A round board is its circle, a stadium-shaped one
+    // its middle line grown round.
+    const none = 1 / U
+    if (iw < none && ih < none) return [circlePath(b.x, b.y, rr)]
+    if (iw < none) return stroke([{ x: b.x, y: b.y - ih / 2 }, { x: b.x, y: b.y + ih / 2 }], rr)
+    if (ih < none) return stroke([{ x: b.x - iw / 2, y: b.y }, { x: b.x + iw / 2, y: b.y }], rr)
+    return inflate([rectPath(b.x, b.y, iw, ih)], rr)
   }
   const loops = g.rings.length ? inflate(boardLoops(b), -edge) : boardLoops(b)
   const open = (b.outline?.paths ?? []).filter((p) => !p.closed)

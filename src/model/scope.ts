@@ -34,6 +34,15 @@ export function useScopeStorage(next: ScopeStorage): void {
   storage = next
 }
 
+/**
+ * Carry scopes with the storage `make` gives, unless one is already set. Every server entry that runs work in scopes (the MCP server,
+ * the part downloads) calls this as it loads: in one process they share the storage, where each setting its own would leave the work of
+ * the other in flight reading the process's registries.
+ */
+export function useScopeStorageOnce(make: () => ScopeStorage): void {
+  if (!storage) storage = make()
+}
+
 /** Run `fn`, and everything it awaits, in a fresh scope: it registers and caches nothing anyone else reads. */
 export function inScope<R>(fn: () => R): R {
   if (!storage) throw new Error("inScope needs a ScopeStorage (useScopeStorage) to carry the scope across await.")

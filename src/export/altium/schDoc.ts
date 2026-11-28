@@ -172,7 +172,7 @@ function drawingTextLines(d: DrawingText): { text: string; at: Vec2; place: Retu
 }
 
 /** The pin line of a port: a straight two-point path of the symbol that starts at the port and runs into the body. Its index and length, or null. */
-function pinLine(symbol: { primitives: SymbolPrimitive[] }, port: SymbolPort): { index: number; length: number } | null {
+export function pinLine(symbol: { primitives: SymbolPrimitive[] }, port: SymbolPort): { index: number; length: number } | null {
   const d = dirVector(port.dir)
   for (const [index, p] of symbol.primitives.entries()) {
     if (p.type !== "path" || p.points.length !== 2 || p.fill) continue
