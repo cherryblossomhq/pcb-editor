@@ -11,6 +11,7 @@ export { createProject } from "./model/ops"
 export type { Project } from "./model/types"
 export {
   actionFailure,
+  copyProjectFile,
   createStoredProject,
   downloadStoredProject,
   duplicateStoredProject,

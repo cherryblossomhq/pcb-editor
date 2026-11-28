@@ -50,6 +50,22 @@ export async function importProjectFile(storage: ProjectStorage, file: File): Pr
   return createStoredProject(storage, project)
 }
 
+/**
+ * A project file from somewhere else, stored as a new project under the name and description given: the website's board
+ * catalog opens a copy of an open-source board this way (`/projects?copy=<board>`), and the description is where the copy
+ * credits the board it came from. `file` is the file's text or its JSON, already parsed. Resolves to its id.
+ */
+export async function copyProjectFile(storage: ProjectStorage, file: unknown, as: { name: string; description: string }): Promise<string> {
+  let project: Project
+  try {
+    project = parseProjectFile(file, { id: "import" })
+  } catch (e) {
+    if (e instanceof ProjectFileError && e.problem === "too_new") throw e
+    throw new Error(`Couldn't open a copy of ${as.name}: its file isn't a Cherry Blossom project.`)
+  }
+  return createStoredProject(storage, { ...project, name: as.name, description: as.description })
+}
+
 export async function duplicateStoredProject(storage: ProjectStorage, m: StoredProjectSummary): Promise<string> {
   const { project } = await read(storage, m)
   return createStoredProject(storage, { ...project, name: `${project.name} copy` })
