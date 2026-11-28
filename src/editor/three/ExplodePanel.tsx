@@ -20,10 +20,12 @@ function swatchHeight(thickness: number | undefined): number {
   return Math.round(Math.max(4, Math.sqrt(Math.max(0, thickness ?? 0)) * 34))
 }
 
-/** The one swatch colour that reflects the board itself rather than a generic material tone: the mask layers take the
- * board's own soldermask colour, as the rendered board does. */
-function swatchColor(layer: ExplodeLayerInfo, mask: string): string {
-  return layer.kind === "mask" ? mask : layer.swatch
+/** The swatch colours that reflect the board itself rather than a generic material tone: mask and silk layers take the
+ * board's own soldermask and silkscreen colours, as the rendered board does. */
+function swatchColor(layer: ExplodeLayerInfo, colors: { mask: string; silk: string }): string {
+  if (layer.kind === "mask") return colors.mask
+  if (layer.kind === "silk") return colors.silk
+  return layer.swatch
 }
 
 /** The floating panel for the 3D view's exploded layers: a slider to pull the stack apart, a layer list to isolate or hide one,
@@ -104,10 +106,14 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
     scene?.setHighlightNet(copper ? { traces: copper.traces, vias: copper.vias } : null)
   }
 
-  const mask = boardColors(project.board).mask
-  const nets = getConnectivity(project)
-    .nets.filter((n) => n.pins.length > 1)
-    .sort((a, b) => a.name.localeCompare(b.name))
+  const colors = boardColors(project.board)
+  const nets = useMemo(
+    () =>
+      getConnectivity(project)
+        .nets.filter((n) => n.pins.length > 1)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [project],
+  )
 
   return (
     <div className={shell} role="region" aria-label="Exploded layer view">
@@ -140,7 +146,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
                 <span className="flex min-w-0 flex-1 items-center gap-2" tabIndex={0}>
                   <span
                     className="w-2 shrink-0 self-stretch rounded-[2px] border border-ink/10"
-                    style={{ background: swatchColor(layer, mask), minHeight: swatchHeight(layer.thickness), opacity: isHidden ? 0.3 : 1 }}
+                    style={{ background: swatchColor(layer, colors), minHeight: swatchHeight(layer.thickness), opacity: isHidden ? 0.3 : 1 }}
                     aria-hidden
                   />
                   <span className={`min-w-0 flex-1 truncate ${isHidden ? "text-ink-3" : "text-ink"}`}>{layer.label}</span>

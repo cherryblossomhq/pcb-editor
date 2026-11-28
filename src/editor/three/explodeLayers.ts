@@ -6,7 +6,7 @@
 // view is opened (`explodeStack.ts`), and protects the board's default, collapsed rendering cost (see AGENTS.md's "Speed on
 // big boards").
 
-import { boardStackRows } from "../../model/stack"
+import { boardStackRows, layerOfKicadName } from "../../model/stack"
 import type { BoardDef, CopperLayer, StackRow } from "../../model/types"
 
 export type ExplodeLayerId = string
@@ -79,13 +79,9 @@ function swatchFor(kind: ExplodeLayerKind, row: StackRow): string {
   }
 }
 
-/** A copper row's layer from its KiCad name (`F.Cu`, `In2.Cu`, `B.Cu`); null for a row that is not copper. Written here, not
- * imported from `model/stack.ts`, so a row naming convention no board actually writes never throws. */
+/** A copper row's layer from its KiCad name (`F.Cu`, `In2.Cu`, `B.Cu`); undefined for a row that is not copper. */
 function copperLayerOf(name: string): CopperLayer | undefined {
-  if (name === "F.Cu") return "top"
-  if (name === "B.Cu") return "bottom"
-  const m = /^In(\d+)\.Cu$/.exec(name)
-  return m ? (`in${m[1]}` as CopperLayer) : undefined
+  return layerOfKicadName(name) ?? undefined
 }
 
 /** The mesh names `buildParts` (buildBoard.ts) gives a side's component holders, so they can isolate and hide like any other
@@ -99,23 +95,24 @@ function componentsRow(meshName: string, label: string): ExplodeLayerInfo {
   return { id: meshName, label, tag: "Placed components", kind: "component", meshName, swatch: "#8a8a92" }
 }
 
+/** The mesh a row's isolate and hide toggles act on: a copper layer's own name, the shared baked face for silk/paste/mask,
+ * or the row's own name for anything else (a dielectric, built with its own mesh name already). */
+function meshNameFor(row: StackRow, kind: ExplodeLayerKind, copperLayer: CopperLayer | undefined): string {
+  if (kind === "copper") {
+    if (copperLayer === "top") return "copper-top"
+    if (copperLayer === "bottom") return "copper-bottom"
+    return row.name
+  }
+  if (kind === "mask" || kind === "silk" || kind === "paste") return row.name.startsWith("B.") ? "mask-bottom" : "mask-top"
+  return row.name
+}
+
 /** The board's physical layers, front to back, for the exploded 3D view's stackup list. */
 export function explodeLayers(board: BoardDef): ExplodeLayerInfo[] {
   const stack = boardStackRows(board).map((row): ExplodeLayerInfo => {
     const copperLayer = copperLayerOf(row.name)
     const kind = kindOf(row, copperLayer)
-    const meshName =
-      kind === "copper"
-        ? copperLayer === "top"
-          ? "copper-top"
-          : copperLayer === "bottom"
-            ? "copper-bottom"
-            : row.name
-        : kind === "mask" || kind === "silk" || kind === "paste"
-          ? row.name.startsWith("B.")
-            ? "mask-bottom"
-            : "mask-top"
-          : row.name
+    const meshName = meshNameFor(row, kind, copperLayer)
     const { label, tag } = labelAndTag(row, kind, copperLayer)
     return { id: row.name, label, tag, kind, copperLayer, thickness: row.thickness, material: row.material, epsilonR: row.epsilonR, lossTangent: row.lossTangent, meshName, swatch: swatchFor(kind, row) }
   })

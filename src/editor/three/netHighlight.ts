@@ -1,7 +1,7 @@
 import * as THREE from "three"
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { viaLayers } from "../../model/stack"
 import type { BoardDef, CopperLayer, Trace, Via, Vec2 } from "../../model/types"
+import { merged } from "./buildBoard"
 
 // The glowing geometry for one net in the exploded 3D view: a tube along each of its traces, at its own copper layer's current
 // (possibly exploded) Z, and a thin cylinder at each via spanning the Z's of every copper layer it reaches that is currently
@@ -83,9 +83,5 @@ export function netHighlightGeometry(board: BoardDef, copper: NetHighlightInput,
     const g = viaCylinder(v, Math.max(...zs), Math.min(...zs))
     if (g) viaGeoms.push(g)
   }
-  const traces = traceGeoms.length ? mergeGeometries(traceGeoms, false) : null
-  const vias = viaGeoms.length ? mergeGeometries(viaGeoms, false) : null
-  for (const g of traceGeoms) g.dispose()
-  for (const g of viaGeoms) g.dispose()
-  return { traces, vias }
+  return { traces: merged(traceGeoms), vias: merged(viaGeoms) }
 }

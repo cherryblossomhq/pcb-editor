@@ -160,7 +160,7 @@ function holePath(pad: WorldPad): THREE.Path {
 }
 
 /** Extruded slab, both caps and walls; z0 is the face it sits on. */
-export function slab(shape: THREE.Shape, depth: number, z0: number, down: boolean, curveSegments = 20): THREE.BufferGeometry {
+function slab(shape: THREE.Shape, depth: number, z0: number, down: boolean, curveSegments = 20): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments })
   g.translate(0, 0, down ? z0 - depth : z0)
   return g
@@ -321,10 +321,9 @@ function drillMask(b: Project["board"], drills: readonly { x: number; y: number;
 export interface BoardBuild {
   group: THREE.Group
   textures: BoardTextureSet
-  /** mask-top's material, mask-bottom's, and the tented vias' plugs': named, not just listed, so the exploded view can swap
-   * mask-top and mask-bottom back from its X-ray tint (`boardScene.ts`) without guessing array order; `for...of` still
-   * disposes all three. */
-  faceMaterials: [top: THREE.Material, bottom: THREE.Material, tents: THREE.Material]
+  /** mask-top's material, mask-bottom's, and the tented vias' plugs': named, so the exploded view can swap mask-top and
+   * mask-bottom back from its X-ray tint (`boardScene.ts`) by name, not by guessing array order. */
+  faceMaterials: { top: THREE.Material; bottom: THREE.Material; tents: THREE.Material }
   placedCount: number
 }
 
@@ -609,7 +608,7 @@ export function assembleBoard(project: Project, shapes: BoardShapes, shared: Sha
   })
   addMesh(group, shapes.tents, tentMat, "via-tents")
 
-  return { group, textures, faceMaterials: [topMat, bottomMat, tentMat], placedCount: shapes.placedCount }
+  return { group, textures, faceMaterials: { top: topMat, bottom: bottomMat, tents: tentMat }, placedCount: shapes.placedCount }
 }
 
 // ---------- Parts ----------

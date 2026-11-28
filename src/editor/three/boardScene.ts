@@ -10,7 +10,7 @@ import type { ComponentInstance, CopperLayer, Model3D, Project } from "../../mod
 import { bigBoard, projectFileOf } from "../../store/analysis"
 import { disposeShapes, packFills, shapesFrom, type BoardBuildReply, type BoardBuildRequest } from "./boardTransfer"
 import { buildExplodedStack, type ExplodedStackBuild } from "./explodeStack"
-import { EXPLODE_XRAY_COLOR, PARTS_BOTTOM_MESH, PARTS_TOP_MESH, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId } from "./explodeLayers"
+import { EXPLODE_XRAY_COLOR, PARTS_BOTTOM_MESH, PARTS_TOP_MESH, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId, type ExplodeMeshPlan } from "./explodeLayers"
 import { netHighlightGeometry, type NetHighlightInput } from "./netHighlight"
 import {
   assembleBoard,
@@ -107,6 +107,12 @@ export class BoardScene {
   private explodeTween: { from: number; to: number; start: number } | null = null
   private isolatedLayer: ExplodeLayerId | null = null
   private hiddenLayers = new Set<ExplodeLayerId>()
+  // The stackup plan (explodeLayers.ts) depends only on the board, not on the explode amount or what's isolated/hidden, but
+  // applyExplode reads it on every tick of the explode tween and every pixel of a slider drag: cached by the board object
+  // (same reference until something about the stackup itself changes), not recomputed on every one of those.
+  private planFor: Project["board"] | null = null
+  private plan: ExplodeMeshPlan[] = []
+  private planMaxRank = 0
   // The layers the board's default, collapsed build has no mesh for (every dielectric, every inner copper layer):
   // built once, the first time the exploded view is actually used on a board (`ensureExplodedStack`), and cached by
   // the board and fills it was built from, so a board nobody explodes never pays for it.
@@ -352,7 +358,11 @@ export class BoardScene {
     this.clearBoard()
     this.board = assembleBoard(project, shapes, this.shared, this.maxAnisotropy)
     this.content.add(this.board.group)
-    this.applyExplode()
+    // A fresh build is already collapsed, every layer visible in its real material - exactly what applyExplode would set it
+    // to anyway, when nothing exploded-related is active. Only worth redoing when it isn't, so a board nobody explodes never
+    // pays for it on every rebuild (AGENTS.md's "Speed on big boards"); every other call to applyExplode (setExplode,
+    // setIsolatedLayer, setLayerHidden, the explode tween) is a deliberate state change, not a rebuild, and always runs.
+    if (this.explode !== 0 || this.isolatedLayer !== null || this.hiddenLayers.size > 0 || this.highlightNet) this.applyExplode()
     if (!later) return
     this.updateBounds()
     this.updateFloor(project)
@@ -518,8 +528,20 @@ export class BoardScene {
     this.flyToLayer(id)
   }
 
+  /** A stackup row's mesh, wherever it lives: the board's own default build, the lazily-built dielectric/inner-copper
+   * breakdown, or (for a side's components) the parts group - in that order, since a name never lives in more than one.
+   * `lazy` says whether it came from the breakdown, which only shows once the stack is actually pulled apart or isolated
+   * (`applyExplode`'s own use of this, which needs to tell the two apart to decide visibility). */
+  private resolveMesh(meshName: string): { mesh: THREE.Object3D | undefined; lazy: boolean } {
+    const own = this.board?.group.getObjectByName(meshName)
+    if (own) return { mesh: own, lazy: false }
+    const lazy = this.explodedStack?.group.getObjectByName(meshName)
+    if (lazy) return { mesh: lazy, lazy: true }
+    return { mesh: this.parts?.getObjectByName(meshName), lazy: false }
+  }
+
   private meshFor(meshName: string): THREE.Object3D | undefined {
-    return this.board?.group.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName) ?? this.parts?.getObjectByName(meshName)
+    return this.resolveMesh(meshName).mesh
   }
 
   /** Animate the camera in to fill the view with the layer named `meshName` alone, looking straight down on it (up, for a
@@ -531,7 +553,7 @@ export class BoardScene {
     if (!mesh?.visible) return
     const box = new THREE.Box3().setFromObject(mesh)
     if (box.isEmpty()) return
-    const fromBelow = meshName === "mask-bottom" || meshName === "copper-bottom" || meshName === PARTS_BOTTOM_MESH
+    const fromBelow = meshName.endsWith("-bottom")
     this.viewDirection(new THREE.Vector3(0, 0, fromBelow ? -1 : 1), true, false, box)
   }
 
@@ -619,8 +641,13 @@ export class BoardScene {
     const project = this.last?.project
     if (!group || !project) return
     const gap = Math.max(4, project.board.thickness * 3) * this.explode
-    const plan = explodeStackPlan(explodeLayers(project.board), project.board.thickness)
-    const maxRank = plan.reduce((m, p) => Math.max(m, p.rank), 0)
+    if (this.planFor !== project.board) {
+      this.plan = explodeStackPlan(explodeLayers(project.board), project.board.thickness)
+      this.planMaxRank = this.plan.reduce((m, p) => Math.max(m, p.rank), 0)
+      this.planFor = project.board
+    }
+    const plan = this.plan
+    const maxRank = this.planMaxRank
     const visible = (id: ExplodeLayerId) => !this.hiddenLayers.has(id) && (!this.isolatedLayer || this.isolatedLayer === id)
     // The per-layer breakdown (the solid "substrate" block split into its real dielectrics and inner copper) only shows once
     // the user actually pulls the stack apart or isolates one of those layers; collapsed and untouched, the board renders
@@ -632,12 +659,10 @@ export class BoardScene {
       this.ensureXrayMaterials()
     }
     for (const p of plan) {
-      const own = group.getObjectByName(p.meshName)
-      const lazy = this.explodedStack?.group.getObjectByName(p.meshName)
-      const mesh = own ?? lazy
+      const { mesh, lazy } = this.resolveMesh(p.meshName)
       if (!mesh) continue
       mesh.position.z = gap * explodeOffset(p.rank, maxRank)
-      mesh.visible = lazy && !own ? breakdown && visible(p.meshName) : visible(p.meshName)
+      mesh.visible = lazy ? breakdown && visible(p.meshName) : visible(p.meshName)
     }
     // A part sits on its side's face, so it travels exactly as far as that face's own outermost layer (rank ±maxRank, the
     // silkscreen) - not fixed in place while the stack pulls out from under it, which read as the part floating free of its
@@ -664,8 +689,8 @@ export class BoardScene {
     const copperTop = group.getObjectByName("copper-top") as THREE.Mesh | undefined
     const copperBottom = group.getObjectByName("copper-bottom") as THREE.Mesh | undefined
     const copperMaterial = breakdown && this.xray ? this.xray.copper : this.shared.pad[finishMetal(boardFinish(project.board))]
-    if (maskTop) maskTop.material = breakdown && this.xray ? this.xray.maskTop : board.faceMaterials[0]
-    if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials[1]
+    if (maskTop) maskTop.material = breakdown && this.xray ? this.xray.maskTop : board.faceMaterials.top
+    if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials.bottom
     if (copperTop) copperTop.material = copperMaterial
     if (copperBottom) copperBottom.material = copperMaterial
     // The board's own outer edge and cutouts stay visible like a bare board, hidden only the way the whole stack already was
@@ -713,10 +738,9 @@ export class BoardScene {
   /** A copper layer's current world Z, read from its mesh's own extreme (the outer face for the outer two, the middle for a
    * flat inner-layer plane); undefined while that layer is hidden or has no mesh (not yet built, or isolate hides it). */
   private copperLayerZ(layer: CopperLayer): number | undefined {
-    const group = this.board?.group
-    if (!group) return undefined
+    if (!this.board) return undefined
     const meshName = layer === "top" ? "copper-top" : layer === "bottom" ? "copper-bottom" : kicadLayerName(layer)
-    const mesh = (group.getObjectByName(meshName) ?? this.explodedStack?.group.getObjectByName(meshName)) as THREE.Mesh | undefined
+    const mesh = this.meshFor(meshName) as THREE.Mesh | undefined
     if (!mesh?.visible) return undefined
     const box = new THREE.Box3().setFromObject(mesh)
     if (layer === "top") return box.max.z
@@ -819,8 +843,11 @@ export class BoardScene {
     this.content.remove(this.board.group)
     disposeGeometries(this.board.group)
     this.board.textures.dispose()
-    for (const m of this.board.faceMaterials) m.dispose()
+    for (const m of Object.values(this.board.faceMaterials)) m.dispose()
     this.board = null
+    // The X-ray materials (`ensureXrayMaterials`) are built from this board's own textures and keyed to it: they go stale
+    // the moment it does, rather than lingering, disposed-texture and all, until the exploded view happens to touch them again.
+    this.clearXray()
   }
 
   private clearParts() {
@@ -901,7 +928,7 @@ export class BoardScene {
 
   /**
    * Look at the board from `dir` (pointing from the board towards the camera); with `frame`, at a box of its own instead of
-   * the whole board's (the exploded view's `flyToIsolated`, framing one isolated layer alone). Framing is never sticky: this
+   * the whole board's (the exploded view's `flyToLayer`, framing one layer alone). Framing is never sticky: this
    * only sets where the camera starts, and the orbit controls are free the moment it lands, exactly as any other call here.
    */
   viewDirection(dir: THREE.Vector3, animate = true, refit = false, frame?: THREE.Box3) {

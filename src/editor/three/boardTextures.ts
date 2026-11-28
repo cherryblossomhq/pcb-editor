@@ -202,7 +202,7 @@ function drawTexts(ctx: CanvasRenderingContext2D, project: Project, layer: strin
 // ---------- layer content ----------
 
 /** Fill every copper shape on one layer with the current fill/stroke style. */
-export function drawCopper(ctx: CanvasRenderingContext2D, input: PaintInput, layer: CopperLayer) {
+function drawCopper(ctx: CanvasRenderingContext2D, input: PaintInput, layer: CopperLayer) {
   const { project, padsByComponent, fills } = input
   for (const fill of fills) {
     if (fill.layer !== layer) continue
@@ -318,15 +318,21 @@ function blurOnce(input: PaintInput, side: CopperLayer): boolean {
   return chromium && (input.fills.some((f) => f.layer === side) || input.project.traces.some((t) => t.layer === side))
 }
 
-function paintSide(input: PaintInput, side: CopperLayer, ppm: number): SidePictures {
-  const b = input.project.board
+/** The canvas transform that draws the board's own mm coordinates (y up, centred on the board) onto a `w`x`h` px canvas
+ * (y down): shared by `paintSide` and `paintCopperLayer`, which draw the same board at different resolutions. */
+function boardCanvasTransform(ctx: CanvasRenderingContext2D, b: { x: number; y: number; width: number; height: number }, w: number, h: number) {
   const minX = b.x - b.width / 2
   const maxY = b.y + b.height / 2
-  const w = Math.max(2, Math.round(b.width * ppm))
-  const h = Math.max(2, Math.round(b.height * ppm))
   const sx = w / b.width
   const sy = h / b.height
-  const world = (ctx: CanvasRenderingContext2D) => ctx.setTransform(sx, 0, 0, -sy, -minX * sx, maxY * sy)
+  ctx.setTransform(sx, 0, 0, -sy, -minX * sx, maxY * sy)
+}
+
+function paintSide(input: PaintInput, side: CopperLayer, ppm: number): SidePictures {
+  const b = input.project.board
+  const w = Math.max(2, Math.round(b.width * ppm))
+  const h = Math.max(2, Math.round(b.height * ppm))
+  const world = (ctx: CanvasRenderingContext2D) => boardCanvasTransform(ctx, b, w, h)
   const blurPx = (mm: number) => `blur(${Math.max(0.5, mm * ppm).toFixed(2)}px)`
 
   const { mask, silk } = boardColors(b)
@@ -433,12 +439,10 @@ export function paintBoardSides(input: PaintInput): { top: SidePictures; bottom:
  */
 export function paintCopperLayer(input: PaintInput, layer: CopperLayer, ppm: number, color: string): BoardPicture {
   const b = input.project.board
-  const minX = b.x - b.width / 2
-  const maxY = b.y + b.height / 2
   const w = Math.max(2, Math.round(b.width * ppm))
   const h = Math.max(2, Math.round(b.height * ppm))
   const { canvas, ctx } = makeCanvas(w, h)
-  ctx.setTransform(w / b.width, 0, 0, -h / b.height, -minX * (w / b.width), maxY * (h / b.height))
+  boardCanvasTransform(ctx, b, w, h)
   ctx.fillStyle = color
   ctx.strokeStyle = color
   drawCopper(ctx, input, layer)

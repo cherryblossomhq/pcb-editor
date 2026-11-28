@@ -90,14 +90,6 @@ export function Board3D() {
 
   useEffect(() => sceneRef.current?.setPartsVisible(showParts), [showParts])
   useEffect(() => sceneRef.current?.setGridVisible(showGrid), [showGrid])
-  // Closing the panel puts the board back to normal, rather than leaving it stuck mid-explode with no way to collapse it.
-  useEffect(() => {
-    if (explodeOpen) return
-    const scene = sceneRef.current
-    scene?.setExplode(0)
-    scene?.setIsolatedLayer(null)
-    scene?.setHighlightNet(null)
-  }, [explodeOpen])
   useEffect(() => {
     const comps = selectionIds(selection, "c")
     sceneRef.current?.setSelected(comps.length === 1 ? comps[0] : null)
