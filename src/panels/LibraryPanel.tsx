@@ -120,7 +120,7 @@ export function LibraryPanel() {
   return (
     <aside
       aria-label="Parts library"
-      className={`relative flex min-w-0 flex-1 flex-col bg-chrome ${dropping ? "shadow-[inset_0_0_0_2px_var(--color-select)]" : ""}`}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-chrome ${dropping ? "shadow-[inset_0_0_0_2px_var(--color-select)]" : ""}`}
       // KiCad files dropped on the panel are imported as the button's are; a viewer adds nothing.
       onDragEnter={(e) => {
         if (viewer || !hasFiles(e)) return
