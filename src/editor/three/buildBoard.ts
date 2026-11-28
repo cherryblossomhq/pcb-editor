@@ -13,7 +13,7 @@ import { makeCanvas, paintBoardSides, pictureTexture, sideTextures, texelsPerMm,
 import { contactShadow, createContactShadowMaterial } from "./contactShadow"
 import { onBoard } from "../../model/partFlags"
 import { CellGrid } from "../../lib/cellGrid"
-import { PARTS_BOTTOM_MESH, PARTS_TOP_MESH } from "./explodeLayers"
+import { COPPER_BOTTOM_MESH, COPPER_TOP_MESH, MASK_BOTTOM_MESH, MASK_TOP_MESH, PARTS_BOTTOM_MESH, PARTS_TOP_MESH } from "./explodeLayers"
 
 // Finished copper plus surface finish stands this far proud of the mask (mm).
 const PAD_DEPTH = 0.035
@@ -585,8 +585,8 @@ export function assembleBoard(project: Project, shapes: BoardShapes, shared: Sha
   const bottomMat = faceMat("bottom")
   const top = new THREE.Mesh(shapes.top, topMat)
   const bottom = new THREE.Mesh(shapes.bottom, bottomMat)
-  top.name = "mask-top"
-  bottom.name = "mask-bottom"
+  top.name = MASK_TOP_MESH
+  bottom.name = MASK_BOTTOM_MESH
   for (const m of [top, bottom]) {
     m.receiveShadow = true
     m.castShadow = true
@@ -596,8 +596,8 @@ export function assembleBoard(project: Project, shapes: BoardShapes, shared: Sha
   // Exposed copper (SMD pads, through-hole and mounting-hole rings), the plated barrels, and the tented vias' plugs of mask.
   // Named and split by side so the exploded view can move each layer apart (boardScene.ts's applyExplode).
   const finish = finishMetal(boardFinish(b))
-  addMesh(group, shapes.copperTop, shared.pad[finish], "copper-top")
-  addMesh(group, shapes.copperBottom, shared.pad[finish], "copper-bottom")
+  addMesh(group, shapes.copperTop, shared.pad[finish], COPPER_TOP_MESH)
+  addMesh(group, shapes.copperBottom, shared.pad[finish], COPPER_BOTTOM_MESH)
   addMesh(group, shapes.barrels, shared.barrel[finish], "barrels")
   const tentMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(boardColors(b).mask).multiplyScalar(0.55),

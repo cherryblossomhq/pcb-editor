@@ -62,8 +62,8 @@ describe("explodeStackPlan", () => {
     const plan4 = explodeStackPlan(explodeLayers(board4), board4.thickness)
     const outer2 = plan2.find((p) => p.meshName === "mask-top")!
     const outer4 = plan4.find((p) => p.meshName === "mask-top")!
-    expect(explodeOffset(outer2.rank, Math.max(...plan2.map((p) => p.rank)))).toBeCloseTo(1.6, 5)
-    expect(explodeOffset(outer4.rank, Math.max(...plan4.map((p) => p.rank)))).toBeCloseTo(1.6, 5)
+    expect(explodeOffset(outer2.rank, Math.max(...plan2.map((p) => p.rank)))).toBeCloseTo(2, 5)
+    expect(explodeOffset(outer4.rank, Math.max(...plan4.map((p) => p.rank)))).toBeCloseTo(2, 5)
   })
 
   it("places each copper and dielectric mesh's natural Z inside the board, outermost at the faces", () => {

@@ -17,7 +17,7 @@ export interface NetHighlightInput {
   vias: Via[]
 }
 
-export interface NetHighlightGeometry {
+interface NetHighlightGeometry {
   traces: THREE.BufferGeometry | null
   vias: THREE.BufferGeometry | null
 }
@@ -58,7 +58,7 @@ function viaCylinder(v: Via, fromZ: number, toZ: number): THREE.BufferGeometry |
 }
 
 /** A copper layer's current world Z, when it is shown; absent when its layer is hidden or has not been built yet. */
-export type LayerZ = ReadonlyMap<CopperLayer, number>
+type LayerZ = ReadonlyMap<CopperLayer, number>
 
 /**
  * The highlight geometry for one net's copper, at every copper layer's current world Z (`layerZ`, read from the layers'

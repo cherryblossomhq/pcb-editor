@@ -17,7 +17,7 @@ export type ExplodeLayerId = string
  * colours (`swatchFor` below) stay each layer's real material tone regardless, since they are a legend, not the 3D render. */
 export const EXPLODE_XRAY_COLOR = "#caa05c"
 
-export type ExplodeLayerKind = "silk" | "paste" | "mask" | "copper" | "dielectric" | "component" | "other"
+type ExplodeLayerKind = "silk" | "paste" | "mask" | "copper" | "dielectric" | "component" | "other"
 
 export interface ExplodeLayerInfo {
   id: ExplodeLayerId
@@ -89,6 +89,13 @@ function copperLayerOf(name: string): CopperLayer | undefined {
 export const PARTS_TOP_MESH = "parts-top"
 export const PARTS_BOTTOM_MESH = "parts-bottom"
 
+/** The mesh names `paintBoardSides`/`addMesh` (buildBoard.ts) give the board's baked outer faces, so every place that needs
+ * one (there, and the exploded view's own isolate/hide/X-ray handling in boardScene.ts) names it once. */
+export const MASK_TOP_MESH = "mask-top"
+export const MASK_BOTTOM_MESH = "mask-bottom"
+export const COPPER_TOP_MESH = "copper-top"
+export const COPPER_BOTTOM_MESH = "copper-bottom"
+
 /** A side's placed components, as a stackup row of their own: outside the physical layers (the board doesn't budget
  * thickness for a part's body), one at each end of the list, same as Diode's "Front components"/"Back components" rows. */
 function componentsRow(meshName: string, label: string): ExplodeLayerInfo {
@@ -99,11 +106,11 @@ function componentsRow(meshName: string, label: string): ExplodeLayerInfo {
  * or the row's own name for anything else (a dielectric, built with its own mesh name already). */
 function meshNameFor(row: StackRow, kind: ExplodeLayerKind, copperLayer: CopperLayer | undefined): string {
   if (kind === "copper") {
-    if (copperLayer === "top") return "copper-top"
-    if (copperLayer === "bottom") return "copper-bottom"
+    if (copperLayer === "top") return COPPER_TOP_MESH
+    if (copperLayer === "bottom") return COPPER_BOTTOM_MESH
     return row.name
   }
-  if (kind === "mask" || kind === "silk" || kind === "paste") return row.name.startsWith("B.") ? "mask-bottom" : "mask-top"
+  if (kind === "mask" || kind === "silk" || kind === "paste") return row.name.startsWith("B.") ? MASK_BOTTOM_MESH : MASK_TOP_MESH
   return row.name
 }
 
@@ -159,8 +166,8 @@ export function explodeStackPlan(layers: ExplodeLayerInfo[], boardThickness: num
 }
 
 /** How far a mesh of `rank` sits from the stack's centre at full explode, as a multiple of the gap (`boardScene.ts`'s
- * `applyExplode`): matches the original fixed five-layer spread (±1.6 gap units at the outermost) however many layers the
- * stack has, so an eight-layer board's explode reaches no further than a two-layer board's. */
+ * `applyExplode`): a fixed ±2 gap units at the outermost however many layers the stack has, so an eight-layer board's explode
+ * reaches no further than a two-layer board's (just with more, thinner steps between). */
 export function explodeOffset(rank: number, maxRank: number): number {
-  return maxRank > 0 ? (rank / maxRank) * 1.6 : 0
+  return maxRank > 0 ? (rank / maxRank) * 2 : 0
 }

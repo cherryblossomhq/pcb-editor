@@ -10,7 +10,20 @@ import type { ComponentInstance, CopperLayer, Model3D, Project } from "../../mod
 import { bigBoard, projectFileOf } from "../../store/analysis"
 import { disposeShapes, packFills, shapesFrom, type BoardBuildReply, type BoardBuildRequest } from "./boardTransfer"
 import { buildExplodedStack, type ExplodedStackBuild } from "./explodeStack"
-import { EXPLODE_XRAY_COLOR, PARTS_BOTTOM_MESH, PARTS_TOP_MESH, explodeLayers, explodeOffset, explodeStackPlan, type ExplodeLayerId, type ExplodeMeshPlan } from "./explodeLayers"
+import {
+  COPPER_BOTTOM_MESH,
+  COPPER_TOP_MESH,
+  EXPLODE_XRAY_COLOR,
+  MASK_BOTTOM_MESH,
+  MASK_TOP_MESH,
+  PARTS_BOTTOM_MESH,
+  PARTS_TOP_MESH,
+  explodeLayers,
+  explodeOffset,
+  explodeStackPlan,
+  type ExplodeLayerId,
+  type ExplodeMeshPlan,
+} from "./explodeLayers"
 import { netHighlightGeometry, type NetHighlightInput } from "./netHighlight"
 import {
   assembleBoard,
@@ -492,11 +505,6 @@ export class BoardScene {
     this.requestRender()
   }
 
-  /** How far apart the exploded view's layers sit, 0 (collapsed, the normal board) to 1 (fully apart). */
-  get explodeAmount() {
-    return this.explode
-  }
-
   setExplode(amount: number, animate = true) {
     const clamped = Math.max(0, Math.min(1, amount))
     if (!animate || this.reducedMotion) {
@@ -640,7 +648,7 @@ export class BoardScene {
     const group = this.board?.group
     const project = this.last?.project
     if (!group || !project) return
-    const gap = Math.max(4, project.board.thickness * 3) * this.explode
+    const gap = Math.max(6, project.board.thickness * 3) * this.explode
     if (this.planFor !== project.board) {
       this.plan = explodeStackPlan(explodeLayers(project.board), project.board.thickness)
       this.planMaxRank = this.plan.reduce((m, p) => Math.max(m, p.rank), 0)
@@ -658,6 +666,10 @@ export class BoardScene {
       this.ensureExplodedStack()
       this.ensureXrayMaterials()
     }
+    // The studio floor rests just under the board's own collapsed geometry (`updateFloor`) and never moves after that - pulling
+    // the stack apart carries the bottom layers down past it, so they'd read as sinking through solid ground. Hidden for the
+    // same stretch the X-ray look replaces the real materials, rather than chasing the spread with a floor rebuilt every frame.
+    if (this.floor) this.floor.group.visible = !breakdown
     for (const p of plan) {
       const { mesh, lazy } = this.resolveMesh(p.meshName)
       if (!mesh) continue
@@ -684,10 +696,10 @@ export class BoardScene {
     // layer isolated, their real materials back the moment it's collapsed and whole again (the X-ray look is the exploded
     // view's own, not the board's).
     const board = this.board!
-    const maskTop = group.getObjectByName("mask-top") as THREE.Mesh | undefined
-    const maskBottom = group.getObjectByName("mask-bottom") as THREE.Mesh | undefined
-    const copperTop = group.getObjectByName("copper-top") as THREE.Mesh | undefined
-    const copperBottom = group.getObjectByName("copper-bottom") as THREE.Mesh | undefined
+    const maskTop = group.getObjectByName(MASK_TOP_MESH) as THREE.Mesh | undefined
+    const maskBottom = group.getObjectByName(MASK_BOTTOM_MESH) as THREE.Mesh | undefined
+    const copperTop = group.getObjectByName(COPPER_TOP_MESH) as THREE.Mesh | undefined
+    const copperBottom = group.getObjectByName(COPPER_BOTTOM_MESH) as THREE.Mesh | undefined
     const copperMaterial = breakdown && this.xray ? this.xray.copper : this.shared.pad[finishMetal(boardFinish(project.board))]
     if (maskTop) maskTop.material = breakdown && this.xray ? this.xray.maskTop : board.faceMaterials.top
     if (maskBottom) maskBottom.material = breakdown && this.xray ? this.xray.maskBottom : board.faceMaterials.bottom
@@ -739,7 +751,7 @@ export class BoardScene {
    * flat inner-layer plane); undefined while that layer is hidden or has no mesh (not yet built, or isolate hides it). */
   private copperLayerZ(layer: CopperLayer): number | undefined {
     if (!this.board) return undefined
-    const meshName = layer === "top" ? "copper-top" : layer === "bottom" ? "copper-bottom" : kicadLayerName(layer)
+    const meshName = layer === "top" ? COPPER_TOP_MESH : layer === "bottom" ? COPPER_BOTTOM_MESH : kicadLayerName(layer)
     const mesh = this.meshFor(meshName) as THREE.Mesh | undefined
     if (!mesh?.visible) return undefined
     const box = new THREE.Box3().setFromObject(mesh)
