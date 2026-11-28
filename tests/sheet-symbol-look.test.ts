@@ -4,6 +4,7 @@ import { sheetSymbolCaption, sheetSymbolInfo } from "../src/editor/schematic/she
 import { paintSheetSymbol, sheetNameBox, sheetSymbolBox, SHEET_NAME_SIZE } from "../src/editor/schematic/sheetSymbolPaint"
 import { SCH_LIGHT } from "../src/editor/theme"
 import { sheetPinGeometry } from "../src/model/labelShapes"
+import { findPart, registerPart, unregisterPart } from "../src/model/library"
 import { addComponent, createProject } from "../src/model/ops"
 import { addSheet, addSheetPin, addSheetUse } from "../src/model/sheetOps"
 import { sheetView } from "../src/model/sheets"
@@ -69,6 +70,24 @@ describe("a sheet symbol's caption", () => {
     expect(sheetSymbolCaption(info)).toBe("Sheet 2 · 2 parts")
     expect(sheetSymbolCaption({ page: "3", parts: 1, uses: 1 })).toBe("Sheet 3 · 1 part")
     expect(sheetSymbolCaption({ page: "3", parts: 0, uses: 1 })).toBe("Sheet 3")
+  })
+
+  it("counts a part of several units once, and a virtual symbol not at all, as the BOM does", () => {
+    const resistor = findPart("resistor")!
+    registerPart({ ...resistor, id: "t_dual", units: { count: 2, bodyStyles: 1, symbols: {} } })
+    registerPart({ ...resistor, id: "t_flag", category: "Symbols", footprints: [] })
+    try {
+      let { project, symbol } = withSheet()
+      const use = `/${symbol}`
+      for (const [id, ref] of [["t_dual", "U1"], ["t_dual", "U1"], ["t_flag", "#FLG01"], ["resistor", "R1"]]) {
+        const made = addComponent(project, id, { sch: { x: 0, y: 0, rot: 0 } })
+        project = { ...made.project, components: made.project.components.map((c) => (c.id === made.component.id ? { ...c, ref, inst: use } : c)) }
+      }
+      expect(sheetSymbolInfo(project, use)!.parts).toBe(2)
+    } finally {
+      unregisterPart("t_dual")
+      unregisterPart("t_flag")
+    }
   })
 
   it("says how many uses a sheet used again has", () => {

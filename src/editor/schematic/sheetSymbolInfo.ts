@@ -1,3 +1,4 @@
+import { isSchematicPart } from "../../model/instances"
 import { findPart } from "../../model/library"
 import { sheetUses } from "../../model/sheets"
 import type { Project } from "../../model/types"
@@ -9,7 +10,7 @@ import type { Project } from "../../model/types"
 export interface SheetSymbolInfo {
   /** The use's page, as the title block numbers it. */
   page: string
-  /** Parts on that use, power and ground symbols left out. */
+  /** Parts on that use, by reference (a part's units are one), power ports and virtual symbols left out. */
   parts: number
   /** How many uses the sheet it stands for has. */
   uses: number
@@ -23,10 +24,16 @@ function infoOf(whole: Project): Map<string, SheetSymbolInfo> {
   const uses = sheetUses(whole)
   const copies = new Map<string, number>()
   for (const u of uses) copies.set(u.sheet, (copies.get(u.sheet) ?? 0) + 1)
-  // A part belongs to a use by its `inst`: one pass over the parts counts every use's.
-  const parts = new Map<string, number>()
-  for (const c of whole.components) if (!findPart(c.partId)?.powerNet) parts.set(c.inst ?? "", (parts.get(c.inst ?? "") ?? 0) + 1)
-  const out = new Map(uses.map((u) => [u.path, { page: u.page, parts: parts.get(u.path) ?? 0, uses: copies.get(u.sheet) ?? 1 }] as const))
+  // A part belongs to a use by its `inst`: one pass over the parts counts every use's. A part is counted as the BOM counts it, once by its
+  // reference (a quad op-amp's four units are one part), and power ports and virtual symbols (`#FLG`) not at all.
+  const refs = new Map<string, Set<string>>()
+  for (const c of whole.components) {
+    const part = findPart(c.partId)
+    if (!isSchematicPart(part) && !part?.unitOf) continue
+    const inst = c.inst ?? ""
+    ;(refs.get(inst) ?? refs.set(inst, new Set()).get(inst)!).add(c.ref)
+  }
+  const out = new Map(uses.map((u) => [u.path, { page: u.page, parts: refs.get(u.path)?.size ?? 0, uses: copies.get(u.sheet) ?? 1 }] as const))
   cache.set(whole, out)
   return out
 }
