@@ -101,6 +101,7 @@ export class BoardScene {
   private parts: THREE.Group | null = null
   private floor: StudioFloor | null = null
   private floorKey = ""
+  private floorZ = 0
   private selectionBox: THREE.Box3Helper | null = null
   private selectedId: string | null = null
   private partsVisible = true
@@ -114,11 +115,12 @@ export class BoardScene {
   private last: { project: Project; fills: ZoneFill[] } | null = null
   private frame = 0
   private tween: Tween | null = null
-  // Exploded view (explodeLayers.ts): how far apart the layers sit (0 collapsed, 1 fully apart), which one (if any) is isolated
-  // (every other layer hidden), which are hidden by their own eye toggle, and the selected net's highlight geometry.
+  // Exploded view (explodeLayers.ts): how far apart the layers sit (0 collapsed, 1 fully apart), which ones (if any) are
+  // isolated (every layer outside the set hidden, like a mixing console's solo buttons - more than one can be on at once),
+  // which are hidden by their own eye toggle, and the selected net's highlight geometry.
   private explode = 0
   private explodeTween: { from: number; to: number; start: number } | null = null
-  private isolatedLayer: ExplodeLayerId | null = null
+  private isolatedLayers = new Set<ExplodeLayerId>()
   private hiddenLayers = new Set<ExplodeLayerId>()
   // The stackup plan (explodeLayers.ts) depends only on the board, not on the explode amount or what's isolated/hidden, but
   // applyExplode reads it on every tick of the explode tween and every pixel of a slider drag: cached by the board object
@@ -374,8 +376,8 @@ export class BoardScene {
     // A fresh build is already collapsed, every layer visible in its real material - exactly what applyExplode would set it
     // to anyway, when nothing exploded-related is active. Only worth redoing when it isn't, so a board nobody explodes never
     // pays for it on every rebuild (AGENTS.md's "Speed on big boards"); every other call to applyExplode (setExplode,
-    // setIsolatedLayer, setLayerHidden, the explode tween) is a deliberate state change, not a rebuild, and always runs.
-    if (this.explode !== 0 || this.isolatedLayer !== null || this.hiddenLayers.size > 0 || this.highlightNet) this.applyExplode()
+    // setLayerIsolated, setLayerHidden, the explode tween) is a deliberate state change, not a rebuild, and always runs.
+    if (this.explode !== 0 || this.isolatedLayers.size > 0 || this.hiddenLayers.size > 0 || this.highlightNet) this.applyExplode()
     if (!later) return
     this.updateBounds()
     this.updateFloor(project)
@@ -519,21 +521,24 @@ export class BoardScene {
     this.requestRender()
   }
 
-  /** Hide every layer but `id`, to orbit it alone, and fly the camera in to frame it, as the pro stackup viewers this is
-   * built to match do; null shows every layer again (its own eye toggle aside), with the camera left where it is. */
-  setIsolatedLayer(id: ExplodeLayerId | null) {
-    this.isolatedLayer = id
+  /** Isolate (or stop isolating) a layer - like a mixing console's solo buttons, each toggles on its own, and with any on
+   * every layer outside the isolated set is hidden; with none, every layer shows (its own eye toggle aside). Leaves the
+   * camera exactly where the user has it - clicking isolate flew the camera to frame the layer until a user flagged it as
+   * an unwanted auto view change, so only the hover preview (`previewLayer`) still moves the camera now. */
+  setLayerIsolated(id: ExplodeLayerId, isolated: boolean) {
+    if (isolated) this.isolatedLayers.add(id)
+    else this.isolatedLayers.delete(id)
     this.applyExplode()
-    if (id) this.flyToLayer(id)
     this.requestRender()
   }
 
-  /** Fly the camera in to frame a stackup row alone, same move `setIsolatedLayer` makes on a click, just without hiding
-   * anything else or changing what's isolated - for a hover in the panel, as the pro stackup viewers this is built to match
-   * do while a reader's pointer runs down their own layer list. A no-op for a layer with no mesh yet (the lazy dielectric and
-   * inner-copper breakdown builds only once the stack is actually pulled apart or a layer isolated) or one currently hidden. */
-  previewLayer(id: ExplodeLayerId) {
-    this.flyToLayer(id)
+  /** Show every layer again, clearing the whole isolated set at once - Collapse, Explode and closing the panel all mean
+   * "show the whole stack", not just the explode amount landing back at zero. */
+  clearIsolatedLayers() {
+    if (this.isolatedLayers.size === 0) return
+    this.isolatedLayers.clear()
+    this.applyExplode()
+    this.requestRender()
   }
 
   /** A stackup row's mesh, wherever it lives: the board's own default build, the lazily-built dielectric/inner-copper
@@ -550,19 +555,6 @@ export class BoardScene {
 
   private meshFor(meshName: string): THREE.Object3D | undefined {
     return this.resolveMesh(meshName).mesh
-  }
-
-  /** Animate the camera in to fill the view with the layer named `meshName` alone, looking straight down on it (up, for a
-   * layer that reads from underneath: mask-bottom, copper-bottom, a side's parts on the back). Read after `applyExplode` has
-   * moved the mesh, so the box is where it now sits, pulled apart or not. Free to orbit from the moment it lands, same as any
-   * other camera move here. */
-  private flyToLayer(meshName: string) {
-    const mesh = this.meshFor(meshName)
-    if (!mesh?.visible) return
-    const box = new THREE.Box3().setFromObject(mesh)
-    if (box.isEmpty()) return
-    const fromBelow = meshName.endsWith("-bottom")
-    this.viewDirection(new THREE.Vector3(0, 0, fromBelow ? -1 : 1), true, false, box)
   }
 
   setLayerHidden(id: ExplodeLayerId, hidden: boolean) {
@@ -656,20 +648,25 @@ export class BoardScene {
     }
     const plan = this.plan
     const maxRank = this.planMaxRank
-    const visible = (id: ExplodeLayerId) => !this.hiddenLayers.has(id) && (!this.isolatedLayer || this.isolatedLayer === id)
+    // How far the outermost rank (and a side's parts, past it) sits from centre right now - also what decides whether the
+    // stack has pulled down far enough to need the floor out of its way (below).
+    const spread = gap * explodeOffset(maxRank, maxRank)
+    const visible = (id: ExplodeLayerId) => !this.hiddenLayers.has(id) && (this.isolatedLayers.size === 0 || this.isolatedLayers.has(id))
     // The per-layer breakdown (the solid "substrate" block split into its real dielectrics and inner copper) only shows once
     // the user actually pulls the stack apart or isolates one of those layers; collapsed and untouched, the board renders
     // exactly as it always has, "substrate" included, whether or not the breakdown has ever been built. Building it is kept
     // to this one gate, so a board nobody explodes never pays for it, however often it's otherwise edited or redrawn.
-    const breakdown = this.explode >= 0.04 || this.isolatedLayer !== null
+    const breakdown = this.explode >= 0.04 || this.isolatedLayers.size > 0
     if (breakdown) {
       this.ensureExplodedStack()
       this.ensureXrayMaterials()
     }
-    // The studio floor rests just under the board's own collapsed geometry (`updateFloor`) and never moves after that - pulling
-    // the stack apart carries the bottom layers down past it, so they'd read as sinking through solid ground. Hidden for the
-    // same stretch the X-ray look replaces the real materials, rather than chasing the spread with a floor rebuilt every frame.
-    if (this.floor) this.floor.group.visible = !breakdown
+    // The studio floor rests at a Z fixed when the board last rebuilt (`updateFloor`), just under the collapsed geometry's
+    // own lowest point, and never chases the spread itself. Hidden only once the stack's own lowest reach (-spread) would
+    // cross that fixed Z - not at the same early `breakdown` gate the X-ray look and lazy layers use, which fires at a bare
+    // 4% pulled apart, long before the stack is anywhere near the ground on any board this was tried on; hiding it that
+    // early popped the floor away almost as soon as the slider moved, for most of the drag with nothing yet to hide it from.
+    if (this.floor) this.floor.group.visible = -spread > this.floorZ
     for (const p of plan) {
       const { mesh, lazy } = this.resolveMesh(p.meshName)
       if (!mesh) continue
@@ -681,7 +678,6 @@ export class BoardScene {
     // own side, or, on the far side, as the layers passing a part that never moved poking straight through them. A side's
     // parts are also their own stackup row now (`PARTS_TOP_MESH`/`PARTS_BOTTOM_MESH`, outside this `plan`: explodeStackPlan
     // skips them so they don't compress every physical layer's spread), so they isolate and hide the same way any layer does.
-    const spread = gap * explodeOffset(maxRank, maxRank)
     const partsTop = this.parts?.getObjectByName(PARTS_TOP_MESH)
     const partsBottom = this.parts?.getObjectByName(PARTS_BOTTOM_MESH)
     if (partsTop) {
@@ -724,7 +720,7 @@ export class BoardScene {
     // whatever the outermost layer's current spread is. A barrel's plating and a tent's cap still belong to the copper and
     // mask layers they connect, which aren't in this `plan` loop to hide with - hiding any layer by hand, or isolating one,
     // still takes them down with it (the "ghost" dots of a fully hidden stack otherwise).
-    const showConnectors = !this.isolatedLayer && this.hiddenLayers.size === 0
+    const showConnectors = this.isolatedLayers.size === 0 && this.hiddenLayers.size === 0
     const halfThickness = project.board.thickness / 2
     const stretch = halfThickness > 0 ? (halfThickness + spread) / halfThickness : 1
     const barrels = group.getObjectByName("barrels")
@@ -880,6 +876,7 @@ export class BoardScene {
     if (this.board) all.expandByObject(this.board.group)
     if (this.parts) all.expandByObject(this.parts)
     const z = Math.round((Math.min(all.isEmpty() ? -b.thickness / 2 : all.min.z, -b.thickness / 2) - 0.6) * 10) / 10
+    this.floorZ = z
     const key = `${b.x},${b.y},${b.width},${b.height},${z}`
     if (key === this.floorKey && this.floor) return
     this.floorKey = key
@@ -939,14 +936,13 @@ export class BoardScene {
   }
 
   /**
-   * Look at the board from `dir` (pointing from the board towards the camera); with `frame`, at a box of its own instead of
-   * the whole board's (the exploded view's `flyToLayer`, framing one layer alone). Framing is never sticky: this
-   * only sets where the camera starts, and the orbit controls are free the moment it lands, exactly as any other call here.
+   * Look at the board from `dir` (pointing from the board towards the camera). Framing is never sticky: this only sets
+   * where the camera starts, and the orbit controls are free the moment it lands, exactly as any other call here.
    */
-  viewDirection(dir: THREE.Vector3, animate = true, refit = false, frame?: THREE.Box3) {
-    const center = (frame ?? this.bounds).getCenter(new THREE.Vector3())
-    const target = frame || refit ? center : this.controls.target.clone()
-    const dist = frame ? this.fitDistanceOf(frame) : refit ? this.fitDistance() : Math.max(this.camera.position.distanceTo(this.controls.target), this.fitDistance() * 0.3)
+  viewDirection(dir: THREE.Vector3, animate = true, refit = false) {
+    const center = this.bounds.getCenter(new THREE.Vector3())
+    const target = refit ? center : this.controls.target.clone()
+    const dist = refit ? this.fitDistance() : Math.max(this.camera.position.distanceTo(this.controls.target), this.fitDistance() * 0.3)
     const d = dir.clone().normalize()
     // Straight down/up is a pole for z-up orbiting; nudge so the board's north stays up.
     if (Math.abs(d.z) > 0.9995) d.set(0, d.z > 0 ? -0.002 : 0.002, Math.sign(d.z)).normalize()

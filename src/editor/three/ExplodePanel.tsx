@@ -28,19 +28,31 @@ function swatchColor(layer: ExplodeLayerInfo, colors: { mask: string; silk: stri
   return layer.swatch
 }
 
-/** The floating panel for the 3D view's exploded layers: a slider to pull the stack apart, a layer list to isolate or hide one,
- * and a net picker that lights its traces and vias at their layers' current Z (`BoardScene.setHighlightNet`). */
+/** The floating panel for the 3D view's exploded layers: a slider to pull the stack apart, a layer list to isolate (one or
+ * several at once) or hide any, and a net picker that lights its traces and vias at their layers' current Z
+ * (`BoardScene.setHighlightNet`). */
 export function ExplodePanel({ project, scene }: { project: Project; scene: BoardScene | null }) {
   // Only subscribed while the panel is open, so the 3D view doesn't pay for PCB analysis when it isn't in use.
   const pcb = usePcbAnalysis()
   const [explode, setExplodeState] = useState(0)
   // Isolate and hide act on a layer's mesh, not the stackup row: the top side's silk, paste and mask are one baked face
   // (explodeLayers.ts), so isolating or hiding any one of them does the same to the others, which share its mesh name.
-  const [isolated, setIsolatedState] = useState<ExplodeLayerId | null>(null)
+  // Isolate is a set, not a single id: like a mixing console's solo buttons, isolating a second layer adds it rather than
+  // replacing the first, so picking two shows only those two.
+  const [isolated, setIsolatedState] = useState<ReadonlySet<ExplodeLayerId>>(() => new Set())
   const [hidden, setHiddenState] = useState<ReadonlySet<ExplodeLayerId>>(() => new Set())
   const [netId, setNetId] = useState("")
 
   const layers = useMemo(() => explodeLayers(project.board), [project.board])
+
+  // Isolate and hide both narrow what's shown, so "show the whole stack again" means clearing both, not just one - clearing
+  // only isolate left a hidden layer still gone from a collapsed, otherwise-normal-looking board.
+  const showAllLayers = () => {
+    setIsolatedState(new Set())
+    scene?.clearIsolatedLayers()
+    setHiddenState(new Set())
+    for (const layer of layers) scene?.setLayerHidden(layer.meshName, false)
+  }
 
   // The toolbar's own toggle just unmounts this panel - nothing else ever told the scene the exploded view had closed, so
   // explode, isolate and every hidden layer stuck at whatever they last were: the board could come back looking like
@@ -48,24 +60,21 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
   // it from. A ref holds the latest reset so the unmount effect itself can stay mount-once and still read current state.
   const resetSceneRef = useRef<() => void>(undefined)
   resetSceneRef.current = () => {
-    scene?.setIsolatedLayer(null)
+    showAllLayers()
     scene?.setExplode(0, false)
-    for (const layer of layers) scene?.setLayerHidden(layer.meshName, false)
     scene?.setHighlightNet(null)
   }
   useEffect(() => () => resetSceneRef.current?.(), [])
 
-  // Collapse and Explode both mean "show the whole stack", so they drop an isolated layer too (`clearIsolate`): leaving one
-  // isolated meant Collapse pulled the layers back together but still showed that one layer alone, gold and flat, since
-  // isolating is what puts the view in its X-ray look in the first place, not just the explode amount being past zero.
-  // Dragging the slider itself doesn't clear it: nudging the amount while looking at an isolated layer shouldn't suddenly
+  // Collapse and Explode both mean "show the whole stack", so they drop every isolated and hidden layer too (`showAll`):
+  // leaving one isolated meant Collapse pulled the layers back together but still showed that layer alone, gold and flat,
+  // since isolating is what puts the view in its X-ray look in the first place, not just the explode amount being past
+  // zero - and leaving one hidden meant the "normal" board Collapse promises came back still missing a layer. Dragging the
+  // slider itself clears neither: nudging the amount while looking at an isolated or thinned-out stack shouldn't suddenly
   // snap back to the whole board.
-  const applyExplode = (v: number, animate = true, clearIsolate = false) => {
+  const applyExplode = (v: number, animate = true, showAll = false) => {
     setExplodeState(v)
-    if (clearIsolate) {
-      setIsolatedState(null)
-      scene?.setIsolatedLayer(null)
-    }
+    if (showAll) showAllLayers()
     scene?.setExplode(v, animate)
   }
 
@@ -75,8 +84,11 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
   // scene received every click correctly, but the panel's own checkmarks fell out of step with it.
   const toggleIsolate = (meshName: string) => {
     setIsolatedState((prev) => {
-      const next = prev === meshName ? null : meshName
-      scene?.setIsolatedLayer(next)
+      const was = prev.has(meshName)
+      const next = new Set(prev)
+      if (was) next.delete(meshName)
+      else next.add(meshName)
+      scene?.setLayerIsolated(meshName, !was)
       return next
     })
   }
@@ -133,14 +145,13 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
       <ul className="flex max-h-[360px] flex-col gap-0.5 overflow-y-auto" aria-label="Layers">
         {layers.map((layer) => {
           const isHidden = hidden.has(layer.meshName)
-          const isIsolated = isolated === layer.meshName
+          const isIsolated = isolated.has(layer.meshName)
           const thickness = layer.thickness !== undefined ? `${layer.thickness.toFixed(3)} mm` : "—"
           const hint = [layer.material, layer.epsilonR !== undefined ? `εr ${layer.epsilonR}` : null, layer.lossTangent !== undefined ? `tan δ ${layer.lossTangent}` : null].filter(Boolean).join(" · ")
           return (
             <li
               key={layer.id}
               className={`flex items-center gap-2 rounded-[6px] px-1.5 py-1 ${isIsolated ? "bg-chrome" : ""}`}
-              onMouseEnter={() => scene?.previewLayer(layer.meshName)}
             >
               <Tooltip label={`${layer.label} — ${thickness}`} hint={hint || layer.tag}>
                 <span className="flex min-w-0 flex-1 items-center gap-2" tabIndex={0}>
@@ -153,7 +164,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
                 </span>
               </Tooltip>
               <IconButton
-                label={isIsolated ? `Stop isolating ${layer.label}` : `Isolate ${layer.label} and orbit it alone`}
+                label={isIsolated ? `Stop isolating ${layer.label}` : `Isolate ${layer.label}`}
                 active={isIsolated}
                 onClick={() => toggleIsolate(layer.meshName)}
               >
