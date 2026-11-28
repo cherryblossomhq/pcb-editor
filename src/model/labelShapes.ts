@@ -86,8 +86,29 @@ export function labelGeometry(l: NetLabel): LabelGeometry {
   return { outline, text: { x: anchor.x, y: anchor.y, extent, vertical: v, size }, box: unionBox(box, textBox(anchor, extent, v, len, size)) }
 }
 
-/** A sheet entry (a pin of a sheet symbol), laid out: the flag of a port that starts at the symbol's edge and points into it. */
+/**
+ * A sheet entry as KiCad and Altium draw one: a small arrow against the inside of the edge, as high as the text, and the name inside
+ * the sheet beyond it. The arrow points the way the signal goes as seen from outside (KiCad's `SCH_SHEET_PIN::CreateGraphicShape`):
+ * an input points into the sheet, an output out of it, a bidirectional or tri-state entry both ways, and a passive one is a plain box.
+ */
 export function sheetPinGeometry(p: SheetPin): LabelGeometry {
+  const size = textSizeOf(p.look)
+  const half = size / 2
+  const len = size * 1.5
   const inward = ((p.rot + 180) % 360) as Rotation
-  return labelGeometry({ id: p.id, name: p.name, x: p.x, y: p.y, rot: inward, kind: "hierarchical", shape: p.shape, ...(p.look ? { look: p.look } : {}) })
+  const d = { x: inward === 0 ? 1 : inward === 180 ? -1 : 0, y: inward === 90 ? 1 : inward === 270 ? -1 : 0 }
+  const n = { x: -d.y, y: d.x }
+  const at = (s: number, t: number): Vec2 => ({ x: p.x + d.x * s + n.x * t, y: p.y + d.y * s + n.y * t })
+  const shape = p.shape ?? "passive"
+  const inTip = shape === "input" || shape === "bidirectional" || shape === "tri_state"
+  const outTip = shape === "output" || shape === "bidirectional" || shape === "tri_state"
+  const outline: Vec2[] = outTip ? [at(0, 0), at(half, -half)] : [at(0, -half)]
+  outline.push(...(inTip ? [at(len - half, -half), at(len, 0), at(len - half, half)] : [at(len, -half), at(len, half)]))
+  outline.push(outTip ? at(half, half) : at(0, half))
+  const anchor = at(len + size * 0.3, 0)
+  const { extent, vertical } = textOnSheet(d.x !== 0 ? 0 : 90, d.x < 0 || d.y < 0 ? "right" : "left", undefined, { rot: 0 })
+  const xs = outline.map((q) => q.x)
+  const ys = outline.map((q) => q.y)
+  const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+  return { outline, text: { x: anchor.x, y: anchor.y, extent, vertical, size }, box: unionBox(box, textBox(anchor, extent, vertical, textWidth(p.name, size), size)) }
 }

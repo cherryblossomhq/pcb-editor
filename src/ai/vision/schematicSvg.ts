@@ -1,6 +1,8 @@
 import { orientPoint, type Box } from "../../lib/geometry"
 import { paintDrawing, type PaintNode } from "../../editor/schematic/drawingPaint"
 import { paintOutside, paintPage } from "../../editor/schematic/pagePaint"
+import { sheetSymbolCaption, sheetSymbolInfo } from "../../editor/schematic/sheetSymbolInfo"
+import { paintSheetSymbol } from "../../editor/schematic/sheetSymbolPaint"
 import { SCH_LIGHT } from "../../editor/theme"
 import { BLOCK_TITLE, blockFrames, type BlockFrame } from "../../model/blocks"
 import { labelBox } from "../../model/labels"
@@ -18,7 +20,7 @@ import type { Clash, SchematicMeasure } from "./measure"
 import { anchorFromAxes, attrs, esc, justifyAnchor, MONO, n, orientText, pts, SANS, svgDocument, text } from "./svg"
 import { resolvedComponents } from "../../model/ruleAreas"
 import { paperOf, titleBlockOf } from "../../model/paper"
-import { useAt } from "../../model/sheets"
+import { symbolsOnSheet, useAt } from "../../model/sheets"
 
 // The schematic as the editor draws it, on the light sheet whatever the user's theme (cream paper,
 // blue wires, red symbols: the one palette every model has seen), as an SVG string. The symbol and
@@ -230,8 +232,8 @@ function outline(c: Clash, px: number, grow = 0.06): string {
   return `<rect x="${n(b.minX - grow)}" y="${n(b.minY - grow)}" width="${n(b.maxX - b.minX + grow * 2)}" height="${n(b.maxY - b.minY + grow * 2)}" fill="rgba(207,58,61,0.12)" stroke="${sch.danger}" stroke-width="${n(Math.max(0.02, 1.6 * px))}" stroke-dasharray="${n(5 * px)} ${n(3 * px)}"/>`
 }
 
-/** The schematic over `box` at `size` pixels, with the measured problems outlined. */
-export function schematicSvg(project: Project, box: Box, size: PixelSize, m: SchematicMeasure): string {
+/** The schematic over `box` at `size` pixels, with the measured problems outlined. `whole` is the project a sheet's view is of, which the sheet symbols' captions count the parts of. */
+export function schematicSvg(project: Project, box: Box, size: PixelSize, m: SchematicMeasure, whole: Project = project): string {
   const px = (box.maxX - box.minX) / size.width
   const conn = getConnectivity(project)
   // The page under everything, as the canvas draws it: only the part of it in the box shows.
@@ -239,6 +241,11 @@ export function schematicSvg(project: Project, box: Box, size: PixelSize, m: Sch
   const paper = paperOf(project, use.sheet)
   let body = [paintOutside(paper, sch), ...paintPage(paper, titleBlockOf(project, use.path), sch, px)].map(node).join("")
   for (const f of blockFrames(project)) body += block(f, px)
+  // The sheets below this one, as the canvas draws them.
+  for (const sym of project.sheetSymbols?.length ? symbolsOnSheet(project, use.sheet) : []) {
+    const info = whole.scope === undefined ? sheetSymbolInfo(whole, `${use.path}/${sym.id}`) : null
+    body += paintSheetSymbol(sym, info ? sheetSymbolCaption(info) : null, sch, px).map(node).join("")
+  }
   for (const d of project.drawings ?? []) if (!isDot(d)) body += paintDrawing(d, sch, px).map(node).join("")
   for (const w of project.wires) {
     const width = Math.max(w.look?.width ?? sch.wireWidth, 1.4 * px)

@@ -4,6 +4,8 @@ import { pcbCourtyard, schematicBounds } from "../../model/instances"
 import { blockFrames } from "../../model/blocks"
 import { drawingBounds } from "../../model/drawings"
 import { labelBox } from "../../model/labels"
+import { symbolsOnSheet, useAt } from "../../model/sheets"
+import { sheetSymbolBox } from "../../editor/schematic/sheetSymbolPaint"
 import type { Project } from "../../model/types"
 import { onBoard } from "../../model/partFlags"
 
@@ -68,11 +70,12 @@ export function matchAspect(box: Box, aspect: number): Box {
   return { minX: box.minX, maxX: box.maxX, minY: cy - nh / 2, maxY: cy + nh / 2 }
 }
 
-/** Everything drawn on the sheet: symbols, wires, labels, block frames and drawings. Null for an empty sheet. */
+/** Everything drawn on the sheet: symbols, wires, labels, block frames, drawings and the sheet symbols of the sheets below. Null for an empty sheet. */
 export function schematicContent(project: Project): Box | null {
   const b = emptyBox()
   const boxes = [
     ...project.components.map((c) => schematicBounds(c)),
+    ...(project.sheetSymbols?.length ? symbolsOnSheet(project, useAt(project, project.scope ?? "").sheet) : []).map(sheetSymbolBox),
     ...project.labels.map(labelBox),
     ...blockFrames(project).map((f) => f.box),
     ...(project.drawings ?? []).map(drawingBounds),

@@ -148,7 +148,7 @@ async function lookFlat(whole: Project, target: "schematic" | "pcb", input: Tool
     const m = measureSchematic(project)
     // A sheet's pictures in the file store are read first, or the picture draws each as an empty frame.
     if (pictureFiles(project).length) await preloadImages(project)
-    svg = schematicSvg(project, box, size, m)
+    svg = schematicSvg(project, box, size, m, whole)
     numbers = describeSchematic(m)
     key = SCHEMATIC_KEY
     problems = schematicProblems(m)

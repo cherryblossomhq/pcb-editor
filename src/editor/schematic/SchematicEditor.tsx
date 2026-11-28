@@ -64,6 +64,8 @@ import { ComponentSymbol, SymbolBody, dashArray } from "./SymbolView"
 import { FlagMarks, KicadLabelView } from "./SheetItemsView"
 import { resolvedComponents } from "../../model/ruleAreas"
 import { SheetSymbolView } from "./SheetSymbolView"
+import { sheetSymbolCaption, sheetSymbolInfo } from "./sheetSymbolInfo"
+import { sheetNameBox } from "./sheetSymbolPaint"
 import { PageView } from "./PageView"
 import { pageView, paperOf, titleBlockOf } from "../../model/paper"
 import { addSheetEntry, commitPort, deleteSelectedHere, revealLabel, revealPort } from "./sheetActions"
@@ -167,10 +169,10 @@ function hitTest(p: Project, at: Vec2, tol: number, pinTol: number): Hit | null 
   for (let i = frames.length - 1; i >= 0; i--) {
     if (pointInBox(at, frames[i].titleBox)) return { type: "block", id: frames[i].id }
   }
-  // A sheet symbol is picked anywhere on its rectangle, under the parts drawn on top of it.
+  // A sheet symbol is picked anywhere on its rectangle, under the parts drawn on top of it, or by its name above it.
   for (let i = symbols.length - 1; i >= 0; i--) {
     const s = symbols[i]
-    if (pointInBox(at, { minX: s.x, minY: s.y, maxX: s.x + s.w, maxY: s.y + s.h }, tol * 0.3)) return { type: "sheet", id: s.id }
+    if (pointInBox(at, { minX: s.x, minY: s.y, maxX: s.x + s.w, maxY: s.y + s.h }, tol * 0.3) || pointInBox(at, sheetNameBox(s))) return { type: "sheet", id: s.id }
   }
   for (let i = p.components.length - 1; i >= 0; i--) {
     if (pointInBox(at, schematicBounds(p.components[i]), tol * 0.3)) return { type: "component", id: p.components[i].id }
@@ -295,6 +297,11 @@ export function SchematicEditor() {
   const block = titleBlockOf(whole, shownUse.path)
   const pageKey = JSON.stringify([paper, block])
   const page = useMemo(() => ({ paper, block }), [pageKey])
+  /** The line under a sheet symbol: its sheet's page number and what is on it. */
+  const captionOf = (sym: SheetSymbol) => {
+    const info = sheetSymbolInfo(whole, `${project.scope ?? ""}/${sym.id}`)
+    return info ? sheetSymbolCaption(info) : null
+  }
 
   // Another sheet shown is fitted to the window, as a project is when it is opened.
   const shownBefore = useRef(sheet)
@@ -1200,6 +1207,7 @@ export function SchematicEditor() {
                 <SheetSymbolView
                   key={sym.id}
                   sym={sym}
+                  caption={captionOf(sym)}
                   selected={selected.has(`h:${sym.id}`)}
                   hovered={hover?.type === "sheet" && hover.id === sym.id}
                   px={px}
