@@ -18,6 +18,7 @@ import { fractureRings } from "./fracture"
 import { requireOutline } from "./outlineGuard"
 import { maskRegions } from "./maskMerge"
 import { otherFillsOn } from "../model/nonCopperFill"
+import { fromKicad } from "../model/checkRules"
 
 const EDGE_WIDTH = 0.1
 
@@ -431,11 +432,17 @@ export function gerberCopper(project: Project, layer: CopperLayer, fills: ZoneFi
 /** Mask openings: pads and non-plated holes grown by the mask expansion, and vias unless they're tented. */
 export function gerberMask(project: Project, side: PcbSide): string {
   const w = new GerberWriter()
+  plotMaskOpenings(w, project, side)
+  return w.toString(`Soldermask,${sideName(side)}`, "Negative")
+}
+
+/** Every opening in one side's solder mask, in the writer's present polarity: the mask's own file, and what is cleared from the silkscreen. */
+function plotMaskOpenings(w: GerberWriter, project: Project, side: PcbSide) {
   const grow = project.rules.maskExpansion
   // With a minimum mask web KiCad plots the mask as merged regions, not opening by opening (`maskMerge.ts`).
   if (project.rules.maskMinWidth !== undefined && project.rules.maskMinWidth > 0) {
     for (const poly of maskRegions(project, side, padsOn(project, side, "mask"), drawingsOn(project, side === "top" ? "F.Mask" : "B.Mask"))) w.region(poly.length > 1 ? fractureRings(poly[0], poly.slice(1)) : poly[0])
-    return w.toString(`Soldermask,${sideName(side)}`, "Negative")
+    return
   }
   for (const pad of padsOn(project, side, "mask")) flashPad(w, pad, pad.x7 ? maskMargin(pad, project.rules) : grow)
   // A via has an opening on a side when its copper reaches that outer layer and it is not tented there: by its own setting, else the board's (X5).
@@ -445,7 +452,18 @@ export function gerberMask(project: Project, side: PcbSide): string {
   for (const shape of drawingsOn(project, side === "top" ? "F.Mask" : "B.Mask")) plotShape(w, shape)
   plotOtherZones(w, project, side === "top" ? "F.Mask" : "B.Mask")
   plotTexts(w, project, side === "top" ? "F.Mask" : "B.Mask")
-  return w.toString(`Soldermask,${sideName(side)}`, "Negative")
+}
+
+/**
+ * Whether the silkscreen is plotted with the solder mask's openings taken out of it, as KiCad's "Subtract soldermask from silkscreen" plots
+ * it: a land's outline drawn over its own pads (which the checks leave alone, `silk-over-copper`) then stops at the pad's opening, and no ink
+ * is printed on a pad or a hole. A project drawn here always is: JLCPCB's DFM check reported a user's footprint outlines on their own pads as
+ * dangers, 50 of them, on a board our checks passed (November 2026). A project from KiCad is plotted as its plot settings say, off unless they
+ * turn it on, as KiCad plots it.
+ */
+export function silkClearedFromMask(project: Project): boolean {
+  if (!fromKicad(project)) return true
+  return /\(subtractmaskfromsilk\s+(yes|true)\)/.test(project.kicad?.plot ?? "")
 }
 
 /** Stencil apertures for SMD pads, grown or shrunk by the paste expansion. Every part has its paste, do not populate parts too, as KiCad plots it. */
@@ -482,6 +500,11 @@ export function gerberSilkscreen(project: Project, side: PcbSide): string {
   for (const shape of drawingsOn(project, side === "top" ? "F.SilkS" : "B.SilkS")) plotShape(w, shape)
   plotOtherZones(w, project, side === "top" ? "F.SilkS" : "B.SilkS")
   plotTexts(w, project, side === "top" ? "F.SilkS" : "B.SilkS")
+  // The mask's openings, cleared: a clear object erases what was drawn before it, so they come last.
+  if (silkClearedFromMask(project)) {
+    w.polarity(false)
+    plotMaskOpenings(w, project, side)
+  }
   return w.toString(`Legend,${sideName(side)}`)
 }
 

@@ -51,6 +51,7 @@ function parse(text: string) {
   let region: Vec2[] | null = null
   let dark = true
   let clear = 0
+  const cleared: Stroke[] = []
   for (const raw of text.split("\n")) {
     const line = raw.trim()
     const def = line.match(/^%ADD(\d+)C,([\d.]+)\*%$/)
@@ -69,12 +70,13 @@ function parse(text: string) {
       if (m[5] === "2") region?.push(to)
       else if (m[5] === "1") {
         if (region) region.push(to)
-        else strokes.push({ from: at, to, width: aperture })
+        else if (dark) strokes.push({ from: at, to, width: aperture })
+        else cleared.push({ from: at, to, width: aperture })
       }
       at = to
     }
   }
-  return { strokes, regions, clear }
+  return { strokes, regions, clear, cleared }
 }
 const area = (ring: Vec2[]) => {
   let twice = 0
@@ -99,8 +101,13 @@ describe("Gerber", () => {
       const before = gerberLayers(base)
       const p = withText(base, { layer, text: "HI", x: 5, y: -4, thickness: 0.3, size: 2 })
       const after = gerberLayers(p)
+      // A text on the mask is an opening, and the mask's openings are cleared from its side's silkscreen (`silkClearedFromMask`).
+      const silk = layer === "F.Mask" ? "F_Silkscreen" : layer === "B.Mask" ? "B_Silkscreen" : null
       for (const name of ALL) {
-        if (name !== FILE_OF[layer]) expect(after[name], name).toBe(before[name])
+        if (name === silk) {
+          expect(parse(after[name]).strokes).toEqual(parse(before[name]).strokes)
+          expect(parse(after[name]).cleared.length).toBeGreaterThan(parse(before[name]).cleared.length)
+        } else if (name !== FILE_OF[layer]) expect(after[name], name).toBe(before[name])
       }
       const strokes = parse(after[FILE_OF[layer]]).strokes.filter((s) => Math.abs(s.width - 0.3) < 1e-9)
       const ink = textInk(p, worldTexts(p)[0])

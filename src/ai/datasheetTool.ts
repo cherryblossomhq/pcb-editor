@@ -136,7 +136,8 @@ export const readDatasheetTool: ToolSpec<Prepared> = {
     if (url) {
       if (!/^https?:\/\/\S+$/i.test(url)) return { error: "url must be a full address starting with https:// or http://." }
       if (!ctx.web) {
-        // Over MCP: more refusals in a month than any other tool (November 2026). They have the web of their own.
+        // Over MCP this was refused for want of the web: more refusals in a month than any other tool (November 2026), so the MCP
+        // server now reads a PDF at a link (`McpHost.web`); a host without one still says so.
         return {
           error: ctx.standalone
             ? "read_datasheet url needs the web, which this server hasn't: open the link with your own web tools, or read the supplier's datasheet with lcsc."
@@ -146,7 +147,7 @@ export const readDatasheetTool: ToolSpec<Prepared> = {
       try {
         const section = SECTIONS.find((s) => s === input.section) ?? (input.page === undefined ? "overview" : undefined)
         const page = await ctx.web.page(url, { section, page: typeof input.page === "number" ? input.page : undefined, offset: typeof input.offset === "number" ? input.offset : undefined }, ctx.signal)
-        if (page.kind !== "pdf") return { error: `${page.url} is a web page, not a PDF. Read it with read_web_page, or find the PDF's own link on it.` }
+        if (page.kind !== "pdf") return { error: `${page.url} is a web page, not a PDF. ${ctx.standalone ? "Open it with your own web tools" : "Read it with read_web_page"}, or find the PDF's own link on it.` }
         // A link names no part: the part asked to be confirmed is named by the text, or not at all.
         const confirmId = typeof input.confirm_part === "string" ? input.confirm_part.trim() : ""
         const confirm = confirmId ? project.parts?.find((p) => p.id === confirmId) : undefined

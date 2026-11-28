@@ -30,17 +30,20 @@ interface Stroke {
   width: number
 }
 interface Parsed {
+  /** The dark strokes, flashes and regions: what is drawn. What is cleared is only counted. */
   strokes: Stroke[]
   flashes: { at: Vec2; diameter: number }[]
   regions: Vec2[][]
   clearRegions: number
-  /** Everything in the order it was drawn: "S" stroke, "F" flash, "R" region. */
+  /** Strokes and flashes in clear polarity (the mask's openings cleared from a silkscreen). */
+  cleared: number
+  /** Everything drawn dark in the order it was drawn: "S" stroke, "F" flash, "R" region. */
   order: string[]
 }
 
 function parseGerber(text: string): Parsed {
   const apertures = new Map<string, number>()
-  const out: Parsed = { strokes: [], flashes: [], regions: [], clearRegions: 0, order: [] }
+  const out: Parsed = { strokes: [], flashes: [], regions: [], clearRegions: 0, cleared: 0, order: [] }
   let aperture = 0
   let mode: Mode = "G01"
   let at: Vec2 = { x: 0, y: 0 }
@@ -58,9 +61,8 @@ function parseGerber(text: string): Parsed {
     else if (line === "G36*") region = []
     else if (line === "G37*") {
       if (region) {
-        if (dark) out.regions.push(region)
+        if (dark) out.regions.push(region), out.order.push("R")
         else out.clearRegions++
-        out.order.push("R")
       }
       region = null
     } else if (/^G0[123]\*$/.test(line)) mode = line.slice(0, 3) as Mode
@@ -72,6 +74,8 @@ function parseGerber(text: string): Parsed {
       const op = m[5]
       if (op === "2") {
         if (region) region.push(to)
+      } else if (!dark && !region) {
+        out.cleared++
       } else if (op === "3") {
         out.flashes.push({ at: to, diameter: aperture })
         out.order.push("F")
@@ -166,6 +170,8 @@ describe("Gerber: which file a layer goes to", () => {
     ["F.SilkS", "F_Silkscreen"],
     ["B.SilkS", "B_Silkscreen"],
   ]
+  // A mask opening is also cleared from its side's silkscreen (`silkClearedFromMask`), which draws nothing more for it.
+  const clearedFrom: Record<string, GerberLayerName> = { "F.Mask": "F_Silkscreen", "B.Mask": "B_Silkscreen" }
   for (const [layer, file] of routes) {
     it(`${layer} is drawn in ${file} and in no other file`, () => {
       const p = blinker()
@@ -179,6 +185,10 @@ describe("Gerber: which file a layer goes to", () => {
           expect(parsed.strokes.length).toBe(had + 1)
           const s = parsed.strokes[parsed.strokes.length - 1]
           expect(s).toMatchObject({ kind: "line", from: { x: 1, y: 1 }, to: { x: 4, y: 2 }, width: 0.25 })
+        } else if (name === clearedFrom[layer]) {
+          const [was, now] = [parseGerber(before[name]), parseGerber(after[name])]
+          expect(now.strokes).toEqual(was.strokes)
+          expect(now.cleared).toBe(was.cleared + 1)
         } else expect(after[name], name).toBe(before[name])
       }
     })

@@ -94,6 +94,32 @@ describe("gerber", () => {
     expect(layers.Edge_Cuts).toContain("Profile,NP")
   })
 
+  it("clears the mask's openings from the silkscreen, after the ink, on a board drawn here", () => {
+    // Every pad is a mask opening on its side, and each is cleared from that side's silkscreen once everything is drawn, as KiCad's
+    // "Subtract soldermask from silkscreen" plots it: no ink lands on a pad, a land's own outline included.
+    const silk = layers.F_Silkscreen
+    const clearAt = silk.indexOf("%LPC*%")
+    expect(clearAt).toBeGreaterThan(0)
+    expect(silk.indexOf("%LPD*%", clearAt + 1)).toBe(-1)
+    const header = pcbPads(p.components.find((c) => c.partId === "header_1x4")!)
+    for (const pad of header) expect(silk.indexOf(`X${gerberCoord(pad.x)}Y${gerberCoord(pad.y)}D03*`)).toBeGreaterThan(clearAt)
+    // A bottom pad is the bottom silkscreen's to clear, not the top's (the board's corner holes are openings on both).
+    let q: Project = createProject("b")
+    q = addComponent(q, "resistor", { pcb: { x: 0, y: 3, side: "bottom", placed: true } }).project
+    const out = gerberLayers(q)
+    const bottomPad = pcbPads(q.components[0])[0]
+    const flash = `X${gerberCoord(bottomPad.x)}Y${gerberCoord(bottomPad.y)}D03*`
+    expect(out.B_Silkscreen.indexOf(flash)).toBeGreaterThan(out.B_Silkscreen.indexOf("%LPC*%"))
+    expect(out.F_Silkscreen).not.toContain(flash)
+  })
+
+  it("plots a KiCad board's silkscreen as its plot settings say: cleared only when they subtract the mask", () => {
+    const kicad = (plot: string): Project => ({ ...p, kicad: { plot } })
+    expect(gerberLayers(kicad("(pcbplotparams (subtractmaskfromsilk no) (outputformat 1))")).F_Silkscreen).not.toContain("%LPC*%")
+    expect(gerberLayers({ ...p, kicad: {} }).F_Silkscreen).not.toContain("%LPC*%")
+    expect(gerberLayers(kicad("(pcbplotparams (subtractmaskfromsilk yes) (outputformat 1))")).F_Silkscreen).toContain("%LPC*%")
+  })
+
   it("mirrors bottom-side SMD pads onto B_Cu", () => {
     let q: Project = createProject("b")
     q = addComponent(q, "resistor", { pcb: { x: 0, y: 0, side: "bottom", placed: true } }).project
