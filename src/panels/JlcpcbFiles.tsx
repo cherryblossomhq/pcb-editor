@@ -40,7 +40,7 @@ function listRefs(refs: string[], most = 6): string {
   return `${sorted.slice(0, most).join(", ")} and ${sorted.length - most} more`
 }
 
-type Saving = { state: "idle" } | { state: "saving" } | { state: "saved"; check: string[] } | { state: "failed"; message: string }
+type Saving = { state: "idle" } | { state: "saving" } | { state: "saved"; check: string[]; assembled: number } | { state: "failed"; message: string }
 
 export function JlcpcbFiles({ placed, disabled }: { placed: () => Project; disabled: boolean }) {
   const project = useProjectStore((s) => s.project)
@@ -60,7 +60,7 @@ export function JlcpcbFiles({ placed, disabled }: { placed: () => Project; disab
       const p = placed()
       const { bytes, order } = await jlcpcbZip(p, { lookup: cachedLookup(), signal: controller.signal })
       downloadBlob(new Blob([bytes as BlobPart], { type: "application/zip" }), projectFileName(p, "jlcpcb.zip"))
-      setSaving({ state: "saved", check: jlcpcbTodo(order).check })
+      setSaving({ state: "saved", check: jlcpcbTodo(order).check, assembled: order.placements.length })
     } catch (e) {
       if (!controller.signal.aborted) setSaving({ state: "failed", message: e instanceof Error ? e.message : String(e) })
     }
@@ -95,8 +95,10 @@ export function JlcpcbFiles({ placed, disabled }: { placed: () => Project; disab
           {saving.state === "idle" && "A .zip: the Gerbers, BOM and CPL, and how to order."}
           {saving.state === "saved" &&
             (saving.check.length
-              ? `Downloaded. Check ${listRefs(saving.check)} in JLCPCB's placement preview: ${saving.check.length === 1 ? "its rotation isn't" : "their rotation isn't"} read off JLCPCB's own footprint.`
-              : "Downloaded. Every rotation is read off JLCPCB's own footprints, or doesn't matter.")}
+              ? `Downloaded. Check ${listRefs(saving.check)} in JLCPCB's placement preview: ${saving.check.length === 1 ? "its rotation isn't" : "their rotations aren't"} read off JLCPCB's own footprint.`
+              : saving.assembled
+                ? "Downloaded. Every rotation is read off JLCPCB's own footprints, or doesn't matter."
+                : "Downloaded. No parts to assemble: the Gerbers order bare boards.")}
           {saving.state === "failed" && <span className="text-danger">{saving.message}</span>}
         </span>
       </div>
