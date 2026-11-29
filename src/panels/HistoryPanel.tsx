@@ -6,6 +6,7 @@ import { changeLines, versionLabel, versionTime, type HistoryState, type Version
 import { deleteVersion, forkVersion, leavePreview, previewVersion } from "../store/historyActions"
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import { Avatar } from "../ui/Avatar"
+import { Bone } from "../ui/Bone"
 import { Button, IconButton, MenuItem, useDismiss } from "../ui/controls"
 
 // Version history as a column on the left, like the sheet tree: the project as it is now, then the copies kept as it was edited, newest first, each with
@@ -44,6 +45,29 @@ function Changes({ version }: { version: VersionInfo }) {
         </span>
       ))}
     </span>
+  )
+}
+
+/** The list while the history loads: the current version, then rows shaped like versions (a title, what changed, who). */
+function HistorySkeleton() {
+  return (
+    <li className="flex flex-col">
+      <span className="sr-only">Loading the history…</span>
+      <div className="flex flex-col gap-1.5 px-2 py-2">
+        <Bone className="h-3 w-28" />
+        <Bone className="h-2.5 w-44" />
+      </div>
+      {["w-24", "w-32", "w-20", "w-28", "w-24"].map((title, i) => (
+        <div key={i} className="mt-0.5 flex flex-col gap-1.5 px-2 py-2">
+          <Bone className={`h-3 ${title}`} />
+          <Bone className="h-2.5 w-36" />
+          <div className="flex items-center gap-1.5">
+            <Bone className="size-4" />
+            <Bone className="h-2.5 w-20" />
+          </div>
+        </div>
+      ))}
+    </li>
   )
 }
 
@@ -289,7 +313,7 @@ export function HistoryPanel() {
       )}
       <ul className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 text-[12.5px]">
         {error && <li className="px-2 py-2 text-danger">Could not load the history. {error}</li>}
-        {state === undefined && !error && <li className="px-2 py-2 text-ink-3">Loading…</li>}
+        {state === undefined && !error && <HistorySkeleton />}
         {state === null && <li className="px-2 py-2 text-ink-3">The history is not available for this project.</li>}
         {state && (
           <li>

@@ -8,6 +8,7 @@ import { useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
 import { Button, IconButton, useDismiss } from "../ui/controls"
 import { AssistantChip } from "./AssistantChip"
+import { ChatBones, ChatListBones } from "./CopilotSkeleton"
 import { ModelPicker } from "./ModelPicker"
 import { ago } from "./assistantActivity"
 import { OwnAiNotice } from "./OwnAiNotice"
@@ -172,10 +173,7 @@ export function CopilotPanel() {
           </div>
         )}
         {opening && entries.length === 0 ? (
-          <div className="flex items-center gap-2 pt-2 text-[12px] text-ink-3" aria-live="polite">
-            <Loader2 size={13} className="animate-spin" />
-            Opening chat
-          </div>
+          <ChatBones />
         ) : entries.length === 0 ? (
           <EmptyState
             gate={gate}
@@ -271,7 +269,7 @@ function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; act
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1">
         {chats === null ? (
-          <p className="px-2 py-3 text-[12px] text-ink-3">Loading chats…</p>
+          <ChatListBones />
         ) : shown.length === 0 ? (
           <p className="px-2 py-3 text-[12px] text-ink-3">{words ? "No chat matches." : "No chats yet. What you ask Sakura in this project is kept here."}</p>
         ) : (

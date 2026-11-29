@@ -6,6 +6,7 @@ import { createProject } from "./model/ops"
 import { ProjectFileError } from "./model/projectFile"
 import { Dashboard } from "./pages/Dashboard"
 import { Editor } from "./pages/Editor"
+import { EditorSkeleton } from "./pages/EditorSkeleton"
 import { AccountContext, type EditorAccount } from "./store/account"
 import { useCopilot } from "./store/copilotStore"
 import { connectFabQuotes, type FabQuoteSource } from "./store/fabQuotes"
@@ -290,7 +291,9 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
   return <AccountContext.Provider value={account}>{content()}</AccountContext.Provider>
 
   function content() {
-    if (route.page === "home") return account ? null : <Dashboard storage={storage} />
+    // With an account the home route is leaving for the host's projects page, unless it is making the handed-over
+    // prompt's project, which opens next.
+    if (route.page === "home") return account ? handingOff ? <EditorSkeleton /> : null : <Dashboard storage={storage} />
     if (load.state === "missing") {
       return (
         <Notice>
@@ -299,7 +302,7 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
       )
     }
     if (load.state === "failed") return <Notice>{load.message}</Notice>
-    if (project?.id !== route.id) return null
+    if (project?.id !== route.id) return <EditorSkeleton />
     return (
       <EditorBoundary key={route.id}>
         <Editor />

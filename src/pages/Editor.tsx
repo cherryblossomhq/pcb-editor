@@ -10,6 +10,7 @@ import { ImportedNote } from "../kicadImport/ImportedNote"
 import { PcbToolbar, SchematicToolbar } from "../panels/CanvasToolbar"
 import { ChecksPanel } from "../panels/ChecksPanel"
 import { CollabNotices } from "../panels/CollabNotices"
+import { CopilotSkeleton } from "../panels/CopilotSkeleton"
 import { Dock, minSize } from "../panels/Dock"
 import { FollowFrame } from "../panels/Collaborators"
 import { Inspector } from "../panels/Inspector"
@@ -41,9 +42,8 @@ import { PanelResizer } from "../ui/PanelResizer"
 const Board3D = lazy(() => import("../editor/three/Board3D").then((m) => ({ default: m.Board3D })))
 const CopilotPanel = lazy(() => import("../panels/CopilotPanel").then((m) => ({ default: m.CopilotPanel })))
 
-const Loading = ({ dark = false }: { dark?: boolean }) => (
-  <div className={`flex h-full items-center justify-center text-[12.5px] ${dark ? "text-ink-3" : "text-ink-2"}`}>Loading…</div>
-)
+/** The 3D view while three.js arrives. A word, not a skeleton: there is no layout to stand in for, only the board to come. */
+const Loading3D = () => <div className="flex h-full items-center justify-center text-[12.5px] text-ink-3">Loading…</div>
 
 function StatusBar() {
   const cursor = useUi((s) => s.cursor)
@@ -294,7 +294,7 @@ export function Editor() {
               className="absolute inset-y-0 left-0 z-40 flex flex-col border-r border-line bg-surface shadow-float"
               style={{ width: drawnCopilot }}
             >
-              <Suspense fallback={<Loading />}>
+              <Suspense fallback={<CopilotSkeleton />}>
                 <CopilotPanel />
               </Suspense>
               <PanelResizer
@@ -326,7 +326,7 @@ export function Editor() {
             )}
             {view === "3d" && (
               <div className="absolute inset-0">
-                <Suspense fallback={<Loading dark />}>
+                <Suspense fallback={<Loading3D />}>
                   <Board3D />
                 </Suspense>
               </div>
