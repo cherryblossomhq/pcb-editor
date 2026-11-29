@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { connectManagedAi, type AssistantActivity } from "../src/ai/managedAi"
 import { AssistantChip } from "../src/panels/AssistantChip"
-import { ago, assistantClient, assistantState, stateText, WORKING_MS } from "../src/panels/assistantActivity"
+import { ago, assistantClient, assistantState, SHOWN_MS, stateText, WORKING_MS } from "../src/panels/assistantActivity"
 
 // The user's own assistant, connected through MCP, as Sakura's panel shows it: which one it is, from
 // the name it gave the server, and whether it is at work on the project open here.
@@ -56,6 +56,12 @@ describe("what it is doing", () => {
     expect(assistantState(activity({ calledAt: null, connectedAt: null }), "p1", NOW)).toBeNull()
   })
 
+  it("is gone an hour after its latest call or connection", () => {
+    expect(assistantState(activity({ calledAt: NOW - SHOWN_MS + 1, connectedAt: NOW - 2 * SHOWN_MS }), "p1", NOW)).toMatchObject({ kind: "idle" })
+    expect(assistantState(activity({ calledAt: NOW - SHOWN_MS, connectedAt: NOW - 2 * SHOWN_MS }), "p1", NOW)).toBeNull()
+    expect(assistantState(activity({ calledAt: null, connectedAt: NOW - SHOWN_MS }), "p1", NOW)).toBeNull()
+  })
+
   it("says it in a few words", () => {
     expect(stateText({ kind: "here", phase: "Routing" }, NOW)).toBe("Routing in this project")
     expect(stateText({ kind: "elsewhere", on: "project" }, NOW)).toBe("Working on another project")
@@ -105,6 +111,8 @@ describe("the chip", () => {
     emit(activity({ client: "my-agent", clientTitle: "My Agent", calledAt: Date.now() - 10 * 60_000, connectedAt: Date.now() - 20 * 60_000 }))
     expect(chip()?.dataset.assistantChip).toBe("idle")
     expect(chip()?.textContent).toBe("My AgentLast used 10 min ago")
+    emit(activity({ calledAt: Date.now() - SHOWN_MS - 1000, connectedAt: Date.now() - 2 * SHOWN_MS }))
+    expect(chip()).toBeNull()
     act(() => root.unmount())
     expect(stopped).toBe(1)
     root = createRoot(el)

@@ -10,6 +10,9 @@ import { toolPhase } from "../ai/tools"
  */
 export const WORKING_MS = 60_000
 
+/** How long an idle assistant keeps its chip: past an hour without a call or a connection it only covers the thread. */
+export const SHOWN_MS = 3_600_000
+
 /**
  * The client it is, from MCP's `clientInfo`, which each one names its own way (`claude-ai`,
  * `claude-code`, `openai-mcp`, `codex-mcp-client`, `cursor-vscode`). Null for one we don't know.
@@ -29,10 +32,10 @@ export type AssistantState =
   | { kind: "here"; phase: string }
   /** At work on another project, on the account's list (`projects`), or making a project (`new`). */
   | { kind: "elsewhere"; on: "project" | "projects" | "new" }
-  /** Not at work: last seen at `since`, connecting (`connected`) or calling a tool. */
+  /** Not at work: last seen at `since`, within `SHOWN_MS`, connecting (`connected`) or calling a tool. */
   | { kind: "idle"; since: number; connected: boolean }
 
-/** What the assistant is doing at `now`, for the project `projectId` open here. */
+/** What the assistant is doing at `now`, for the project `projectId` open here. Null when it has been idle past `SHOWN_MS`. */
 export function assistantState(activity: AssistantActivity, projectId: string | null, now: number): AssistantState | null {
   const { calledAt, connectedAt } = activity
   if (calledAt !== null && now - calledAt < WORKING_MS) {
@@ -40,7 +43,7 @@ export function assistantState(activity: AssistantActivity, projectId: string | 
     return { kind: "elsewhere", on: activity.projectId ? "project" : activity.tool === "create_project" ? "new" : "projects" }
   }
   const since = Math.max(calledAt ?? 0, connectedAt ?? 0)
-  if (!since) return null
+  if (!since || now - since >= SHOWN_MS) return null
   return { kind: "idle", since, connected: (connectedAt ?? 0) > (calledAt ?? 0) }
 }
 

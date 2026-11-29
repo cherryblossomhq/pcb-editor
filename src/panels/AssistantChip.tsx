@@ -4,13 +4,14 @@ import { managedAiHost, type AssistantActivity } from "../ai/managedAi"
 import { assistantClient, assistantState, stateText } from "./assistantActivity"
 import { ASSISTANTS } from "./assistantLogos"
 
-/** How often the chip reads the clock, so a finished turn stops reading as work and the minutes count on. */
+/** How often the chip reads the clock, so a finished turn stops reading as work, the minutes count on, and an hour idle hides it. */
 const TICK_MS = 15_000
 
 /**
  * The user's own assistant, connected through MCP, above Sakura's composer: which one, and what it
  * is doing ("Claude Code · Routing in this project", "Claude · Last used 5 min ago"). Nothing until
- * one has connected, or in a host that doesn't say (`ManagedAiHost.watchAssistant`).
+ * one has connected, after an hour idle (`SHOWN_MS`), or in a host that doesn't say
+ * (`ManagedAiHost.watchAssistant`).
  */
 export function AssistantChip({ projectId }: { projectId: string }) {
   const watch = managedAiHost()?.watchAssistant
