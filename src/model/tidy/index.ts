@@ -460,15 +460,7 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
     const fixedDrawings = sheetFixed(project)
     /** The sheet laid out on a page: where each block goes and where what reaches no part is stowed, and every box that must be on the page. */
     const layOut = (paper: SheetPaper) => {
-      const inner = innerBox(paper)
-      const title = titleBlockBox(paper)
-      // From the inner frame's top-left, a gap in, on the grid.
-      const corner = { x: ceilGrid(inner.minX + BLOCK_GAP), y: floorGrid(inner.maxY - BLOCK_GAP) }
-      const target = {
-        width: inner.maxX - BLOCK_GAP - corner.x,
-        height: corner.y - inner.minY - BLOCK_GAP,
-        notch: { width: title.maxX - title.minX + BLOCK_GAP, height: title.maxY - title.minY + BLOCK_GAP },
-      }
+      const { corner, target } = pageTarget(paper)
       // A short frame goes under the one before it where the row is tall enough, rather than alone on a row of its own.
       // Beside what is kept, where a block was: the tidied blocks go together beside all of it. Beside sheet symbols alone, in the room the page has beside them.
       const { packed, at } =
@@ -944,6 +936,22 @@ function fixedDrawing(project: Project, keptBlocks: Set<string>, moving: Set<str
 
 const ceilGrid = (n: number) => round(Math.ceil(n / SCH_GRID - 1e-6) * SCH_GRID)
 const floorGrid = (n: number) => round(Math.floor(n / SCH_GRID + 1e-6) * SCH_GRID)
+
+/**
+ * Where a whole-sheet tidy packs the blocks on a page: from the inner frame's top-left, a block gap in, on the grid, into the frame less a
+ * gap all round, the title block (and a gap) a notch in its bottom-right corner.
+ */
+export function pageTarget(paper: SheetPaper): { corner: Vec2; target: PackTarget } {
+  const inner = innerBox(paper)
+  const title = titleBlockBox(paper)
+  const corner = { x: ceilGrid(inner.minX + BLOCK_GAP), y: floorGrid(inner.maxY - BLOCK_GAP) }
+  const target = {
+    width: inner.maxX - BLOCK_GAP - corner.x,
+    height: corner.y - inner.minY - BLOCK_GAP,
+    notch: { width: title.maxX - title.minX + BLOCK_GAP, height: title.maxY - title.minY + BLOCK_GAP },
+  }
+  return { corner, target }
+}
 
 /**
  * Where the tidied blocks go, packed as they are (`packed`, top-left corners from (0, 0)), when

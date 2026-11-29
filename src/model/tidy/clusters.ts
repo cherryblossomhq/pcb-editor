@@ -54,23 +54,34 @@ export const LINKED_SEEDS = 3
 /**
  * The supply pins of a block drawn wired, as "componentId:pin". A supply (not ground) is wired
  * where one to three small parts serve it, each a part of the supply's own path: between rails (a
- * capacitor, a diode from one supply to the next), or on to small parts only (a switch on to its
- * diode, a resistor on to its LED); with the pins of at most two chips or connectors on it. A
- * pull-up to a chip's pin, or a supply ten connectors share, keeps a port at each pin.
+ * capacitor, a diode from one supply to the next), on to small parts only (a switch on to its
+ * diode, a resistor on to its LED), or on to a chip that isn't on the supply (a converter's output
+ * diode from its switch pin, the top of its feedback divider); with the pins of at most two chips or
+ * connectors on it, and two pins at least to join. A pull-up to a pin of a chip on the supply or to
+ * a line that leaves the block, a part alone on the supply in the block (an LED's anode), or a
+ * supply ten connectors share, keeps a port at each pin, its part standing upright.
  */
 export function wiredSupplyPins(parts: ComponentInstance[], nets: NetInfo): Set<string> {
   const inBlock = new Map(parts.map((c) => [c.id, c]))
-  const seedPin = (k: string) => {
+  /** Whether a pin is a chip's, connector's or module's of the block that is on `supply` itself. */
+  const seedOn = (k: string, supply: string) => {
     const c = inBlock.get(compOf(k))
-    return !!c && isSeed(c)
+    if (!c || !isSeed(c)) return false
+    return (findPart(c.partId)?.pins ?? []).some((p) => nets.pinNet.get(`${c.id}:${p.number}`) === supply)
   }
-  /** Whether a small part's pins other than those on `net` lead only to rails and small parts. */
+  /**
+   * Whether a small part's pins other than those on `net` lead only to rails, and within the block
+   * to small parts and chips that aren't on `net`: wired to a chip that is, its supply would run
+   * round the chip to it, and a line that leaves the block (a reset or boot line's pull-up) is a
+   * signal's, its resistor standing up to a port of its own rather than in a row with the next.
+   */
   const onPath = (c: ComponentInstance, net: string) =>
     (findPart(c.partId)?.pins ?? []).every((p) => {
       const id = nets.pinNet.get(`${c.id}:${p.number}`)
       const n = id ? nets.nets.get(id) : undefined
       if (!n || n.id === net || n.rail) return true
-      return !n.pins.some((k) => compOf(k) !== c.id && seedPin(k))
+      if (n.pins.some((k) => !inBlock.has(compOf(k)))) return false
+      return !n.pins.some((k) => compOf(k) !== c.id && seedOn(k, net))
     })
   const byNet = new Map<string, { small: Set<string>; seeds: Set<string>; pins: string[] }>()
   for (const c of parts) {
@@ -91,7 +102,8 @@ export function wiredSupplyPins(parts: ComponentInstance[], nets: NetInfo): Set<
   }
   const out = new Set<string>()
   for (const e of byNet.values()) {
-    if (e.small.size < 1 || e.small.size > WIRED_PARTS || e.seeds.size > WIRED_SEEDS) continue
+    // One pin alone has nothing to be wired to: wired, its part would lie on its side like a signal's, its port turned aside at the end.
+    if (e.pins.length < 2 || e.small.size < 1 || e.small.size > WIRED_PARTS || e.seeds.size > WIRED_SEEDS) continue
     for (const k of e.pins) out.add(k)
   }
   return out

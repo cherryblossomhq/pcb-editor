@@ -10,8 +10,8 @@
     {"id":"c_3","partId":"capacitor","ref":"C1","props":{"capacitance":"10uF"},"footprint":"0603","sch":{"x":-7.1,"y":5,"rot":270},"pcb":{"x":-6.5,"y":-3.5,"rot":90,"side":"top","placed":true}},
     {"id":"c_4","partId":"capacitor","ref":"C2","props":{"capacitance":"10uF"},"footprint":"0603","sch":{"x":-5.3,"y":5,"rot":270},"pcb":{"x":6.5,"y":0.5,"rot":90,"side":"top","placed":true}},
     {"id":"c_5","partId":"capacitor","ref":"C3","props":{"capacitance":"100nF"},"footprint":"0603","sch":{"x":-4.6,"y":5.2,"rot":270},"pcb":{"x":8.5,"y":0.5,"rot":90,"side":"top","placed":true}},
-    {"id":"c_6","partId":"resistor","ref":"R1","props":{"resistance":"1k"},"footprint":"0603","sch":{"x":-2.2,"y":5.8,"rot":180},"pcb":{"x":12,"y":2.5,"rot":90,"side":"top","placed":true}},
-    {"id":"c_7","partId":"led","ref":"D1","props":{"color":"green"},"footprint":"0603","sch":{"x":-2.6,"y":5.4,"rot":270},"pcb":{"x":12,"y":-2.5,"rot":90,"side":"top","placed":true}},
+    {"id":"c_6","partId":"resistor","ref":"R1","props":{"resistance":"1k"},"footprint":"0603","sch":{"x":-2.6,"y":5.5,"rot":270},"pcb":{"x":12,"y":2.5,"rot":90,"side":"top","placed":true}},
+    {"id":"c_7","partId":"led","ref":"D1","props":{"color":"green"},"footprint":"0603","sch":{"x":-2.6,"y":4.6,"rot":270},"pcb":{"x":12,"y":-2.5,"rot":90,"side":"top","placed":true}},
     {"id":"ct_0","partId":"power","ref":"#PWR1","props":{"net":"VIN"},"footprint":"","sch":{"x":-8.8,"y":6,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
     {"id":"ct_1","partId":"ground","ref":"#GND1","props":{"net":"GND"},"footprint":"","sch":{"x":-8.8,"y":5.3,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
     {"id":"ct_2","partId":"power","ref":"#PWR2","props":{"net":"VIN"},"footprint":"","sch":{"x":-7.1,"y":6,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
@@ -20,8 +20,8 @@
     {"id":"ct_5","partId":"ground","ref":"#GND3","props":{"net":"GND"},"footprint":"","sch":{"x":-7.1,"y":4.4,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
     {"id":"ct_6","partId":"ground","ref":"#GND4","props":{"net":"GND"},"footprint":"","sch":{"x":-5.3,"y":4.4,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
     {"id":"ct_7","partId":"ground","ref":"#GND5","props":{"net":"GND"},"footprint":"","sch":{"x":-4.6,"y":4.6,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
-    {"id":"ct_8","partId":"power","ref":"#PWR4","props":{"net":"3V3"},"footprint":"","sch":{"x":-1.8,"y":6,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
-    {"id":"ct_9","partId":"ground","ref":"#GND6","props":{"net":"GND"},"footprint":"","sch":{"x":-2.6,"y":4.8,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}}
+    {"id":"ct_8","partId":"ground","ref":"#GND6","props":{"net":"GND"},"footprint":"","sch":{"x":-2.6,"y":4,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}},
+    {"id":"ct_9","partId":"power","ref":"#PWR4","props":{"net":"3V3"},"footprint":"","sch":{"x":-2.6,"y":6,"rot":0},"pcb":{"x":0,"y":0,"rot":0,"side":"top","placed":false}}
   ],
   "wires": [
     {"id":"wt_0","points":[{"x":-8.9,"y":5.8},{"x":-8.8,"y":5.8}]},
@@ -33,8 +33,7 @@
     {"id":"wt_6","points":[{"x":-4.6,"y":5.5},{"x":-4.6,"y":5.6}]},
     {"id":"wt_7","points":[{"x":-4.6,"y":5.6},{"x":-5.3,"y":5.6}]},
     {"id":"wt_8","points":[{"x":-4.6,"y":5.6},{"x":-4.6,"y":5.7}]},
-    {"id":"wt_9","points":[{"x":-1.9,"y":5.8},{"x":-1.8,"y":5.8}]},
-    {"id":"wt_10","points":[{"x":-2.5,"y":5.8},{"x":-2.6,"y":5.8},{"x":-2.6,"y":5.7}]}
+    {"id":"wt_9","points":[{"x":-2.6,"y":5.2},{"x":-2.6,"y":4.9}]}
   ],
   "labels": [],
   "traces": [

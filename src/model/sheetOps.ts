@@ -8,7 +8,7 @@ import { labelBox } from "./labels"
 import { moveProblems } from "./merges"
 import { addLabel, removeItems, stretchEnd } from "./ops"
 import { MAIN_SHEET_NAME, ROOT_SHEET, hasUse, sheetIdOf, sheetsOf, sheetUses, sheetView, symbolsOnSheet, syncCopies, useAt, usesOfSheet, type SheetUse } from "./sheets"
-import { DEFAULT_PAPER, fitPaper, isPortrait, ownTitleBlock, paperMm, paperOf, sheetDrawingBox, TITLE_PROPERTIES, titleProperty } from "./paper"
+import { DEFAULT_PAPER, fitPaper, isPortrait, ownTitleBlock, paperMm, paperOf, sheetDrawingBox, sheetItemBoxes, TITLE_PROPERTIES, titleProperty } from "./paper"
 import type { LabelShape, NetLabel, PaperSize, Project, Rotation, SchematicSheet, SheetPaper, SheetPin, SheetSymbol, Vec2, Wire } from "./types"
 
 // S1: editing the sheets of a schematic: adding a sheet (a sheet symbol on a sheet, with the sheet it stands for), using a sheet again,
@@ -333,11 +333,16 @@ export function setSheetPaper(project: Project, sheetId: string, patch: PaperPat
   return withPaper(project, sheetId, next)
 }
 
-/** The page of the sheet a use shows made the smallest of its family that holds the drawing, placed around it (Fit to drawing). Unchanged for an empty sheet. */
-export function fitSheetPaper(project: Project, path: string): Project {
+/**
+ * The page of the sheet a use shows made the smallest of its family that holds the drawing, placed around it (Fit to drawing); each
+ * thing drawn is held on its own, so a drawing may fill the room beside the title block. `sizes` limits the sizes tried. Unchanged for an
+ * empty sheet.
+ */
+export function fitSheetPaper(project: Project, path: string, sizes?: PaperSize[]): Project {
   const use = useAt(project, path)
-  const box = sheetDrawingBox(sheetView(project, use.path))
-  return box ? withPaper(project, use.sheet, fitPaper(box, paperOf(project, use.sheet))) : project
+  const view = sheetView(project, use.path)
+  const box = sheetDrawingBox(view)
+  return box ? withPaper(project, use.sheet, fitPaper(box, paperOf(project, use.sheet), sizes, sheetItemBoxes(view))) : project
 }
 
 /**

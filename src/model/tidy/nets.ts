@@ -78,24 +78,71 @@ function entryName(net: SchematicConnectivity["nets"][number], names: Set<string
 }
 
 const GROUND = /^(A|D|P|S|C)?GND([_-]?[A-Z0-9]*)?$|^GND[A-Z0-9_]*$|^VSS[A-Z0-9_]*$|^0V$|^GROUND$|^EARTH$|^CHASSIS[A-Z0-9_]*$/i
+/** Names of supplies. Not VOUT, which a sheet's output is often called: that is a supply by what drives it (`convertedNets`) or its pins. */
 const SUPPLY =
-  /^\+?\d+(\.\d+)?V\d*(_[A-Z0-9]+)?$|^\+?\d+V\d+$|^V\d+(_\d+)?(_[A-Z0-9]+)?$|^V\d+V\d+$|^[+-]?(VCC|VDD|VBUS|VIN|VBAT|VSYS|VMOT|VM|VPP|VCCIO|VDDIO|IOVDD|AVDD|DVDD|AVCC|DVCC|VREG|VEXC|VLED|VUSB|VRAW|VSUPPLY|VPWR)([_-]?[A-Z0-9]*)$|_(VCC|VDD|VIN)$/i
+  /^\+?\d+(\.\d+)?V\d*(_[A-Z0-9]+)?$|^\+?\d+V\d+$|^V\d+(_\d+)?(_[A-Z0-9]+)?$|^V\d+V\d+$|^[+-]?(VCC|VDD|VBUS|VIN|VBAT|VSYS|VMOT|VM|VPP|VCCIO|VDDIO|IOVDD|AVDD|DVDD|AVCC|DVCC|VREG|VEXC|VLED|VUSB|VRAW|VSUPPLY|VPWR|VLOAD|VBOOST|VAUX|VCHG|VSOLAR)([_-]?[A-Z0-9]*)$|_(VCC|VDD|VIN)$/i
 /** Names of a rail's sense, divider or enable lines, which are signals: VBAT_SNS, VBUS_DET. */
 const NOT_SUPPLY = /SNS|SENSE|DET|MON|_DIV|_FB$|_ADC|_EN$|_OK$|_PG$/i
 
 /**
  * Ground, a supply, or neither: from the ports on the net, then its name, then the kinds of the
- * pins on it. Boards brought in from elsewhere have no ports and no pin kinds, so the name is often
- * all there is.
+ * pins on it, then what drives it (`made`: a converter's output, `convertedNets`). Boards brought in
+ * from elsewhere have no ports and no pin kinds, so the name is often all there is.
  */
-function railOf(name: string, kinds: Set<string>, ports: Set<string>): RailKind | null {
+function railOf(name: string, kinds: Set<string>, ports: Set<string>, made = false): RailKind | null {
   if (ports.has("ground")) return "ground"
   if (ports.has("power")) return GROUND.test(name) ? "ground" : "power"
   if (GROUND.test(name)) return "ground"
   if (kinds.has("ground") && !kinds.has("power")) return "ground"
   if (SUPPLY.test(name) && !NOT_SUPPLY.test(name)) return "power"
-  if (kinds.has("power") && !NOT_SUPPLY.test(name)) return "power"
+  if ((kinds.has("power") || made) && !NOT_SUPPLY.test(name)) return "power"
   return null
+}
+
+/** A regulator's switch pin, and the pins that make a part with one a switching regulator: an input, and feedback or an enable. */
+const SWITCH_PIN = /^(SW|LX|PH)\d*$/i
+const SWITCHER_IN = /^V?IN\d*$/i
+const SWITCHER_CONTROL = /^(FB|VFB|ADJ|EN|COMP)$/i
+
+/** A two-pin part a converter's power runs through: an inductor or a ferrite, or a diode that isn't an LED. */
+function inPowerPath(c: ComponentInstance): boolean {
+  const part = findPart(c.partId)
+  if (!part || part.powerNet || part.pins.length !== 2) return false
+  if (part.refPrefix === "L" || part.refPrefix === "FB") return true
+  return part.refPrefix === "D" && part.id !== "led" && !/led/i.test(`${part.name} ${part.description ?? ""}`)
+}
+
+/**
+ * The nets a switching converter makes, by id: past an inductor or a diode (not an LED) from a
+ * regulator's switch pin (SW, LX or PH, on a part with an input and a feedback or enable pin). A
+ * boost's output behind its diode, a buck's behind its inductor, and the input a boost's inductor
+ * hangs from: supplies whatever they are called (VOUT, BOOST_OUT), which neither their names nor
+ * their pins (a diode, capacitors, a divider, a header) said.
+ */
+function convertedNets(project: Pick<Project, "components">, pinNet: Map<string, string>): Set<string> {
+  const pinsOn = new Map<string, string[]>()
+  for (const [key, id] of pinNet) (pinsOn.get(id) ?? pinsOn.set(id, []).get(id)!).push(key)
+  const byId = new Map(project.components.map((c) => [c.id, c]))
+  const out = new Set<string>()
+  for (const c of project.components) {
+    const part = findPart(c.partId)
+    if (!part || part.pins.length < 4) continue
+    const names = part.pins.map((p) => p.name.trim())
+    if (!names.some((n) => SWITCHER_IN.test(n)) || !names.some((n) => SWITCHER_CONTROL.test(n))) continue
+    for (const p of part.pins) {
+      if (!SWITCH_PIN.test(p.name.trim())) continue
+      const sw = pinNet.get(pinKey(c.id, p.number))
+      for (const key of sw ? pinsOn.get(sw) ?? [] : []) {
+        const via = byId.get(key.slice(0, key.lastIndexOf(":")))
+        if (!via || !inPowerPath(via)) continue
+        for (const q of findPart(via.partId)!.pins) {
+          const far = pinNet.get(pinKey(via.id, q.number))
+          if (far && far !== sw) out.add(far)
+        }
+      }
+    }
+  }
+  return out
 }
 
 /**
@@ -135,8 +182,10 @@ export function connectRail(project: Project, conn: SchematicConnectivity, pins:
       if (kind) kinds.add(kind)
     }
   }
-  // A name `connect` made up says nothing of what the net is, as in `netInfo`.
-  return styledRail(project.netStyles?.[name], name, railOf(AUTO_NET_NAME.test(name) && !ports.size ? "" : name, kinds, ports))
+  // A name `connect` made up says nothing of what the net is, as in `netInfo`; a name someone gave a converter's output makes it a supply.
+  const madeUp = AUTO_NET_NAME.test(name) && !ports.size
+  const converted = convertedNets(project, conn.pinNet)
+  return styledRail(project.netStyles?.[name], name, railOf(madeUp ? "" : name, kinds, ports, !madeUp && nets.some((n) => converted.has(n.id))))
 }
 
 /** The nets of a project, with their rails. */
@@ -158,6 +207,7 @@ export function netInfo(project: Project): NetInfo {
   const byComp = new Map(project.components.map((c) => [c.id, c]))
   const portIds = new Set(project.components.filter((c) => findPart(c.partId)?.powerNet).map((c) => c.id))
   const madeUp = madeUpNets(conn)
+  const converted = convertedNets(project, pinNet)
   const entryNames = entryNamesOf(project, conn)
   const kinds = new Map<string, Set<string>>()
   const ports = new Map<string, Set<string>>()
@@ -211,7 +261,12 @@ export function netInfo(project: Project): NetInfo {
       rail:
         (!net.named && pins.length < 2) || net.label?.kind === "local" || net.label?.kind === "hierarchical" || byEntry !== null
           ? null
-          : styledRail(project.netStyles?.[bareName(net)], bareName(net), railOf(made && !ports.get(id)?.size ? "" : bareName(net), kinds.get(id) ?? new Set(), ports.get(id) ?? new Set())),
+          : styledRail(
+              project.netStyles?.[bareName(net)],
+              bareName(net),
+              // A converter's output is a supply by what drives it, once someone has named it: unnamed, a port would show a name Tidy made up.
+              railOf(made && !ports.get(id)?.size ? "" : bareName(net), kinds.get(id) ?? new Set(), ports.get(id) ?? new Set(), !made && converted.has(id)),
+            ),
       pins,
       ...portOf(imported.get(id)),
     })

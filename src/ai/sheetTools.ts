@@ -3,6 +3,8 @@ import { kicadRulesShown } from "../model/kicadJoin"
 import { addLabel } from "../model/ops"
 import { moveDrawing, updateDrawings } from "../model/drawings"
 import { PAPER_SIZES, USER_PAPER_RANGE, drawingOnPage, innerBox, isPortrait, paperMm, paperName, paperOf, sheetDrawingBox, titleBlockBox } from "../model/paper"
+import { packOntoSmallerPage } from "../model/blockMoves"
+import { blockFrames } from "../model/blocks"
 import { dragSelection } from "../model/schematicEdit"
 import {
   addMissingPins,
@@ -246,8 +248,15 @@ function editPage(project: Project, use: SheetUse, input: ToolInput): { project:
   if (input.fit_page === true) {
     if (!sheetDrawingBox(sheetView(next, use.path))) done.push("the sheet is empty, so the page was not fitted")
     else {
-      next = fitSheetPaper(next, use.path)
-      done.push(`page fitted to the drawing: ${paperName(paperOf(next, use.sheet))}`)
+      const asDrawn = fitSheetPaper(next, use.path)
+      const packed = packOntoSmallerPage(next, use.path)
+      next = packed ?? asDrawn
+      const size = paperName(paperOf(next, use.sheet))
+      done.push(
+        packed
+          ? `the blocks packed onto ${size} in the order they are read (as drawn they needed ${paperName(paperOf(asDrawn, use.sheet))}), the page placed around them; frames now: ${blockFrames(sheetView(next, use.path)).map((f) => `${f.name} x ${f.box.minX} to ${f.box.maxX}, y ${f.box.minY} to ${f.box.maxY}`).join("; ")}`
+          : `page fitted to the drawing: ${size}`,
+      )
     }
   }
   return { project: next, done }
@@ -275,7 +284,7 @@ function moveAll(project: Project, use: SheetUse, by: Vec2): { project: Project 
 const editSheetTool: ToolSpec = {
   name: "edit_sheet",
   description:
-    "Change a sheet's page (any sheet, the root included): page_size, orientation, page_width_mm and page_height_mm (custom only), fit_page (the smallest page of its family that holds the drawing). move_all moves everything drawn on the sheet together, e.g. to centre it on its page; no connection changes. Or change a sheet symbol: rename, move (x, y lower-left), resize (w, h), add_pins, remove_pins, or delete. Deleting the last use of a sheet deletes its contents; undo restores. A refused call changes nothing.",
+    "Change a sheet's page (any sheet, the root included): page_size, orientation, page_width_mm and page_height_mm (custom only), fit_page (the smallest page of its family that holds the drawing; above A4 or US Letter, the blocks are first packed, whole and in reading order, onto the smallest page they fit). move_all moves everything drawn on the sheet together, e.g. to centre it on its page; no connection changes. Or change a sheet symbol: rename, move (x, y lower-left), resize (w, h), add_pins, remove_pins, or delete. Deleting the last use of a sheet deletes its contents; undo restores. A refused call changes nothing.",
   input_schema: {
     type: "object",
     properties: {

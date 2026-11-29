@@ -1,15 +1,14 @@
 import { boxesOverlap, round, snap } from "../lib/geometry"
-import { blockFrames, contentsOf, findBlock, type BlockFrame } from "../model/blocks"
-import { moveDrawing, updateDrawings } from "../model/drawings"
+import { moveBlocksTo } from "../model/blockMoves"
+import { blockFrames, findBlock, type BlockFrame } from "../model/blocks"
 import { schematicBounds } from "../model/instances"
-import { dragSelection } from "../model/schematicEdit"
+import { drawingOnPage, paperName, paperOf } from "../model/paper"
+import { useAt } from "../model/sheets"
 import { SCH_GRID } from "../model/symbols"
 import { BLOCK_GAP } from "../model/tidy"
 import type { Project, SchematicBlock, Vec2 } from "../model/types"
-import { getConnectivity } from "../store/analysis"
 import { SHEET_ARG } from "./sheetTools"
 import { fail, ok, type ToolSpec } from "./toolKit"
-import { schematicContent } from "./vision/framing"
 
 // `arrange_blocks`: the blocks of a sheet put in rows the caller chooses. A whole-sheet tidy picks
 // its own reading order by signal flow, and an assistant that wanted another (inputs on the left
@@ -18,20 +17,9 @@ import { schematicContent } from "./vision/framing"
 
 const snapSch = (n: number) => round(snap(n, SCH_GRID))
 
-/** Clear of everything on the sheet, where blocks wait between their old places and their new ones. */
-const STAGING_MARGIN = 10
-
 const blockNames = (project: Project) => (project.blocks ?? []).map((b) => b.name).join(", ") || "none yet"
 
 const frameText = (f: BlockFrame) => `${f.name} x ${f.box.minX} to ${f.box.maxX}, y ${f.box.minY} to ${f.box.maxY}`
-
-/** The blocks moved whole by `delta`, as dragging a title moves one: refused, with why, where the move would join or cut nets. */
-function moveWhole(project: Project, blockIds: string[], delta: Vec2): { project: Project } | { error: string } {
-  const held = contentsOf(project, blockIds)
-  const moved = dragSelection(project, held, delta, { conn: getConnectivity })
-  if (!moved.ok) return { error: moved.message }
-  return { project: updateDrawings(moved.project, held.drawings, (d) => moveDrawing(d, delta)) }
-}
 
 export const arrangeBlocksTool: ToolSpec = {
   name: "arrange_blocks",
@@ -92,48 +80,23 @@ export const arrangeBlocksTool: ToolSpec = {
     const left = Math.min(...named.map((f) => f.box.minX))
     let top = Math.max(...named.map((f) => f.box.maxY))
     const target = new Map<string, Vec2>()
-    let right = left
     for (const row of layout) {
       let x = left
       let height = 0
       for (const f of row) {
         target.set(f.id, { x, y: top })
         x = round(x + f.box.maxX - f.box.minX + gap)
-        right = Math.max(right, x)
         height = Math.max(height, f.box.maxY - f.box.minY)
       }
       top = round(top - height - gap)
     }
-    const deltaOf = (f: BlockFrame): Vec2 => {
-      const t = target.get(f.id)!
-      return { x: snapSch(t.x - f.box.minX), y: snapSch(t.y - f.box.maxY) }
-    }
-    const moving = layout.flat().filter((f) => {
-      const d = deltaOf(f)
-      return d.x !== 0 || d.y !== 0
-    })
     const order = layout.flat()
-    if (!moving.length) return ok(project, `The blocks are already in those rows. Frames: ${order.map(frameText).join("; ")}.`, "Blocks already arranged")
+    const still = (f: BlockFrame) => snapSch(target.get(f.id)!.x - f.box.minX) === 0 && snapSch(target.get(f.id)!.y - f.box.maxY) === 0
+    if (order.every(still)) return ok(project, `The blocks are already in those rows. Frames: ${order.map(frameText).join("; ")}.`, "Blocks already arranged")
 
-    // Blocks are moved one at a time, and one dropped on its new place could land on another not
-    // moved yet: a pin on its wire, a stray part put in line. So with more than one to move, they
-    // first go together, as they stand, clear of everything (the sheet and the rows alike), and
-    // then each to its place, where nothing is any more.
-    let next = project
-    if (moving.length > 1) {
-      const sheet = schematicContent(project)!
-      const from = Math.min(...moving.map((f) => f.box.minX))
-      const staged = moveWhole(next, moving.map((f) => f.id), { x: snapSch(Math.max(sheet.maxX, right) + STAGING_MARGIN - from), y: 0 })
-      if ("error" in staged) return fail(project, `Did not arrange the blocks: ${staged.error} Nothing was changed.`)
-      next = staged.project
-    }
-    for (const f of moving) {
-      const now = blockFrames(next).find((x) => x.id === f.id)
-      if (!now) return fail(project, `Did not arrange the blocks: ${f.name} lost its frame on the way. Nothing was changed.`)
-      const moved = moveWhole(next, [f.id], deltaOf(now))
-      if ("error" in moved) return fail(project, `Did not arrange the blocks: moving ${f.name}, ${moved.error} Nothing was changed.`)
-      next = moved.project
-    }
+    const moved = moveBlocksTo(project, target)
+    if ("error" in moved) return fail(project, `Did not arrange the blocks: ${moved.error} Nothing was changed.`)
+    const next = moved.project
 
     const after = new Map(blockFrames(next).map((f) => [f.id, f]))
     const placed = order.map((f) => after.get(f.id)).filter((f): f is BlockFrame => !!f)
@@ -143,6 +106,8 @@ export const arrangeBlocksTool: ToolSpec = {
     const held = new Set([...after.values()].flatMap((f) => f.contents.components))
     const under = next.components.filter((c) => !held.has(c.id) && placed.some((f) => boxesOverlap(schematicBounds(c), f.box)))
     if (under.length) said.push(`In no block and now inside a frame: ${under.map((c) => c.ref).join(", ")}; move them or group them.`)
+    // Rows wider or taller than the page leave the drawing off it: fit_page puts them back on, packed, rather than on a page twice the size.
+    if (!drawingOnPage(next)) said.push(`The rows don't fit inside the ${paperName(paperOf(next, useAt(next, next.scope ?? "").sheet))} page's frame clear of its title block: edit_sheet fit_page packs the blocks onto the smallest page they fit, in this order, or give fewer blocks to a row.`)
     return ok(next, said.join(" "), `Arranged ${placed.map((f) => f.name).join(", ")}`)
   },
 }

@@ -1803,7 +1803,11 @@ export class BlockLayout {
     const alone = this.isDecoupling(main)
     const perRow = alone ? row.length : Math.max(6, Math.ceil((body.maxX - body.minX) / pitch) + 1)
     let y: number | null = alone ? at0.y : null
-    let floor = Math.ceil(this.bbox!.maxY) + 6
+    // The first row as low over the main part as there is room for, beside its own supply ports where they stand in the way, rather
+    // than over everything drawn so far: chains fanned up from its side pins (a charger's status LEDs) would put it far above the
+    // pin it serves. As high as that at most.
+    let floor = Math.ceil(body.maxY) + 2
+    const ceiling = Math.ceil(this.bbox!.maxY) + 6 + 24
     this.straightRails = true
     for (let r = 0; r < row.length; r += perRow) {
       const line = row.slice(r, r + perRow)
@@ -1811,10 +1815,14 @@ export class BlockLayout {
       if (!alone) y = null
       for (const item of line) {
         let done = false
-        // The first of a row finds its height, as low as it goes; the rest keep to it.
-        const ys: number[] = y === null ? Array.from({ length: 24 }, (_, i) => floor + i) : [y]
+        // The first of a row finds its height, as low as it goes, and its place across, as near the middle as it goes; the rest keep to
+        // its height and go on to the right.
+        const first = y === null
+        const ys: number[] = first ? Array.from({ length: Math.max(24, ceiling - floor) }, (_, i) => floor + i) : [y!]
+        const dxs = first ? [0, ...Array.from({ length: 24 }, (_, i) => [-(i + 1), i + 1]).flat()] : Array.from({ length: 25 }, (_, i) => i)
         for (const yy of ys) {
-          for (let dx = 0; dx <= 24 && !done; dx++) {
+          for (const dx of dxs) {
+            if (done) break
             if (!this.roomFor(shift(partShape(item.c, item.rot).body, x + dx, yy))) continue
             // The row's first stands a step above the lowest it could, so its ground port and
             // the main part's supply port below have air between their names.
@@ -1863,10 +1871,13 @@ export class BlockLayout {
     const out: ComponentInstance[] = []
     // On each net, the parts that bridge to other nets (a crystal, a series resistor) go first,
     // so they sit across the pins they join and the rest hangs off them.
+    // On a supply the block wires, its capacitors to ground go first of all: they sit at the node they hold up (a converter's output
+    // capacitor at its diode), before what hangs further on (the feedback divider) takes the room there and leaves them a port of their own.
     const byNet = new Map<string, ComponentInstance[]>()
     const linkCount = new Map(parts.map((c) => [c.id, this.links(c).length]))
+    const holdsUp = (c: ComponentInstance, net: string) => this.isSupply(net) && this.toGround([c], net) === c
     for (const c of parts) for (const n of this.links(c)) byNet.set(n, [...(byNet.get(n) ?? []), c])
-    for (const list of byNet.values()) list.sort((a, b) => linkCount.get(b.id)! - linkCount.get(a.id)! || byRef(a, b))
+    for (const [net, list] of byNet) list.sort((a, b) => Number(holdsUp(b, net)) - Number(holdsUp(a, net)) || linkCount.get(b.id)! - linkCount.get(a.id)! || byRef(a, b))
     const visit = (c: ComponentInstance) => {
       // The pins of the unit and body style this placement draws (the part's one drawing for the editor's own parts).
       const part = findPart(c.partId)

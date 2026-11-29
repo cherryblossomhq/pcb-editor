@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { arrangeBlocksTool } from "../src/ai/arrangeTool"
+import { runTool } from "../src/ai/tools"
+import { framesInReadingOrder } from "../src/model/blockMoves"
 import { blockFrames } from "../src/model/blocks"
 import { computeConnectivity } from "../src/model/connectivity"
 import { EXAMPLES } from "../src/model/examples"
+import { drawingOnPage, paperOf } from "../src/model/paper"
+import { fitSheetPaper } from "../src/model/sheetOps"
 import type { Project } from "../src/model/types"
 
 const example = (id: string) => EXAMPLES.find((e) => e.id === id)!.project
@@ -107,5 +111,26 @@ describe("arrange_blocks", () => {
     expect(twice.isError).toBe(true)
     expect(twice.result).toContain("LED is named twice")
     expect(arrange(p, { rows: [["LED"]], gap: -1 }).isError).toBe(true)
+  })
+
+  it("leaves rows too wide for the page off it, says so, and fit_page packs them back onto A4 whole and in order rather than fitting A3", () => {
+    const p = example("node")
+    expect(paperOf(p).size).toBe("A4")
+    const names = framesInReadingOrder(blockFrames(p)).map((f) => f.name)
+    const wide = arrange(p, { rows: [names] })
+    expect(wide.isError, wide.result).toBe(false)
+    expect(wide.result).toContain("don't fit inside the A4 page's frame")
+    // Fit to drawing in the Inspector keeps the drawing as it is and grows the page round it.
+    expect(paperOf(fitSheetPaper(wide.project, "")).size).not.toBe("A4")
+    const fitted = runTool(wide.project, "edit_sheet", { fit_page: true }, { standalone: true })
+    expect(fitted.isError, fitted.result).toBe(false)
+    expect(fitted.result).toContain("packed onto A4")
+    expect(paperOf(fitted.project).size).toBe("A4")
+    expect(drawingOnPage(fitted.project)).toBe(true)
+    expect(netlist(fitted.project)).toEqual(netlist(p))
+    expect(framesInReadingOrder(blockFrames(fitted.project)).map((f) => f.name)).toEqual(names)
+    // A drawing that fits its page as drawn is fitted, not packed.
+    const again = runTool(fitted.project, "edit_sheet", { fit_page: true }, { standalone: true })
+    expect(again.result).toContain("page fitted to the drawing: A4")
   })
 })

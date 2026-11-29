@@ -82,6 +82,20 @@ export function nextSize(paper: Pick<SheetPaper, "size">): PaperSize | null {
   return i >= 0 && i < family.length - 1 ? family[i + 1] : null
 }
 
+/** The page of each family a new drawing is given: A4 (A5 is for what is drawn that small), ANSI A, US Letter and Legal. */
+const STANDARD: PaperSize[] = ["A4", "A", "USLetter", "USLegal"]
+
+/**
+ * The sizes of a page's family smaller than it but no smaller than the family's standard page (A4, ANSI A, US Letter or Legal), smallest
+ * first: what a drawing that needs this size as it is drawn may be packed onto instead. None for a custom page.
+ */
+export function smallerSizes(paper: Pick<SheetPaper, "size">): PaperSize[] {
+  const family = paperFamily(paper.size)
+  const i = family.indexOf(paper.size)
+  const floor = family.findIndex((s) => STANDARD.includes(s))
+  return i > 0 && floor >= 0 ? family.slice(floor, i) : []
+}
+
 /** The page's width and height in mm, as it is turned. */
 export function paperMm(paper: Pick<SheetPaper, "size" | "width" | "height" | "portrait">): { width: number; height: number } {
   if (paper.size === "User") return { width: paper.width ?? PAPER_MM.A4.width, height: paper.height ?? PAPER_MM.A4.height }
@@ -207,6 +221,35 @@ function placedAround(size: Omit<SheetPaper, "x" | "y">, box: Box): SheetPaper |
   return null
 }
 
+/**
+ * A page of a size placed so that every one of `items` (the things drawn, whose box is `box`) is on it, each on its own as `holds` takes
+ * them: the drawing inside the inner frame, and nothing on the title block, which may sit in a corner of the drawing's box that nothing is
+ * drawn in. Of the places that do, the one nearest to the drawing centred in the inner frame, its corner on the grid; null when none does.
+ */
+function placedAmong(size: Omit<SheetPaper, "x" | "y">, box: Box, items: Box[]): SheetPaper | null {
+  const at0: SheetPaper = { ...size, x: 0, y: 0 }
+  const inner = innerBox(at0)
+  // The page's corner moves the inner frame with it: the range of corners that keep the drawing's box inside the frame.
+  const lowX = box.maxX - inner.maxX
+  const highX = box.minX - inner.minX
+  const lowY = box.maxY - inner.maxY
+  const highY = box.minY - inner.minY
+  if (lowX > highX + EPS || lowY > highY + EPS) return null
+  const cx = (lowX + highX) / 2
+  const cy = (lowY + highY) / 2
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let x = Math.ceil((lowX - EPS) / GRID) * GRID; x <= highX + EPS; x += GRID) xs.push(snapGrid(x))
+  for (let y = Math.ceil((lowY - EPS) / GRID) * GRID; y <= highY + EPS; y += GRID) ys.push(snapGrid(y))
+  const spots = xs.flatMap((x) => ys.map((y) => ({ x, y, d: (x - cx) ** 2 + (y - cy) ** 2 })))
+  spots.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y)
+  for (const { x, y } of spots) {
+    const paper: SheetPaper = { ...size, x, y }
+    if (items.every((b) => holds(paper, b))) return paper
+  }
+  return null
+}
+
 /** A page centred on a box, its corner on the grid: where a page too small for a drawing goes. */
 export function centredOn(size: Omit<SheetPaper, "x" | "y">, box: Box): SheetPaper {
   const b = paperBox({ ...size, x: 0, y: 0 })
@@ -229,18 +272,20 @@ function userSizeFor(box: Box): { width: number; height: number } {
 type PaperLike = Pick<SheetPaper, "size" | "portrait">
 
 /**
- * The smallest page of a family that holds a box, placed so the box is centred in the region it fits (above the title block, else
- * left of it), its corner on the grid. A box too big for the family's largest gets that size centred on it. A custom page is made
- * just big enough. `sizes` limits the sizes tried (the migration tries A4 to A0); the family of `like` by default.
+ * The smallest page of a family that holds a drawing, placed so its box is centred in the region it fits (above the title block, else
+ * left of it), its corner on the grid. Where the box fits neither but the things drawn (`items`, each on its own) leave the title block's
+ * corner of it empty, the page goes where they all hold, as near centred as they let it: a drawing Tidy laid out on a page beside its
+ * title block fits that page again, rather than the next size up. A drawing too big for the family's largest gets that size centred on
+ * it. A custom page is made just big enough. `sizes` limits the sizes tried (the migration tries A4 to A0); the family of `like` by default.
  */
-export function fitPaper(box: Box, like: PaperLike, sizes: PaperSize[] = paperFamily(like.size)): SheetPaper {
+export function fitPaper(box: Box, like: PaperLike, sizes: PaperSize[] = paperFamily(like.size), items: Box[] = [box]): SheetPaper {
   if (like.size === "User") {
     const mm = userSizeFor(box)
     return placedAround({ size: "User", ...mm }, box) ?? centredOn({ size: "User", ...mm }, box)
   }
   const portrait = like.portrait ? ({ portrait: true } as const) : {}
   for (const size of sizes) {
-    const placed = placedAround({ size, ...portrait }, box)
+    const placed = placedAround({ size, ...portrait }, box) ?? (items.length > 1 ? placedAmong({ size, ...portrait }, box, items) : null)
     if (placed) return placed
   }
   return centredOn({ size: sizes[sizes.length - 1] ?? like.size, ...portrait }, box)
@@ -273,7 +318,7 @@ export function paperOf(project: Pick<Project, "sheets">, sheetId: string = ROOT
 }
 
 /** The box of each thing drawn on the sheet a view shows: parts, wires, labels, sheet symbols, block frames and drawings. */
-function sheetItemBoxes(view: Project): Box[] {
+export function sheetItemBoxes(view: Project): Box[] {
   const out: Box[] = []
   for (const c of view.components) out.push(schematicBounds(c))
   for (const w of view.wires) {

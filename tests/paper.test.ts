@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createProject } from "../src/model/ops"
-import { DEFAULT_PAPER, fitPaper, grownPaper, holds, innerBox, nextSize, PAPER_MM, paperBox, paperMm, paperName, titleBlockBox, titleBlockOf, zones } from "../src/model/paper"
+import { DEFAULT_PAPER, fitPaper, grownPaper, holds, innerBox, nextSize, PAPER_MM, paperBox, paperMm, paperName, smallerSizes, titleBlockBox, titleBlockOf, zones } from "../src/model/paper"
 import { addSheetInFreeSpace, addSheetUse } from "../src/model/sheetOps"
 import type { SheetPaper } from "../src/model/types"
 
@@ -84,6 +84,28 @@ describe("fitting and growing", () => {
     const custom = fitPaper(box(0, -30, 40, 0), { size: "User" })
     expect(custom.size).toBe("User")
     expect(holds(custom, box(0, -30, 40, 0))).toBe(true)
+  })
+
+  it("keeps a size whose title block falls in a corner of the drawing that nothing is drawn in, each thing held on its own", () => {
+    // A row across the top and a block at the left under it, as a whole-sheet Tidy lays a sheet out on A4: their box reaches into the
+    // title block's corner, neither of them does. Fitted by its box alone, such a drawing went on A3 (a benchmark's most frequent fault).
+    const items = [box(1, -12, 22, -1), box(1, -15.5, 13, -12.5)]
+    const all = box(1, -15.5, 22, -1)
+    expect(fitPaper(all, { size: "A4" }).size).toBe("A3")
+    const a4 = fitPaper(all, { size: "A4" }, undefined, items)
+    expect(a4.size).toBe("A4")
+    for (const b of items) expect(holds(a4, b)).toBe(true)
+    // One that does cover the corner still needs the next size.
+    expect(fitPaper(all, { size: "A4" }, undefined, [...items, box(15, -15, 16, -14)]).size).toBe("A3")
+  })
+
+  it("packs onto the sizes between the family's standard page and the one a drawing needs as drawn, never below it", () => {
+    const smaller = (size: SheetPaper["size"]) => smallerSizes({ size })
+    expect(smaller("A3")).toEqual(["A4"])
+    expect(smaller("A2")).toEqual(["A4", "A3"])
+    expect([smaller("A4"), smaller("A5"), smaller("USLetter"), smaller("User")]).toEqual([[], [], [], []])
+    expect(smaller("USLedger")).toEqual(["USLetter"])
+    expect(smaller("C")).toEqual(["A", "B"])
   })
 
   it("grows one size within each family, and a custom page to what it must hold, its corner kept", () => {

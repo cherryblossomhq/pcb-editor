@@ -103,10 +103,11 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0,
  * along other paths, so the Circuit JSON of each, which carries its traces, changed; nothing else did.
  */
 const BEFORE: Record<string, { circuit: string; notes: string; svg: string; design: string }> = {
-  "esp32-robot": { circuit: "0377277ab46e6f2c", notes: "745ddc673be98554", svg: "77f0488437816220", design: "17a59344c0a3298d" },
-  node: { circuit: "74a9ade59f2f046d", notes: "745ddc673be98554", svg: "35ce782ffd47a8dc", design: "b91ca2dffeef552e" },
+  // esp32-robot, node and regulator were tidied again in November 2026 (pull-ups and lone parts on a supply stand under ports of their own).
+  "esp32-robot": { circuit: "96b4576f05a67fec", notes: "745ddc673be98554", svg: "338d373b0508d0c1", design: "2373d53a7122e199" },
+  node: { circuit: "79daf62340fffbf9", notes: "745ddc673be98554", svg: "559e919c4f096c28", design: "89dd8507f9eb9ba7" },
   blinker: { circuit: "14583843424237b0", notes: "745ddc673be98554", svg: "23e33b2748a01c91", design: "ba0b6590714fcf2d" },
-  regulator: { circuit: "f9d368460d4e5af5", notes: "745ddc673be98554", svg: "a12701ea013f02c0", design: "771c9bcb2b7d2488" },
+  regulator: { circuit: "f3edf15eaddcad52", notes: "745ddc673be98554", svg: "7f8a2e4356e805dc", design: "13a83da84e344c41" },
   mcu: { circuit: "e1ae5445300524ed", notes: "745ddc673be98554", svg: "ea17ffaaf15a3946", design: "cecb80eb05af8545" },
   "frozen-esp32-robot": { circuit: "1e671b5d2cd4e872", notes: "a4fa7d0262d568e3", svg: "5625527337c0fdfa", design: "f04c54595f0b2ddc" },
   "frozen-node": { circuit: "327680cd47e4a6ed", notes: "a4fa7d0262d568e3", svg: "37dcf934825ccd5d", design: "5b21f1a2af3036bd" },
