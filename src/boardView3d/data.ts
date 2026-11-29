@@ -1,4 +1,4 @@
-import { boardColors, mountingHoles } from "../model/board"
+import { DEFAULT_MASK_COLOR, boardColors, mountingHoles, pictureMargin } from "../model/board"
 import { componentFootprint, isNpth, pcbCourtyardRing, pcbPads } from "../model/instances"
 import { outlineGeometry, outlineRegionsAt, pointInRing } from "../model/outline"
 import { onBoard } from "../model/partFlags"
@@ -120,9 +120,9 @@ export function boardView3dData(project: Project): BoardView3D {
   return {
     v: BOARD_VIEW_3D_VERSION,
     box: [r2(minX), r2(minY), r2(minX + b.width), r2(minY + b.height)],
-    margin: r2(Math.max(b.width, b.height) * 0.06),
+    margin: r2(pictureMargin(b)),
     thickness: r2(b.thickness > 0.1 && b.thickness < 10 ? b.thickness : 1.6),
-    mask: /^#[0-9a-f]{6}$/i.test(boardColors(b).mask) ? boardColors(b).mask : "#1f6b3a",
+    mask: /^#[0-9a-f]{6}$/i.test(boardColors(b).mask) ? boardColors(b).mask : DEFAULT_MASK_COLOR,
     shapes: regions.filter((r) => r.outer.length >= 3).map((r) => ({ outer: flat(r.outer), holes: r.holes.filter((h) => h.length >= 3).map(flat) })),
     parts,
   }

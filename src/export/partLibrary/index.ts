@@ -5,7 +5,7 @@ import { kicadLibraryFiles, originalsComplete } from "./kicad"
 import { downloadPolicy } from "./policy"
 import { onePartProject, safeName, type OnePart } from "./project"
 import { piecesOf, readmeText } from "./readme"
-import type { DownloadRules, PartLibrary, PartLibraryFormat, PartLibrarySource } from "./types"
+import { PART_LIBRARY_FORMATS, type DownloadRules, type PartLibrary, type PartLibraryFormat, type PartLibrarySource } from "./types"
 
 // A part as a library of another tool (the website's part pages, `/api/v1/catalog/parts/{slug}/download`):
 //
@@ -52,7 +52,7 @@ export function partLibraryFormats(source: PartLibrarySource, rules?: DownloadRu
   if (!policy.allowed) return { formats: [], refused: policy.reason }
   const builds = !("error" in onePartProject(source))
   const kicadOriginal = originalsComplete(source)
-  return { formats: builds ? ["kicad", "altium", "eagle"] : kicadOriginal ? ["kicad"] : [], refused: null }
+  return { formats: builds ? [...PART_LIBRARY_FORMATS] : kicadOriginal ? ["kicad"] : [], refused: null }
 }
 
 /** The part's library in one format: its files (the README among them), what didn't come across, and where each piece came from. */

@@ -251,7 +251,7 @@ function padXml(pad: WorldPad, name: string, notes: Set<string>): string {
     const long = pad.shape === "pill" && Math.abs(Math.max(w, h) - 2 * Math.min(w, h)) < 0.05
     if (!square && !round && !long) notes.add("EAGLE's through-hole pads are round, square, octagonal or oblong (twice as long as wide): a pad of another shape or size is the largest of those that fits in it.")
     const shape = square ? "square" : long ? "long" : pad.shape === "rect" ? "square" : "round"
-    const diameter = r4(long ? Math.min(w, h) : Math.min(w, h))
+    const diameter = r4(Math.min(w, h))
     // An oblong pad runs along x at R0.
     const turn = long && h > w ? angle + 90 : angle
     return el("pad", [["name", name], ["x", x], ["y", y], ["drill", r4(pad.holeDiameter)], ["diameter", diameter], ["shape", shape === "round" ? null : shape], ["rot", rot(turn)]])

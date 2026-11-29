@@ -5,6 +5,12 @@ import type { BoardDef, MountingHoles, SurfaceFinish, Vec2 } from "./types"
 /** Solder mask green, the colour fabs make by default. */
 export const DEFAULT_MASK_COLOR = "#1f6b3a"
 
+/**
+ * The space round a board in its picture, each side: the preview, its X-ray and the 3D view's top face are framed alike so
+ * they line up when laid over each other (the catalog's board views).
+ */
+export const pictureMargin = (b: { width: number; height: number }) => Math.max(b.width, b.height) * 0.06
+
 const WHITE_SILK = "#f4f4f0"
 const BLACK_SILK = "#1a1a1a"
 

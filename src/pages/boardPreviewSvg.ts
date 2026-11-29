@@ -1,5 +1,5 @@
 import { resolvedComponents } from "../model/ruleAreas"
-import { DEFAULT_MASK_COLOR, boardColors, boardFinish, finishMetal, mountingHoles } from "../model/board"
+import { DEFAULT_MASK_COLOR, boardColors, boardFinish, finishMetal, mountingHoles, pictureMargin } from "../model/board"
 import type { SchematicConnectivity } from "../model/connectivity"
 import { isNpth, pcbCourtyard, pcbPads, pcbSilk, slotEnds, type WorldPad } from "../model/instances"
 import { onBoard } from "../model/partFlags"
@@ -67,7 +67,7 @@ export function boardPreviewSvg(project: Project, fills: ZoneFill[]): string {
   const outlineD = b.outline?.paths.length ? pathsSvgPath(b.outline.paths.filter((p) => p.closed)) : ""
   const minX = b.x - b.width / 2
   const minY = b.y - b.height / 2
-  const pad = Math.max(b.width, b.height) * 0.06
+  const pad = pictureMargin(b)
   const out: string[] = []
   out.push(
     // A size as well as the box, so the image has the board's shape when it is drawn onto a canvas (`rasterize`).

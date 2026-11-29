@@ -40,14 +40,18 @@ async function read(storage: ProjectStorage, m: StoredProjectSummary) {
 
 /** A downloaded project file, stored as a new project. Resolves to its id. */
 export async function importProjectFile(storage: ProjectStorage, file: File): Promise<string> {
-  let project: Project
+  const project = readProjectData(await file.text(), `Couldn't import ${file.name}: it isn't a Cherry Blossom project file.`)
+  return createStoredProject(storage, project)
+}
+
+/** A project file's text or JSON, read; a file from a newer Cherry Blossom says so, anything else that isn't one says `refusal`. */
+function readProjectData(file: unknown, refusal: string): Project {
   try {
-    project = parseProjectFile(await file.text(), { id: "import" })
+    return parseProjectFile(file, { id: "import" })
   } catch (e) {
     if (e instanceof ProjectFileError && e.problem === "too_new") throw e
-    throw new Error(`Couldn't import ${file.name}: it isn't a Cherry Blossom project file.`)
+    throw new Error(refusal)
   }
-  return createStoredProject(storage, project)
 }
 
 /**
@@ -56,13 +60,7 @@ export async function importProjectFile(storage: ProjectStorage, file: File): Pr
  * credits the board it came from. `file` is the file's text or its JSON, already parsed. Resolves to its id.
  */
 export async function copyProjectFile(storage: ProjectStorage, file: unknown, as: { name: string; description: string }): Promise<string> {
-  let project: Project
-  try {
-    project = parseProjectFile(file, { id: "import" })
-  } catch (e) {
-    if (e instanceof ProjectFileError && e.problem === "too_new") throw e
-    throw new Error(`Couldn't open a copy of ${as.name}: its file isn't a Cherry Blossom project.`)
-  }
+  const project = readProjectData(file, `Couldn't open a copy of ${as.name}: its file isn't a Cherry Blossom project.`)
   return createStoredProject(storage, { ...project, name: as.name, description: as.description })
 }
 

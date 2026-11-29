@@ -1,6 +1,6 @@
 import { PCB, copperColor, pourColor } from "../editor/theme"
 import { traceD } from "../editor/pcb/traceGraphics"
-import { mountingHoles } from "../model/board"
+import { mountingHoles, pictureMargin } from "../model/board"
 import { isNpth, pcbPads, slotEnds, type WorldPad } from "../model/instances"
 import { holeCentre } from "../model/padDistance"
 import { onBoard } from "../model/partFlags"
@@ -59,7 +59,7 @@ export function boardXraySvg(project: Project, fills: readonly ZoneFill[], pixel
   const b = project.board
   const minX = b.x - b.width / 2
   const minY = b.y - b.height / 2
-  const pad = Math.max(b.width, b.height) * 0.06
+  const pad = pictureMargin(b)
   const W = b.width + pad * 2
   const H = b.height + pad * 2
   const px = W / Math.max(1, pixelWidth)
