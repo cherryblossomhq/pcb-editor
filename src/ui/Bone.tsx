@@ -4,5 +4,8 @@
  * editor, can use it too.
  */
 export function Bone({ className }: { className: string }) {
-  return <div className={`rounded-full bg-chrome-2 motion-safe:animate-pulse ${className}`} />
+  // Round unless the caller gives its own corners: of two rounding classes in one list, the stylesheet's order wins, not
+  // the list's, and `rounded-full` beat every `rounded-[6px]` (icon buttons came out as circles).
+  const round = /(^|\s)rounded-/.test(className) ? "" : "rounded-full "
+  return <div className={`${round}bg-chrome-2 motion-safe:animate-pulse ${className}`} />
 }
