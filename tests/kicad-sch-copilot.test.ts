@@ -9,7 +9,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "9f2fc313082f774086f58c13b0d39280f25bfc48"
+const BASE_SHA = "d7fbd17ff6caf0accc9142c61491c9bbf9b0a7c8"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -65,7 +65,7 @@ const BASE_SHA = "9f2fc313082f774086f58c13b0d39280f25bfc48"
  * Then 204 longer: ordering says JLCPCB orders on its own site only, and Download for JLCPCB makes the .zip for its order page.
  * Then the same length: the Export dialog's prices went, and ordering names its Order list (PCBWay, JLCPCB, OSH Park).
  */
-const BASE_CHARS = 24298
+const BASE_CHARS = 24471
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
 const TOOLS_ON_MAIN = 35524
 /** What the board lanes added on top of the join, in bytes: X2 (`set_board` takes an outline and cutouts, `place_parts` takes degrees: 617 bytes) and X3 (`set_pour` takes a polygon, a priority, a keepout and an id: 511 bytes); X1, X4 and X5 add the layers to `set_board` and the tracks (245 bytes); X10, X11, X12 and X14 add none. */
