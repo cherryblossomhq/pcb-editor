@@ -24,7 +24,23 @@ export function SaveNotice() {
   )
   if (save.state === "saved" || save.state === "saving") {
     if (!offline) return null
-    return <Strip waiting text="You're offline. Editing is paused until the connection is back." actions={download} />
+    // A long-lived tab's connection can get stuck down behind the scenes even once the network is back
+    // (a 15-hour tab's live connection never recovered though chat, over plain HTTP, kept working).
+    // Reload is the way out of that, same as `retrying` below, and `reloadKeepingEdits` carries queued edits along.
+    return (
+      <Strip
+        waiting
+        text="You're offline. Editing is paused until the connection is back."
+        actions={
+          <>
+            <button className={ACTION} onClick={reloadKeepingEdits}>
+              Reload
+            </button>
+            {download}
+          </>
+        }
+      />
+    )
   }
   const reload = () => window.location.reload()
   let text: string
