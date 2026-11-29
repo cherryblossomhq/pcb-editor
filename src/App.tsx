@@ -291,9 +291,12 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
   return <AccountContext.Provider value={account}>{content()}</AccountContext.Provider>
 
   function content() {
-    // With an account the home route is leaving for the host's projects page, unless it is making the handed-over
-    // prompt's project, which opens next.
-    if (route.page === "home") return account ? handingOff ? <EditorSkeleton /> : null : <Dashboard storage={storage} />
+    if (route.page === "home") {
+      if (!account) return <Dashboard storage={storage} />
+      // With an account the home route is leaving for the host's projects page, unless it is making the handed-over
+      // prompt's project, which opens next.
+      return handingOff ? <EditorSkeleton /> : null
+    }
     if (load.state === "missing") {
       return (
         <Notice>

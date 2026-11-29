@@ -8,7 +8,7 @@ export function ChatBones() {
   return (
     <div aria-live="polite" className="flex flex-col gap-2.5 pt-1">
       <span className="sr-only">Opening the chat…</span>
-      <Bone className="ml-6 h-9 w-3/5 self-end rounded-[10px]" />
+      <Bone className="ml-6 h-9 w-3/5 self-end" round="rounded-[10px]" />
       <div className="flex flex-col gap-2">
         <Bone className="h-3 w-11/12" />
         <Bone className="h-3 w-4/5" />
@@ -41,18 +41,18 @@ export function CopilotSkeleton() {
       <span className="sr-only">Opening Sakura…</span>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-2.5">
         <Bone className="h-3 w-14" />
-        <Bone className="h-6 w-24 rounded-[6px]" />
+        <Bone className="h-6 w-24" round="rounded-[6px]" />
         <div className="ml-auto flex items-center gap-2">
-          <Bone className="size-6 rounded-[6px]" />
-          <Bone className="size-6 rounded-[6px]" />
-          <Bone className="size-6 rounded-[6px]" />
+          <Bone className="size-6" round="rounded-[6px]" />
+          <Bone className="size-6" round="rounded-[6px]" />
+          <Bone className="size-6" round="rounded-[6px]" />
         </div>
       </div>
       <div className="flex-1" />
       <div className="shrink-0 border-t border-line p-3">
         <div className="flex items-end gap-2">
-          <Bone className="h-8 min-w-0 flex-1 rounded-[var(--radius-ctl)]" />
-          <Bone className="size-8 shrink-0 rounded-[var(--radius-ctl)]" />
+          <Bone className="h-8 min-w-0 flex-1" round="rounded-[var(--radius-ctl)]" />
+          <Bone className="size-8 shrink-0" round="rounded-[var(--radius-ctl)]" />
         </div>
         <Bone className="mt-2.5 h-2.5 w-56 max-w-full" />
       </div>

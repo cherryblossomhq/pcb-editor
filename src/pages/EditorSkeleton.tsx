@@ -25,14 +25,14 @@ export function EditorSkeleton() {
           <span className="mx-1 h-4 w-px shrink-0 bg-line" />
           <Bone className="h-4 w-32 min-w-0" />
         </div>
-        <Bone className="h-8 w-[172px] shrink-0 rounded-[8px]" />
+        <Bone className="h-8 w-[172px] shrink-0" round="rounded-[8px]" />
         <div className="flex flex-1 items-center justify-end gap-1.5">
-          <Bone className="hidden h-7 w-14 shrink-0 rounded-[6px] sm:block" />
-          <Bone className="hidden size-8 shrink-0 rounded-[6px] sm:block" />
-          <Bone className="hidden size-8 shrink-0 rounded-[6px] sm:block" />
+          <Bone className="hidden h-7 w-14 shrink-0 sm:block" round="rounded-[6px]" />
+          <Bone className="hidden size-8 shrink-0 sm:block" round="rounded-[6px]" />
+          <Bone className="hidden size-8 shrink-0 sm:block" round="rounded-[6px]" />
           <Rule />
-          <Bone className="hidden size-8 shrink-0 rounded-[6px] sm:block" />
-          <Bone className="hidden size-8 shrink-0 rounded-[6px] sm:block" />
+          <Bone className="hidden size-8 shrink-0 sm:block" round="rounded-[6px]" />
+          <Bone className="hidden size-8 shrink-0 sm:block" round="rounded-[6px]" />
           <Rule />
           <Bone className="h-8 w-[72px] shrink-0" />
           <Bone className="size-7 shrink-0" />
@@ -59,7 +59,7 @@ export function EditorSkeleton() {
             {["w-28", "w-20", "w-24", "w-16", "w-22"].map((label) => (
               <div key={label} className="flex items-center justify-between gap-4">
                 <Bone className={`h-3 ${label}`} />
-                <Bone className="h-7 w-40 rounded-[6px]" />
+                <Bone className="h-7 w-40" round="rounded-[6px]" />
               </div>
             ))}
           </div>
