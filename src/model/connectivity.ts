@@ -53,11 +53,19 @@ export interface SchematicConnectivity {
    * twice has the same wire ids in both uses, so the plain maps above hold only the first. Absent for a project of one sheet.
    */
   byUse?: { wireNet: Map<string, Map<string, string>>; labelNet: Map<string, Map<string, string>>; junctions: Map<string, Vec2[]> }
+  /**
+   * S1: the net of each pin of a sheet symbol that is on one, by `<use path>|<symbol id>|<pin id>` of the use the symbol is drawn on (`sheetPinKey`).
+   * A pin that nothing on its sheet joins is on none. Absent when no sheet symbol's pin is on a net.
+   */
+  sheetPinNet?: Map<string, string>
   /** S3: the buses of each sheet (by sheet id), for the checks; absent for a project with no bus, bus alias or label that could name one. */
   buses?: Map<string, SheetBuses>
 }
 
 export const pinKey = (componentId: string, pin: string) => `${componentId}:${pin}`
+
+/** How `SchematicConnectivity.sheetPinNet` keys the pin of a sheet symbol drawn on the use at `usePath`. */
+export const sheetPinKey = (usePath: string, symbolId: string, pinId: string) => `${usePath}|${symbolId}|${pinId}`
 
 /**
  * What to type to name a net: the text of the label or the power symbol that gives it its name, which is
@@ -327,7 +335,7 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
         for (const pin of sym.pins) {
           // S3: a pin that names a bus joins the members of its bus (below), not a net of its name.
           if (sheetBuses(use.sheet)?.busPins.has(`${sym.id}:${pin.id}`)) continue
-          const key = `sheetpin:${use.path}|${sym.id}|${pin.id}`
+          const key = `sheetpin:${sheetPinKey(use.path, sym.id, pin.id)}`
           const text = pin.name.trim()
           uf.find(key)
           addPointOwner(pin, key, use.path)
@@ -476,7 +484,7 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
     // An end of a bus entry that is not on a bus, on a wire's side, joins it as a wire end does.
     for (const e of sb?.entries ?? []) for (let k = 0; k < 2; k++) if (!e.onBus[k]) probes.push({ p: e.ends[k], owner: `entry:${inst}|${e.id}`, isWireEnd: false })
     // A sheet pin on the side of a wire joins it, as a label does.
-    if (hierDriver) for (const sym of symbolsOnSheet(project, use.sheet)) for (const pin of sym.pins) if (!sb?.busPins.has(`${sym.id}:${pin.id}`)) probes.push({ p: pin, owner: `sheetpin:${inst}|${sym.id}|${pin.id}`, isWireEnd: false })
+    if (hierDriver) for (const sym of symbolsOnSheet(project, use.sheet)) for (const pin of sym.pins) if (!sb?.busPins.has(`${sym.id}:${pin.id}`)) probes.push({ p: pin, owner: `sheetpin:${sheetPinKey(inst, sym.id, pin.id)}`, isWireEnd: false })
 
     // Wire segments by the line they run along (`SegmentIndex`), so a probe only looks at wires
     // near it. Wires are still visited in order, and each wire's segments in order, as a plain scan
@@ -529,6 +537,7 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
   const pinNet = new Map<string, string>()
   const wireNet = new Map<string, string>()
   const labelNet = new Map<string, string>()
+  const sheetPinNet = new Map<string, string>()
   const useWireNet = new Map<string, Map<string, string>>()
   const useLabelNet = new Map<string, Map<string, string>>()
   const firstUse = new Map<string, string>()
@@ -633,7 +642,7 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
         own.set(item.id, id)
         // The plain maps hold the first use of each sheet, which is the only one for a sheet used once.
         if (firstUse.get(sheetOfUse.get(item.inst) ?? ROOT_SHEET) === item.inst) (isWire ? wireNet : labelNet).set(item.id, id)
-      }
+      } else if (m.startsWith("sheetpin:")) sheetPinNet.set(m.slice(9), id)
     }
   }
   // A pin the part's own symbol does not draw is the pin of the unit that does. Where both draw it, its own net stands.
@@ -666,7 +675,7 @@ export function computeConnectivity(project: Project): SchematicConnectivity {
   const ncPins = floating.filter(isNc)
 
   nets.sort((a, b) => numeric.compare(a.name, b.name))
-  return { nets, pinNet, wireNet, labelNet, junctions, unconnectedPins, ncPins, conflicts, ...(hier || scoped ? { byUse: { wireNet: useWireNet, labelNet: useLabelNet, junctions: junctionsByUse } } : {}), ...(busy ? { buses: busesOf } : {}) }
+  return { nets, pinNet, wireNet, labelNet, junctions, unconnectedPins, ncPins, conflicts, ...(hier || scoped ? { byUse: { wireNet: useWireNet, labelNet: useLabelNet, junctions: junctionsByUse } } : {}), ...(busy ? { buses: busesOf } : {}), ...(sheetPinNet.size ? { sheetPinNet } : {}) }
 }
 
 /**

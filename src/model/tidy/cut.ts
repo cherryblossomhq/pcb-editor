@@ -18,6 +18,10 @@ import { DIRS, type Dir } from "./shapes"
 // pin at all, a part having been dragged off it, with any label or port on it: that drawing is no
 // longer the block's, so it is kept and counted, not taken. The whole-sheet tidy keeps the same
 // wire, below the blocks (`deadRuns`).
+//
+// A sheet symbol's entry (`Anchor`) is a pin no tidy moves: wire that reaches one stays, labelled
+// where it was cut, and an entry the cut leaves with nothing gets a label (a port, on a supply) of
+// its own, pointing out of the symbol.
 
 export interface Cut {
   wires: Set<string>
@@ -33,6 +37,12 @@ export interface Cut {
    * end cut, on the first of its points that has room. Each runs `free`.
    */
   taps: { at: Vec2; net: string; free: Dir[]; end: boolean; piece: number }[]
+}
+
+/** An entry of a sheet symbol on the sheet: where it is, and the way out of the symbol it points. */
+export interface Anchor {
+  at: Vec2
+  dir: Dir
 }
 
 /** A point as the wire graph keys it. */
@@ -179,7 +189,7 @@ export function runs(mine: Edge[], keep: (e: Edge) => boolean): { first: number;
 }
 
 /** What of the drawing around the block `inside` goes when it is tidied on its own, and what is added. */
-export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo, arranged: (id: string) => boolean): Cut {
+export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo, arranged: (id: string) => boolean, anchors: Anchor[] = []): Cut {
   const out: Cut = { wires: new Set(), labels: new Set(), comps: new Set(), pieces: [], outside: [], taps: [] }
   const byId = new Map(project.components.map((c) => [c.id, c]))
   const islands = drawnIslands(project)
@@ -217,7 +227,14 @@ export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo,
     points.set(key(l), l)
     push(labelsAt, key(l), l.id)
   }
-  const stops = (k: string) => (outsideAt.get(k)?.length ?? 0) + (portsAt.get(k)?.length ?? 0) + (labelsAt.get(k)?.length ?? 0) > 0
+  const anchorAt = new Map<string, Anchor>()
+  for (const a of anchors) {
+    const k = key(a.at)
+    if (anchorAt.has(k)) continue
+    anchorAt.set(k, a)
+    if (!points.has(k)) points.set(k, a.at)
+  }
+  const stops = (k: string) => anchorAt.has(k) || (outsideAt.get(k)?.length ?? 0) + (portsAt.get(k)?.length ?? 0) + (labelsAt.get(k)?.length ?? 0) > 0
   const { edges, at, dead } = wireGraph(wires, points, (k) => insideAt.has(k) || stops(k))
 
   // Only wire that leads somewhere is cut; how many such wires meet at each point, as drawn.
@@ -251,8 +268,8 @@ export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo,
   }
 
   // What is left at the cuts, in pieces that hang together: a piece that reaches a pin outside the
-  // block stays, labelled where it was cut unless it has a name; a piece that reaches none was the
-  // block's own drawing, and goes with its labels and ports.
+  // block or an entry stays, labelled where it was cut unless it has a name; a piece that reaches
+  // neither was the block's own drawing, and goes with its labels and ports.
   const rest = (k: string) => live(k).filter((e) => !gone.has(e))
   const done = new Set<string>()
   let pieceNo = 0
@@ -274,8 +291,9 @@ export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo,
     for (const n of nodes) done.add(n)
     const sorted = [...nodes].sort(byKey)
     const outsidePins = sorted.flatMap((n) => outsideAt.get(n) ?? [])
+    const entries = sorted.flatMap((n) => anchorAt.get(n) ?? [])
     const named = sorted.some((n) => (portsAt.get(n)?.length ?? 0) + (labelsAt.get(n)?.length ?? 0) > 0)
-    if (!outsidePins.length) {
+    if (!outsidePins.length && !entries.length) {
       for (const id of piece) gone.add(id)
       for (const n of sorted) {
         for (const id of portsAt.get(n) ?? []) out.comps.add(id)
@@ -286,13 +304,16 @@ export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo,
     if (named) continue
     if (!piece.size) {
       // Nothing but the pin of another part where the cut was: it gets its own label or port.
-      out.outside.push({ ...outsidePins[0], net: cuts.get(k)! })
+      if (outsidePins.length) out.outside.push({ ...outsidePins[0], net: cuts.get(k)! })
+      // Nothing but an entry: its label or port goes right at it, out of the symbol.
+      else out.taps.push({ at: entries[0].at, net: cuts.get(k)!, free: [entries[0].dir], end: true, piece: ++pieceNo })
       continue
     }
     pieceNo++
     for (const c of sorted.filter((n) => cuts.has(n) && rest(n).length)) {
       const p = points.get(c)!
-      const used = new Set<Dir>()
+      // A mark at an entry never points into its symbol.
+      const used = new Set<Dir>(anchorAt.has(c) ? [OPPOSITE[anchorAt.get(c)!.dir]] : [])
       for (const id of rest(c)) {
         const e = edges[id]
         const q = e.a === c ? e.pb : e.pa
@@ -311,6 +332,8 @@ export function cutAtBlock(project: Project, inside: Set<string>, info: NetInfo,
   }
   return out
 }
+
+const OPPOSITE: Record<Dir, Dir> = { left: "right", right: "left", up: "down", down: "up" }
 
 /** Points in a straight line through the middle of a run dropped. */
 function simplify(points: Vec2[]): Vec2[] {

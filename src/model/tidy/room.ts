@@ -4,12 +4,14 @@ import { schematicBounds, schematicPins } from "../instances"
 import { labelBox } from "../labels"
 import { SCH_GRID } from "../symbols"
 import type { ComponentInstance, NetLabel, Project, Vec2 } from "../types"
+import { entriesHere, symbolBoxesHere } from "./entries"
 import { labelTurn, portInstance, portShape, VEC, type Dir, type RailKind } from "./shapes"
 
 // Room on a drawn sheet for a label or port Tidy adds outside the blocks it lays out: at a cut a
 // one-block tidy made, at a pin of another part left with nothing, or for a net's other name. What
 // goes there is held to what the blocks are held to: drawn over nothing, no wire through it, and a
-// stub that meets nothing but the point it leaves from, so it joins no other net.
+// stub that meets nothing but the point it leaves from, so it joins no other net. The sheet symbols
+// on the sheet are drawn there too, and their entries are pins.
 
 const shrink = (b: Box, d: number): Box => ({ minX: b.minX + d, minY: b.minY + d, maxX: b.maxX - d, maxY: b.maxY - d })
 const overlap = (a: Box, b: Box) => a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
@@ -40,6 +42,8 @@ export class Room {
     for (const c of project.components) this.addComponent(c)
     for (const l of project.labels) this.boxes.push(shrink(labelBox(l), 0.005))
     for (const w of project.wires) for (let i = 1; i < w.points.length; i++) this.segs.push({ a: w.points[i - 1], b: w.points[i] })
+    for (const b of symbolBoxesHere(project)) this.boxes.push(shrink(b, 0.025))
+    for (const e of entriesHere(project)) this.pins.push(e.at)
   }
 
   private addComponent(c: ComponentInstance) {

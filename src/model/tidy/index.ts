@@ -10,19 +10,21 @@ import { hasDirectives } from "../directives"
 import { hasFlaggedRuleAreas } from "../ruleAreas"
 import { settleKicadSheet } from "../kicadJoin"
 import { isExact } from "../sheetItems"
-import { isSchematicPart, pinStubPoint, schematicBounds, schematicPins, unitOwners } from "../instances"
+import { isSchematicPart, pinStubPoint, powerNetName, schematicBounds, schematicPins, unitOwners } from "../instances"
 import { labelBox } from "../labels"
 import { findPart } from "../library"
 import { componentFields, hasFieldPlaces } from "../symbolDrawing"
 import { naturalCompare } from "../../lib/natural"
 import { SCH_GRID } from "../symbols"
 import { grownPaper, holds, innerBox, paperName, paperOf, titleBlockBox } from "../paper"
-import { sheetsOf, useAt } from "../sheets"
-import type { ComponentInstance, NetLabel, Project, Rotation, SchematicBlock, SchematicDrawing, SheetPaper, Vec2, Wire } from "../types"
+import { sheetSymbolReach } from "../sheetSymbolShape"
+import { isHierarchical, sheetsOf, useAt } from "../sheets"
+import type { ComponentInstance, NetLabel, Project, Rotation, SchematicBlock, SchematicDrawing, SheetPaper, SheetSymbol, Vec2, Wire } from "../types"
 import type { BlockDrawing } from "./block"
 import { layoutBlock } from "./clusters"
 import { cutAtBlock, deadRuns, type Cut } from "./cut"
-import { flowOrder, packRows } from "./flow"
+import { entriesHere, symbolBoxesHere, symbolsHere, type Entry } from "./entries"
+import { flowOrder, packRows, type Frame, type PackTarget } from "./flow"
 import { isArranged, madeUpNets, nameForNet, netInfo, type NetInfo } from "./nets"
 import { Room, type Terminal } from "./room"
 import { portInstance, portPrefix, portShape, reseat, tidyPinId, withoutTexts, withPortVias, type Dir, type PortVia, type RailKind } from "./shapes"
@@ -45,6 +47,11 @@ import { portInstance, portPrefix, portShape, reseat, tidyPinId, withoutTexts, w
 // from tscircuit are), and a pour, via or trace width that named it by its old name follows the
 // new one. A name `connect` made up (`NET3`) counts as none: it stays only on the labels the net
 // needs, and what the board kept under it follows the net where it goes.
+//
+// Sheet symbols are never moved: they stay where they are with what is drawn on their entries alone,
+// and the blocks are laid out clear of them. An entry is a pin no tidy moves: wire from a tidied part
+// to one is cut where it leaves the part, and an entry left with nothing gets a label of its net. The
+// netlist check holds every entry to its net as it holds every pin.
 
 export interface TidyOptions {
   /** Tidy only this block, where it is; the whole sheet when absent. */
@@ -245,11 +252,14 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
     return name
   }
 
-  // A net's other names (a 5V label and a VCC port on one net) are kept: each drawn as a label.
+  // A net's other names (a 5V label and a VCC port on one net) are kept: each drawn as a label. A name the
+  // net has from a sheet symbol's entry alone is the entry's, which stays: a label of it would be a name of its own.
   const aliases = new Map<string, string[]>()
+  const drawnNames = labelAndPortNames(project, info)
   for (const c of info.conn.conflicts) {
     const net = info.nets.get(c.netId)
-    if (net) aliases.set(c.netId, c.names.filter((n) => n !== net.name))
+    const entry = info.entryNames.get(c.netId)
+    if (net) aliases.set(c.netId, c.names.filter((n) => n !== net.name && !(entry?.has(n) && !drawnNames.get(c.netId)?.has(n))))
   }
 
   // ---------- Each block on its own ----------
@@ -264,7 +274,9 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
     if (!parts.length) continue
     const ports = blockPorts(withBlocks, b.id, info, order)
     const facing = new Map(ports.map((p) => [p.net, p.direction === "in" ? ("left" as Dir) : p.direction === "out" ? ("right" as Dir) : null]))
+    // A net that reaches a sheet symbol's entry leaves the block for it.
     const external = (net: string) =>
+      info.entryNames.has(net) ||
       info.nets.get(net)!.pins.some((k) => {
         const id = k.slice(0, k.lastIndexOf(":"))
         return arranged(id) && blockOf.get(id) !== b.id
@@ -298,16 +310,21 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
   const islands = drawnIslands(project)
   /** Drawing that reaches a kept block's parts and no others: it stays exactly as it is, by id. */
   const keptDrawing = { wires: new Set<string>(), labels: new Set<string>(), comps: new Set<string>() }
+  /** The entries of the sheet symbols on the sheet: pins no tidy moves. */
+  const entries = entriesHere(project)
+  const onEntry = entries.length ? touchesEntry(project, entries) : () => false
   if (!options.blockId) {
     const roots = new Set([...islands.components.keys(), ...islands.wires.keys(), ...islands.labels.keys()])
-    /** Drawing shared by a kept block and tidied ones: cut where it leaves the tidied parts, as one block's tidy is. */
+    /** Drawing shared by a kept block or a sheet symbol's entry and tidied parts: cut where it leaves the tidied parts, as one block's tidy is. */
     const shared: Island[] = []
     for (const root of roots) {
       const comps = [...(islands.components.get(root) ?? [])]
       const wires = islands.wires.get(root) ?? []
       const labels = islands.labels.get(root) ?? []
+      const atEntry = onEntry({ wires, labels, comps })
       if (!comps.some(arranged)) {
-        loose.push({ wires, labels, comps })
+        // What is drawn on an entry alone (its label, a stub, a port) stays with its symbol, as it is.
+        if (!atEntry) loose.push({ wires, labels, comps })
         continue
       }
       if (comps.some((id) => keptParts.has(id))) {
@@ -317,6 +334,10 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
           for (const id of labels) keptDrawing.labels.add(id)
           for (const id of comps) keptDrawing.comps.add(id)
         }
+        continue
+      }
+      if (atEntry) {
+        shared.push({ wires, labels, comps })
         continue
       }
       // Wire from a pin to nowhere (a stub, a branch off a labelled pin's wire) is kept as drawn too.
@@ -338,7 +359,7 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
         labels: project.labels.filter((l) => labels.has(l.id)),
       }
       const inside = new Set(project.components.filter((c) => arranged(c.id) && !keptParts.has(c.id)).map((c) => c.id))
-      const cut = cutAtBlock(only, inside, info, arranged)
+      const cut = cutAtBlock(only, inside, info, arranged, entries)
       for (const id of cut.wires) removed.wires.add(id)
       for (const id of cut.labels) removed.labels.add(id)
       for (const id of cut.comps) removed.comps.add(id)
@@ -350,7 +371,7 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
     // Only the wire from the block's pins to the first junction or other part goes.
     const inside = new Set(members.get(options.blockId)!.map((c) => c.id))
     for (const id of scope[0].components) if (!arranged(id) && byId.has(id)) removed.comps.add(id)
-    const cut = cutAtBlock(project, inside, info, arranged)
+    const cut = cutAtBlock(project, inside, info, arranged, entries)
     for (const id of cut.wires) removed.wires.add(id)
     for (const id of cut.labels) removed.labels.add(id)
     for (const id of cut.comps) removed.comps.add(id)
@@ -433,8 +454,9 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
   if (!options.blockId) {
     const order = flowOrder(withBlocks, scope.filter((b) => drawings.has(b.id)), info)
     const sizes = order.map((f) => ({ id: f.id, width: round(frames.get(f.id)!.maxX - frames.get(f.id)!.minX), height: round(frames.get(f.id)!.maxY - frames.get(f.id)!.minY) }))
-    // What stays where it is: the kept blocks with the drawing that is theirs, and what a KiCad sheet drew.
-    const fixed = kept.length ? fixedDrawing(base, new Set(kept.map((k) => k.id)), new Set([...drawings.keys()].flatMap((id) => members.get(id)!.map((c) => c.id))), loose) : null
+    // What stays where it is: the kept blocks with the drawing that is theirs, the sheet symbols with what is drawn on their entries, and what a KiCad sheet drew.
+    const symbols = symbolsHere(project)
+    const fixed = kept.length || symbols.length ? fixedDrawing(base, new Set(kept.map((k) => k.id)), new Set([...drawings.keys()].flatMap((id) => members.get(id)!.map((c) => c.id))), loose, symbols) : null
     const fixedDrawings = sheetFixed(project)
     /** The sheet laid out on a page: where each block goes and where what reaches no part is stowed, and every box that must be on the page. */
     const layOut = (paper: SheetPaper) => {
@@ -448,9 +470,11 @@ function tidyRun(project: Project, options: TidyOptions, info: NetInfo): TidyRes
         notch: { width: title.maxX - title.minX + BLOCK_GAP, height: title.maxY - title.minY + BLOCK_GAP },
       }
       // A short frame goes under the one before it where the row is tall enough, rather than alone on a row of its own.
-      const packed = packRows(sizes, BLOCK_GAP, true, undefined, target)
-      // Beside what is kept, where a block was: the tidied blocks go together beside all of it.
-      const at = fixed ? besideKept(fixed, packed, frames) : corner
+      // Beside what is kept, where a block was: the tidied blocks go together beside all of it. Beside sheet symbols alone, in the room the page has beside them.
+      const { packed, at } =
+        fixed && !kept.length
+          ? besideOnPage(fixed, sizes, frames, paper, target)
+          : ((packed) => ({ packed, at: fixed ? besideKept(fixed, packed, frames) : corner }))(packRows(sizes, BLOCK_GAP, true, undefined, target))
       if (!at) return null
       const placed = new Map<string, Vec2>()
       for (const [id, p] of packed) {
@@ -836,8 +860,9 @@ function freeSpot(
     obstacles.push(schematicBounds(c), ...componentTextBoxes(c))
   }
   for (const l of project.labels) if (!removed.labels.has(l.id)) obstacles.push(labelBox(l))
-  // What a KiCad sheet drew stays where it is, and a block goes clear of it.
+  // What a KiCad sheet drew stays where it is, and a block goes clear of it, as of the sheet symbols.
   for (const d of sheetFixed(project)) obstacles.push(drawingBounds(d))
+  obstacles.push(...symbolBoxesHere(project))
   for (const points of [...project.wires.filter((w) => !removed.wires.has(w.id)).map((w) => w.points), ...pieces]) {
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i]
@@ -872,10 +897,11 @@ interface Fixed {
 
 /**
  * Everything of `project` a whole-sheet tidy leaves where it is: the kept blocks' frames, their
- * parts and the drawing that is theirs, and what is left where shared drawing was cut. Not the
- * parts being tidied, nor what reaches no part (`loose`), which goes below the blocks.
+ * parts and the drawing that is theirs, the sheet symbols and what is drawn on their entries, and
+ * what is left where shared drawing was cut. Not the parts being tidied, nor what reaches no part
+ * (`loose`), which goes below the blocks.
  */
-function fixedDrawing(project: Project, keptBlocks: Set<string>, moving: Set<string>, loose: Island[]): Fixed {
+function fixedDrawing(project: Project, keptBlocks: Set<string>, moving: Set<string>, loose: Island[], symbols: SheetSymbol[]): Fixed {
   const stowed = { wires: new Set(loose.flatMap((i) => i.wires)), labels: new Set(loose.flatMap((i) => i.labels)), comps: new Set(loose.flatMap((i) => i.comps)) }
   const boxes: Box[] = []
   const box = emptyBox()
@@ -891,6 +917,7 @@ function fixedDrawing(project: Project, keptBlocks: Set<string>, moving: Set<str
   }
   for (const l of project.labels) if (!stowed.labels.has(l.id)) add(labelBox(l))
   for (const d of sheetFixed(project)) add(drawingBounds(d))
+  for (const s of symbols) sheetSymbolReach(s).forEach(add)
   for (const w of project.wires) {
     if (stowed.wires.has(w.id)) continue
     for (let i = 1; i < w.points.length; i++) {
@@ -942,6 +969,92 @@ function besideKept(fixed: Fixed, packed: Map<string, Vec2>, frames: Map<string,
   const ok = spots.filter(clear)
   if (!ok.length) return null
   return ok.reduce((a, b) => (size(b) < size(a) - 1e-9 ? b : a))
+}
+
+const overlaps = (a: Box, b: Box) => a.minX < b.maxX - 1e-6 && a.maxX > b.minX + 1e-6 && a.minY < b.maxY - 1e-6 && a.maxY > b.minY + 1e-6
+
+/**
+ * Where the tidied blocks go on a sheet whose sheet symbols stay where they are (and nothing else is kept as drawn): packed into the room the
+ * page has beside all that stays, right of it, below it, above it or left of it, each a block gap clear of it and of the page's frame and title
+ * block. Of the rooms that hold them, the one that makes the smallest drawing, the first of those on a tie; when none does, right of it or
+ * below it as `besideKept` puts them, whichever makes the smaller drawing, since those are the rooms a bigger page widens. Only the page and
+ * what stays decide it, so a second tidy puts the blocks where the first did.
+ */
+function besideOnPage(fixed: Fixed, sizes: Frame[], frames: Map<string, Box>, paper: SheetPaper, pageTarget: PackTarget): { packed: Map<string, Vec2>; at: Vec2 } {
+  const inner = innerBox(paper)
+  const title = titleBlockBox(paper)
+  const F = fixed.box
+  const left = ceilGrid(inner.minX + BLOCK_GAP)
+  const top = floorGrid(inner.maxY - BLOCK_GAP)
+  const right = inner.maxX - BLOCK_GAP
+  const bottom = inner.minY + BLOCK_GAP
+  const rooms: Box[] = [
+    { minX: ceilGrid(F.maxX + BLOCK_GAP), maxX: right, minY: bottom, maxY: top },
+    { minX: left, maxX: right, minY: bottom, maxY: floorGrid(F.minY - BLOCK_GAP) },
+    { minX: left, maxX: right, minY: F.maxY + BLOCK_GAP, maxY: top },
+    { minX: left, maxX: F.minX - BLOCK_GAP, minY: bottom, maxY: top },
+  ]
+  let best: { packed: Map<string, Vec2>; at: Vec2; area: number } | null = null
+  for (const room of rooms) {
+    if (room.maxX - room.minX <= 0 || room.maxY - room.minY <= 0) continue
+    // The title block, a gap round it, where it comes into the room: its bottom-right corner, as on the page.
+    const notch = { minX: title.minX - BLOCK_GAP, maxX: room.maxX, minY: room.minY, maxY: title.maxY + BLOCK_GAP }
+    const cut = notch.minX < room.maxX && notch.maxY > room.minY
+    const target: PackTarget = {
+      width: room.maxX - room.minX,
+      height: room.maxY - room.minY,
+      notch: cut ? { width: room.maxX - notch.minX, height: notch.maxY - room.minY } : { width: 0, height: 0 },
+    }
+    const packed = packRows(sizes, BLOCK_GAP, true, undefined, target)
+    const at = { x: room.minX, y: room.maxY }
+    const group = emptyBox()
+    let fits = true
+    for (const [id, p] of packed) {
+      const f = frames.get(id)!
+      const b = { minX: at.x + p.x, maxX: at.x + p.x + f.maxX - f.minX, maxY: at.y + p.y, minY: at.y + p.y - (f.maxY - f.minY) }
+      expandBox(group, { x: b.minX, y: b.minY })
+      expandBox(group, { x: b.maxX, y: b.maxY })
+      if (b.minX < room.minX - 1e-6 || b.maxX > room.maxX + 1e-6 || b.minY < room.minY - 1e-6 || b.maxY > room.maxY + 1e-6) fits = false
+      if (cut && overlaps(b, notch)) fits = false
+      if (fixed.boxes.some((o) => overlaps(o, b))) fits = false
+    }
+    if (!fits) continue
+    const area = (Math.max(F.maxX, group.maxX) - Math.min(F.minX, group.minX)) * (Math.max(F.maxY, group.maxY) - Math.min(F.minY, group.minY))
+    if (!best || area < best.area - 1e-9) best = { packed, at, area }
+  }
+  if (best) return { packed: best.packed, at: best.at }
+  const packed = packRows(sizes, BLOCK_GAP, true, undefined, pageTarget)
+  // Right of what stays is always clear of it: its spot when besideKept finds none.
+  return { packed, at: besideKept(fixed, packed, frames) ?? { x: ceilGrid(F.maxX + BLOCK_GAP), y: ceilGrid(F.maxY) } }
+}
+
+/** Whether drawing of the sheet (an island of wires, labels and ports) touches an entry: a wire through or ending on it, a label or a pin on it. */
+function touchesEntry(project: Project, entries: Entry[]): (island: Island) => boolean {
+  const wires = new Map(project.wires.map((w) => [w.id, w]))
+  const labels = new Map(project.labels.map((l) => [l.id, l]))
+  const comps = new Map(project.components.map((c) => [c.id, c]))
+  const at = (p: Vec2) => entries.some((e) => samePoint(e.at, p))
+  return (island) =>
+    island.labels.some((id) => at(labels.get(id)!)) ||
+    island.wires.some((id) => {
+      const w = wires.get(id)!
+      return entries.some((e) => w.points.some((q, i) => samePoint(q, e.at) || (i > 0 && pointOnSegment(e.at, w.points[i - 1], q))))
+    }) ||
+    island.comps.some((id) => schematicPins(comps.get(id)!).some((pin) => at(pin.pos)))
+}
+
+/** The names each net's labels and ports give it on the sheet, by net id: what is drawn, as against what an entry alone names. */
+function labelAndPortNames(project: Project, info: NetInfo): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  const add = (id: string | undefined, name: string) => {
+    if (id && name) (out.get(id) ?? out.set(id, new Set()).get(id)!).add(name)
+  }
+  for (const l of project.labels) add(info.conn.labelNet.get(l.id), l.name.trim())
+  for (const c of project.components) {
+    const name = powerNetName(c)
+    if (name) for (const pin of schematicPins(c)) add(info.pinNet.get(pinKey(c.id, pin.pin)), name)
+  }
+  return out
 }
 
 // ---------- Ids ----------
@@ -1312,6 +1425,35 @@ export function renameNets(project: Project, renamed: Record<string, string>): P
   return renameChainNets(renameStoredNets({ ...project, zones, vias, rules }, renamed), renamed)
 }
 
+/**
+ * A tidy of one sheet of a project of several, put back in the whole project (`after`, from `before`): where it renamed a net of the whole
+ * project, pours, vias, widths and classes follow the net to its new name. A label Tidy draws names its net on its sheet, and can outrank
+ * the name the net went by from another sheet: a part on the top sheet wired by hand to an entry, on a net the port inside names
+ * `/SENSOR/SDA`, is labelled `SDA`, and the net goes by `/SDA`. The sheet's view can't see that, so it is done here. A net is matched by
+ * its pins: it is renamed only when they are all on one net after, and no other net's pins are on it.
+ */
+export function followNetNames(before: Project, after: Project): Project {
+  if (before === after || !isHierarchical(before)) return after
+  const was = computeConnectivity(before)
+  const now = computeConnectivity(after)
+  const nets = new Map(now.nets.map((n) => [n.id, n]))
+  const renamed: Record<string, string> = {}
+  const taken = new Map<string, string>()
+  const clashed = new Set<string>()
+  for (const net of was.nets) {
+    const ids = new Set(net.pins.map((p) => now.pinNet.get(pinKey(p.componentId, p.pin))))
+    const id = ids.size === 1 ? [...ids][0] : undefined
+    if (!id) continue
+    if (taken.has(id)) clashed.add(id)
+    taken.set(id, net.name)
+    const to = nets.get(id)!.name
+    if (to !== net.name) renamed[net.name] = to
+  }
+  // Two nets that went to one (which the netlist check refuses anyway) are left as they were named.
+  for (const [name, to] of Object.entries(renamed)) if (clashed.has(now.nets.find((n) => n.name === to)?.id ?? "")) delete renamed[name]
+  return Object.keys(renamed).length ? renameNets(after, renamed) : after
+}
+
 // ---------- The check ----------
 
 /**
@@ -1340,8 +1482,9 @@ function pinsKeptApart(project: Project): string[] {
 }
 
 /**
- * Each physical pin's net, by name, for pins on a net that connects something or is named. A name
- * `connect` made up (`NET3`) counts as none: Tidy may let it go.
+ * Each physical pin's net, by name, for pins on a net that connects something or is named, and each
+ * sheet symbol's entry that is on a net (by `entry:` and its key in `sheetPinNet`). A name `connect`
+ * made up (`NET3`) counts as none: Tidy may let it go.
  */
 export function physicalNetlist(project: Project, conn = computeConnectivity(project)): Map<string, { net: string; named: boolean }> {
   const byNet = new Map(conn.nets.map((n) => [n.id, n]))
@@ -1361,8 +1504,16 @@ export function physicalNetlist(project: Project, conn = computeConnectivity(pro
       out.set(pinKey(c.id, pin.pin), { net: net.name, named })
     }
   }
+  // An entry is where a net leaves for the sheet below: it stays on its net as a pin does.
+  for (const [key, id] of conn.sheetPinNet ?? []) {
+    const net = byNet.get(id)
+    if (net) out.set(`${ENTRY}${key}`, { net: net.name, named: net.named && !madeUp.has(net.id) })
+  }
   return out
 }
+
+/** How `physicalNetlist` keys a sheet symbol's entry. */
+const ENTRY = "entry:"
 
 /**
  * How two projects' netlists differ, pin for pin: the same pins together on every net, and every
@@ -1401,7 +1552,13 @@ function compareNetlists(
   after: Project,
 ): string[] {
   const refOf = new Map(after.components.map((c) => [c.id, c.ref]))
-  const pinName = (k: string) => `${refOf.get(k.slice(0, k.lastIndexOf(":"))) ?? "?"}.${k.slice(k.lastIndexOf(":") + 1)}`
+  const symbols = new Map((after.sheetSymbols ?? []).map((s) => [s.id, s]))
+  const entryName = (k: string) => {
+    const [, symbolId, pinId] = k.slice(ENTRY.length).split("|")
+    const symbol = symbols.get(symbolId)
+    return `the entry ${symbol?.pins.find((p) => p.id === pinId)?.name ?? "?"} of ${symbol?.name ?? "a sheet symbol"}`
+  }
+  const pinName = (k: string) => (k.startsWith(ENTRY) ? entryName(k) : `${refOf.get(k.slice(0, k.lastIndexOf(":"))) ?? "?"}.${k.slice(k.lastIndexOf(":") + 1)}`)
   const problems: string[] = []
   const forward = new Map<string, string>()
   const backward = new Map<string, string>()

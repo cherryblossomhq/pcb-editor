@@ -1,5 +1,5 @@
-import type { Box } from "../../lib/geometry"
-import { sheetPinGeometry, textBox, textWidth } from "../../model/labelShapes"
+import { sheetPinGeometry } from "../../model/labelShapes"
+import { SHEET_CAPTION_SIZE as CAPTION_SIZE, SHEET_NAME_SIZE, SHEET_TEXT_GAP as GAP } from "../../model/sheetSymbolShape"
 import type { SheetSymbol } from "../../model/types"
 import type { SchPalette } from "../theme"
 import type { PaintNode } from "./drawingPaint"
@@ -8,25 +8,10 @@ import type { PaintNode } from "./drawingPaint"
 // block's thin frame, its name in bold above it, and a line under it saying which page the sheet is and what is on it. Each entry
 // is a small arrow against the inside of the edge with its name beyond it, as both Altium and KiCad draw them (`sheetPinGeometry`).
 // The schematic editor renders this list as React elements and Sakura's pictures as SVG text, so what she sees is what is drawn.
+// Where the name and caption go is the model's (`model/sheetSymbolShape.ts`), which Tidy keeps clear of.
 
-/** The name's size above the symbol: a step up from a label's, as a heading. */
-export const SHEET_NAME_SIZE = 0.12
-const CAPTION_SIZE = 0.08
-/** The gap between the rectangle and the name above it, or the caption under it. */
-const GAP = 0.04
 const BORDER = 0.022
 const LINE = 0.012
-
-/** Where the name sits above the symbol, and the box it covers: picked as the symbol is, as a block is by its title. */
-export function sheetNameBox(sym: SheetSymbol): Box {
-  return textBox({ x: sym.x, y: sym.y + sym.h + GAP }, { x: 1, y: 1 }, false, textWidth(sym.name, SHEET_NAME_SIZE) * 1.05, SHEET_NAME_SIZE)
-}
-
-/** All a sheet symbol covers: its rectangle and the name above it (its entries are inside the rectangle). */
-export function sheetSymbolBox(sym: SheetSymbol): Box {
-  const name = sheetNameBox(sym)
-  return { minX: Math.min(sym.x, name.minX), minY: sym.y, maxX: Math.max(sym.x + sym.w, name.maxX), maxY: Math.max(sym.y + sym.h, name.maxY) }
-}
 
 export interface SheetSymbolState {
   selected?: boolean

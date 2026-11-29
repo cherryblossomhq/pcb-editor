@@ -1,10 +1,10 @@
 import { acquireBoard, type BoardLease } from "../../store/boardLease"
 import { projectApi } from "../../store/projectStore"
-import { commitHere, shownProject } from "../../store/sheetScope"
+import { onShownSheet, shownProject } from "../../store/sheetScope"
 import { isHierarchical } from "../../model/sheets"
 import type { Box } from "../../lib/geometry"
 import { parseProjectFile, serializeProject } from "../../model/projectFile"
-import { tidySchematic, type TidyResult } from "../../model/tidy"
+import { followNetNames, tidySchematic, type TidyResult } from "../../model/tidy"
 import type { Vec2 } from "../../model/types"
 import { toScreen, type ViewTransform } from "../viewport"
 import { selectionIds, uiApi } from "../../store/uiStore"
@@ -63,7 +63,8 @@ function selectedBlock(): string | undefined {
 /** Take a tidy's result into the project as one undo step, and tell the listeners. */
 function apply(blockId: string | undefined, result: TidyResult): TidyResult {
   if (result.changed) {
-    commitHere(() => result.project)
+    // On the sheet shown, with what the board named a net by following it where the sheet's new labels renamed it in the whole project.
+    projectApi().commit((p) => followNetNames(p, onShownSheet(() => result.project)(p)))
     // Wires, labels and ports are drawn anew, so only what is still there stays selected.
     const p = result.project
     const alive = new Set([

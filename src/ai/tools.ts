@@ -16,7 +16,7 @@ import { drawHint, narrowList, openList, smallViaNote, splitPourNote } from "./r
 import { edgeDistance, type PcbAnalysis } from "../model/pcb"
 import { blockPorts, readingOrder } from "../model/blockPorts"
 import { connectRail, netInfo } from "../model/tidy/nets"
-import { tidySchematic } from "../model/tidy"
+import { followNetNames, tidySchematic } from "../model/tidy"
 import { decouplingSummary } from "../model/decoupling"
 import { clearanceRuleRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
 import { batchCall, batchOutcome, MAX_BATCH, withBatch, type Batch } from "./batch"
@@ -2709,14 +2709,18 @@ function runOne(spec: ToolSpec, project: Project, input: ToolInput, prepared: un
   if (spec.name === "connect") return onSheet(spec, project, input, prepared, ctx, (p) => sheetOfPins(p, input))
   // The blocks' own sheet when they name one, else the sheet the editor shows: it was refused for want of a sheet seven times in a
   // week. With no editor (an assistant over MCP) and no blocks to go by, it still asks which sheet rather than tidy the root.
-  if (spec.name === "tidy_schematic") return onSheet(spec, project, input, prepared, ctx, (p) => {
-    const named = Array.isArray(input.blocks) ? input.blocks.map(String) : []
-    const sheets = new Set(named.map((n) => findBlock(p, n)).filter((b) => b !== undefined).map((b) => b.inst ?? ""))
-    if (sheets.size === 1) return [...sheets][0]
-    if (!ctx.sheet) return undefined
-    const r = shownUse(p, ctx)
-    return "error" in r ? r : r.use.path
-  })
+  if (spec.name === "tidy_schematic") {
+    const out = onSheet(spec, project, input, prepared, ctx, (p) => {
+      const named = Array.isArray(input.blocks) ? input.blocks.map(String) : []
+      const sheets = new Set(named.map((n) => findBlock(p, n)).filter((b) => b !== undefined).map((b) => b.inst ?? ""))
+      if (sheets.size === 1) return [...sheets][0]
+      if (!ctx.sheet) return undefined
+      const r = shownUse(p, ctx)
+      return "error" in r ? r : r.use.path
+    })
+    // What the board named a net by follows it where the tidied sheet's labels gave it a new name in the whole project.
+    return out.isError ? out : { ...out, project: followNetNames(project, out.project) }
+  }
   if (spec.name === "remove_wiring") return onSheet(spec, project, input, prepared, ctx, (p) => {
     if (Array.isArray(input.pins) && input.pins.length) return sheetOfPins(p, input)
     const r = shownUse(p, ctx)

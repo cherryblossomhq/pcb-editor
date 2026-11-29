@@ -50,6 +50,31 @@ export interface NetInfo {
   nets: Map<string, TidyNet>
   /** The connectivity it was read from. */
   conn: SchematicConnectivity
+  /** The names of the sheet symbols' entries on each net, by net id: names the net has from its entries alone, which Tidy never draws as labels of their own. */
+  entryNames: Map<string, Set<string>>
+}
+
+/** The names of the sheet symbols' entries on each net, by net id. */
+function entryNamesOf(project: Project, conn: SchematicConnectivity): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  if (!conn.sheetPinNet) return out
+  const symbols = new Map((project.sheetSymbols ?? []).map((s) => [s.id, s]))
+  for (const [key, id] of conn.sheetPinNet) {
+    const [, symbolId, pinId] = key.split("|")
+    const name = symbols.get(symbolId)?.pins.find((p) => p.id === pinId)?.name.trim()
+    if (name) (out.get(id) ?? out.set(id, new Set()).get(id)!).add(name)
+  }
+  return out
+}
+
+/**
+ * The name to type on a label of a net that only an entry names: the entry's (`SDA`, where the connectivity calls the net `/SDA`). An entry
+ * names its net as a label of its text on its sheet would, so a label of that text names it the same. Null for a net a label or port names.
+ */
+function entryName(net: SchematicConnectivity["nets"][number], names: Set<string> | undefined): string | null {
+  if (!names?.size || !net.named || net.label || net.power) return null
+  const sorted = [...names].sort(naturalCompare)
+  return sorted.find((n) => net.name === n || net.name.endsWith(`/${n}`)) ?? sorted[0]
 }
 
 const GROUND = /^(A|D|P|S|C)?GND([_-]?[A-Z0-9]*)?$|^GND[A-Z0-9_]*$|^VSS[A-Z0-9_]*$|^0V$|^GROUND$|^EARTH$|^CHASSIS[A-Z0-9_]*$/i
@@ -133,6 +158,7 @@ export function netInfo(project: Project): NetInfo {
   const byComp = new Map(project.components.map((c) => [c.id, c]))
   const portIds = new Set(project.components.filter((c) => findPart(c.partId)?.powerNet).map((c) => c.id))
   const madeUp = madeUpNets(conn)
+  const entryNames = entryNamesOf(project, conn)
   const kinds = new Map<string, Set<string>>()
   const ports = new Map<string, Set<string>>()
   /** The power symbols from KiCad on each net, by part, with the first one of each: what its ports are drawn as. */
@@ -166,12 +192,13 @@ export function netInfo(project: Project): NetInfo {
     // The name the net goes by in the editor, kept as it is: where a net has several names, Tidy
     // draws only this one and says which others it dropped.
     const base = baseName(byComp, pins)
+    const byEntry = entryName(net, entryNames.get(id))
     const made = !net.named || madeUp.has(id) || /^Net-\(.+\)$/.test(net.name) || net.name === base || (net.name.startsWith(`${base}_`) && /^\d+$/.test(net.name.slice(base.length + 1)))
     nets.set(id, {
       id,
       key: [...physical].sort()[0] ?? id,
       // What a label or port is typed to give the net its name: in a project named as KiCad names its nets, `NAME` for the net `/NAME`.
-      name: bareName(net),
+      name: byEntry ?? bareName(net),
       named: net.named,
       given: !made,
       madeUp: madeUp.has(id),
@@ -180,15 +207,16 @@ export function netInfo(project: Project): NetInfo {
       // A name Tidy made up says nothing of what the net is: the pins and ports on it do.
       // A net a local label names stays one: a power port in its place would name it NAME where KiCad names it /NAME.
       // A choice someone made for the net's name (`Project.netStyles`) wins over the rest.
+      // A net only an entry names stays labels too: a port in its place would give it a name of its own, as a local label's net.
       rail:
-        (!net.named && pins.length < 2) || net.label?.kind === "local" || net.label?.kind === "hierarchical"
+        (!net.named && pins.length < 2) || net.label?.kind === "local" || net.label?.kind === "hierarchical" || byEntry !== null
           ? null
           : styledRail(project.netStyles?.[bareName(net)], bareName(net), railOf(made && !ports.get(id)?.size ? "" : bareName(net), kinds.get(id) ?? new Set(), ports.get(id) ?? new Set())),
       pins,
       ...portOf(imported.get(id)),
     })
   }
-  return { pinNet, nets, conn }
+  return { pinNet, nets, conn, entryNames }
 }
 
 /**

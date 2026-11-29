@@ -5,7 +5,7 @@ import { blockFrames } from "../../model/blocks"
 import { drawingBounds } from "../../model/drawings"
 import { labelBox } from "../../model/labels"
 import { symbolsOnSheet, useAt } from "../../model/sheets"
-import { sheetSymbolBox } from "../../editor/schematic/sheetSymbolPaint"
+import { sheetSymbolBox } from "../../model/sheetSymbolShape"
 import type { Project } from "../../model/types"
 import { onBoard } from "../../model/partFlags"
 
