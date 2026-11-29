@@ -726,17 +726,25 @@ interface Island {
   comps: string[]
 }
 
-/** Wires, labels and ports that reach no part in `after` and didn't in `before`: what a one-block tidy left unhooked. */
+/**
+ * Wires, labels and ports that reach no part in `after` and didn't in `before`: what a one-block tidy left unhooked. What is drawn on a
+ * sheet symbol's entry reaches the sheet below, as `remove_wiring loose` reads it: the label a tidy gives an entry is never counted.
+ */
 function newlyLoose(before: Project, after: Project): TidyResult["loose"] {
   const count = (p: Project) => {
     const isl = drawnIslands(p)
     const byId = new Map(p.components.map((c) => [c.id, c]))
+    const entries = entriesHere(p)
+    const onEntry = entries.length ? touchesEntry(p, entries) : () => false
     const out = { wires: 0, labels: 0, ports: 0 }
     for (const root of new Set([...isl.components.keys(), ...isl.wires.keys(), ...isl.labels.keys()])) {
       const comps = [...(isl.components.get(root) ?? [])]
       if (comps.some((id) => isArranged(byId.get(id)!.partId))) continue
-      out.wires += (isl.wires.get(root) ?? []).length
-      out.labels += (isl.labels.get(root) ?? []).length
+      const wires = isl.wires.get(root) ?? []
+      const labels = isl.labels.get(root) ?? []
+      if (onEntry({ wires, labels, comps })) continue
+      out.wires += wires.length
+      out.labels += labels.length
       out.ports += comps.length
     }
     return out

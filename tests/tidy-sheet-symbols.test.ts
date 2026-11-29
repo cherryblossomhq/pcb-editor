@@ -155,7 +155,11 @@ describe("Tidy on a sheet with sheet symbols", () => {
   it("does the same for one block tidied on its own", () => {
     const { p, sym } = wiredByHand()
     const entry = sym.pins.find((q) => q.name === "SDA")!
-    const q = good(p, "tidy_schematic", { sheet: "/", blocks: ["BIAS"] })
+    const out = runTool(p, "tidy_schematic", { sheet: "/", blocks: ["BIAS"] }, { standalone: true })
+    expect(out.isError, out.result).toBe(false)
+    // The label it gives the entry reaches the sheet below: not drawing that reaches no part, for remove_wiring loose to delete.
+    expect(out.result).not.toMatch(/reach(es)? no part/)
+    const q = out.project
     expect(labelsAt(q, entry).map((l) => l.name)).toEqual(["SDA"])
     expect(nets(q, true)).toEqual(nets(p, true))
     expectClearOfSymbols(q)
