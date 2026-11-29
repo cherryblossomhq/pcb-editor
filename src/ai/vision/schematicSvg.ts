@@ -116,7 +116,7 @@ function kicadSymbol(c: ComponentInstance, part: PartDef, color: string, transfo
   return out
 }
 
-function symbol(c: ComponentInstance, part: PartDef): string {
+export function symbol(c: ComponentInstance, part: PartDef): string {
   const power = powerNetName(c, part)
   const color = power ? sch.power : sch.outline
   // The symbol is turned, then mirrored: `x` flips top to bottom, `y` left to right.
