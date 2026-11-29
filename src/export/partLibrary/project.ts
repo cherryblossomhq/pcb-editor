@@ -3,8 +3,7 @@ import { customPartId, registerProjectParts } from "../../model/customParts"
 import { libraryFootprint } from "../../model/footprintLibrary"
 import { draftFromIndexPart } from "../../model/indexPart"
 import { schematicBounds } from "../../model/instances"
-import { kid, kids, numAt, parseSexpr, type List } from "../../model/kicad/board/sexpr"
-import { readLibSymbol } from "../../model/kicad/schematic/read"
+import { librarySymbolsOf } from "../../model/kicad/schematic/libraries"
 import { drawingFromLib, resolveLibSymbol, specFromSymbol } from "../../model/kicad/schematic/symbols"
 import type { LibSymbol } from "../../model/kicad/schematic/types"
 import { findPart, unitTwinId } from "../../model/library"
@@ -58,17 +57,17 @@ const props = (part: PartIndexPart): Record<string, string> => ({
   ...(part.lcsc ? { lcsc: part.lcsc } : {}),
 })
 
-/** Every symbol of KiCad symbol files, by name. */
+/** Every symbol of KiCad symbol files, by name; a text that isn't a symbol library adds none. */
 function librarySymbols(texts: string[]): Map<string, LibSymbol> {
   const out = new Map<string, LibSymbol>()
   for (const text of texts) {
-    const root = parseSexpr(text).find((n): n is List => Array.isArray(n))
-    if (!root) continue
-    const stamp = numAt(kid(root, "version"), 1) || null
-    for (const node of kids(root, "symbol")) {
-      const lib = readLibSymbol(node, stamp)
-      out.set(lib.name, lib)
+    let symbols: Map<string, LibSymbol>
+    try {
+      symbols = librarySymbolsOf(text)
+    } catch {
+      continue
     }
+    for (const [name, lib] of symbols) out.set(name, lib)
   }
   return out
 }

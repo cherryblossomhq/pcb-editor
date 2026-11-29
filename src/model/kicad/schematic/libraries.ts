@@ -168,12 +168,7 @@ export class SymbolLibraries {
         const sym = readKicadSchematic(`(kicad_sch (version ${LIB_STAMP}) (lib_symbols ${names.map((n) => legacyPartToSymbolText(lib.byName.get(n)!, n)).join(" ")}))`)
         got = { symbols: new Map(sym.schematic.libSymbols.map((s) => [s.name, s])) }
       } else {
-        const text = typeof data === "string" ? data : new TextDecoder().decode(data)
-        const root = parseSexpr(text).find((n): n is List => Array.isArray(n) && n[0] === "kicad_symbol_lib")
-        if (!root) throw new Error("it has no (kicad_symbol_lib ...) list, so it is not a KiCad symbol library")
-        const version = Number(strAt(kid(root, "version"), 1))
-        const stamp = Number.isFinite(version) ? version : null
-        got = { symbols: new Map(kids(root, "symbol").map((s) => readLibSymbol(s, stamp)).map((s) => [s.name, s])) }
+        got = { symbols: librarySymbolsOf(typeof data === "string" ? data : new TextDecoder().decode(data)) }
       }
     } catch (e) {
       got = { error: e instanceof Error ? e.message : String(e) }
@@ -257,3 +252,12 @@ export class SymbolLibraries {
 }
 
 export const isMiss = (x: FoundLibSymbol | LibraryMiss): x is LibraryMiss => "libId" in x
+
+/** A `.kicad_sym` library's symbols, by name. Throws when the text is not a KiCad symbol library. */
+export function librarySymbolsOf(text: string): Map<string, LibSymbol> {
+  const root = parseSexpr(text).find((n): n is List => Array.isArray(n) && n[0] === "kicad_symbol_lib")
+  if (!root) throw new Error("it has no (kicad_symbol_lib ...) list, so it is not a KiCad symbol library")
+  const version = Number(strAt(kid(root, "version"), 1))
+  const stamp = Number.isFinite(version) ? version : null
+  return new Map(kids(root, "symbol").map((s) => readLibSymbol(s, stamp)).map((s) => [s.name, s]))
+}
