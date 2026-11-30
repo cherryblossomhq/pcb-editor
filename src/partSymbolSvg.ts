@@ -100,7 +100,7 @@ export function partSymbolSvg(text: string | string[], { name, title }: { name?:
     const hh = h + 2 * m
     const id = `ps${Math.abs(hashOf(title + name))}`
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${num(x)} ${num(y)} ${num(w)} ${num(hh)}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMid meet" class="h-full max-h-72 w-auto max-w-full">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${num(x)} ${num(y)} ${num(w)} ${num(hh)}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMid meet" class="h-full w-full" style="max-height:${Math.round(hh * 120)}px">` +
       `<title>${esc(title)}</title>` +
       (cropped ? `<clipPath id="${id}"><rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(hh)}"/></clipPath>` : "") +
       `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(hh)}" rx="0.05" fill="${SCH_LIGHT.paper}"/>` +
