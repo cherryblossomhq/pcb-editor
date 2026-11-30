@@ -250,12 +250,13 @@ function editPage(project: Project, use: SheetUse, input: ToolInput): { project:
     else {
       const asDrawn = fitSheetPaper(next, use.path)
       const packed = packOntoSmallerPage(next, use.path)
-      next = packed ?? asDrawn
+      next = packed && "project" in packed ? packed.project : asDrawn
       const size = paperName(paperOf(next, use.sheet))
       done.push(
-        packed
+        packed && "project" in packed
           ? `the blocks packed onto ${size} in the order they are read (as drawn they needed ${paperName(paperOf(asDrawn, use.sheet))}), the page placed around them; frames now: ${blockFrames(sheetView(next, use.path)).map((f) => `${f.name} x ${f.box.minX} to ${f.box.maxX}, y ${f.box.minY} to ${f.box.maxY}`).join("; ")}`
-          : `page fitted to the drawing: ${size}`,
+          : // Why the blocks stayed where they are, so the fix is the right one (a part to group, not a block to split).
+            `page fitted to the drawing: ${size}${packed ? ` (the blocks were not packed onto a smaller page: ${packed.why})` : ""}`,
       )
     }
   }

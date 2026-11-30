@@ -133,4 +133,19 @@ describe("arrange_blocks", () => {
     const again = runTool(fitted.project, "edit_sheet", { fit_page: true }, { standalone: true })
     expect(again.result).toContain("page fitted to the drawing: A4")
   })
+
+  it("fit_page packs nothing when moving the blocks would leave a part behind, inside a frame included, and says which", () => {
+    const p = example("node")
+    const wide = arrange(p, { rows: [framesInReadingOrder(blockFrames(p)).map((f) => f.name)] }).project
+    // A part taken out of its block stays where it is, inside the frame it was in: moving that frame would leave it there.
+    const block = [...wide.blocks!].sort((a, b) => b.components.length - a.components.length)[0]
+    const loose = wide.components.find((c) => c.id === block.components[0])!
+    const ungrouped: Project = { ...wide, blocks: wide.blocks!.map((b) => (b.id === block.id ? { ...b, components: b.components.slice(1) } : b)) }
+    const fitted = runTool(ungrouped, "edit_sheet", { fit_page: true }, { standalone: true })
+    expect(fitted.isError, fitted.result).toBe(false)
+    expect(fitted.result).toContain("not packed onto a smaller page")
+    expect(fitted.result).toContain(`${loose.ref} (in no block)`)
+    expect(paperOf(fitted.project).size).not.toBe("A4")
+    expect(fitted.project.components.map((c) => c.sch)).toEqual(ungrouped.components.map((c) => c.sch))
+  })
 })
