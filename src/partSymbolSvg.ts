@@ -4,6 +4,7 @@ import type { LibSymbol } from "./model/kicad/schematic/types"
 import { drawingPinsOf, drawnPart, symbolOf } from "./model/symbolDrawing"
 import type { ComponentInstance, PartDef } from "./model/types"
 import { symbol } from "./ai/vision/schematicSvg"
+import { esc, n } from "./ai/vision/svg"
 import { SCH_LIGHT } from "./editor/theme"
 
 /**
@@ -25,8 +26,6 @@ export interface PartSymbolPicture {
 /** More pins than this in the unit and only the top of the symbol is drawn, large enough to read. */
 export const CROP_ABOVE_PINS = 100
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-const num = (v: number) => String(Math.round(v * 1000) / 1000)
 
 /** The symbol the page is about: the one named (the part after the library's `Lib:`), else the one that draws something. */
 function pick(all: Map<string, LibSymbol>, name: string | undefined): LibSymbol | undefined {
@@ -45,7 +44,7 @@ export function partSymbolSvg(text: string | string[], { name, title }: { name?:
     for (const t of Array.isArray(text) ? text : [text]) for (const [k, v] of symbolsInText(t)) all.set(k, v)
     const wanted = pick(all, name)
     if (!wanted) return null
-    const resolved = resolveLibSymbol(wanted, (n) => all.get(n))
+    const resolved = resolveLibSymbol(wanted, (key) => all.get(key))
     const { drawing } = drawingFromLib(resolved)
     if (!drawing.pins.length) return null
     const drawn = drawnPart(drawing)
@@ -89,10 +88,10 @@ export function partSymbolSvg(text: string | string[], { name, title }: { name?:
     const hh = h + 2 * m
     const id = `ps${Math.abs(hashOf(title + name))}`
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${num(x)} ${num(y)} ${num(w)} ${num(hh)}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMid meet" class="h-full w-full" style="max-height:${Math.round(hh * 120)}px">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(x)} ${n(y)} ${n(w)} ${n(hh)}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMid meet" class="h-full w-full" style="max-height:${Math.round(hh * 120)}px">` +
       `<title>${esc(title)}</title>` +
-      (cropped ? `<clipPath id="${id}"><rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(hh)}"/></clipPath>` : "") +
-      `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(hh)}" rx="0.05" fill="${SCH_LIGHT.paper}"/>` +
+      (cropped ? `<clipPath id="${id}"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(hh)}"/></clipPath>` : "") +
+      `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(hh)}" rx="0.05" fill="${SCH_LIGHT.paper}"/>` +
       `<g${cropped ? ` clip-path="url(#${id})"` : ""}><g transform="scale(1,-1)">${body}</g></g></svg>`
     return { svg, pins, cropped }
   } catch {

@@ -35,6 +35,18 @@ export const DOWNLOAD_RESTRICTED_LICENCES = false
  */
 export const ANY_SOURCE: DownloadRules = { easyeda: true, kicad: true }
 
+/**
+ * What one licence says about passing a piece on: a refusal with its reason (`what` says how the reason names the piece: "Its symbol is",
+ * "Its symbol's source reserves"), or null when the licence allows it (or when restricted ones are allowed, `DOWNLOAD_RESTRICTED_LICENCES`).
+ */
+function checkLicence(license: string, what: { is: string; reserves: string }): DownloadPolicy | null {
+  if (DOWNLOAD_RESTRICTED_LICENCES) return null
+  if (nonCommercial(license)) return { allowed: false, reason: `${what.is} under ${license}, which does not allow commercial use.` }
+  if (noDerivatives(license)) return { allowed: false, reason: `${what.is} under ${license}, which does not allow changed copies.` }
+  if (allRightsReserved(license)) return { allowed: false, reason: `${what.reserves} all rights (${license}): it may be shown, not copied.` }
+  return null
+}
+
 /** Whether the part may be offered as a download, and why not when it may not. */
 export function downloadPolicy(source: PartLibrarySource, rules: DownloadRules = ANY_SOURCE): DownloadPolicy {
   if (source.origin) return originPolicy(source.origin, rules)
@@ -48,12 +60,10 @@ export function downloadPolicy(source: PartLibrarySource, rules: DownloadRules =
     source.kicad?.base?.license,
     source.kicad?.footprint?.license,
   ].filter((l): l is string => !!l)
-  const nc = DOWNLOAD_RESTRICTED_LICENCES ? undefined : licences.find(nonCommercial)
-  if (nc) return { allowed: false, reason: `Its only source is under ${nc}, which does not allow commercial use.` }
-  const nd = DOWNLOAD_RESTRICTED_LICENCES ? undefined : licences.find(noDerivatives)
-  if (nd) return { allowed: false, reason: `Its only source is under ${nd}, which does not allow changed copies.` }
-  const reserved = DOWNLOAD_RESTRICTED_LICENCES ? undefined : licences.find(allRightsReserved)
-  if (reserved) return { allowed: false, reason: `Its only source reserves all rights (${reserved}): it may be shown, not copied.` }
+  for (const l of licences) {
+    const refused = checkLicence(l, { is: "Its only source is", reserves: "Its only source reserves" })
+    if (refused) return refused
+  }
   if (!licences.length && !DOWNLOAD_WITHOUT_LICENCE) return { allowed: false, reason: "Its source states no licence, so it is shown, not passed on." }
   return { allowed: true }
 }
@@ -67,10 +77,8 @@ function originPolicy(origin: NonNullable<PartLibrarySource["origin"]>, rules: D
       if (DOWNLOAD_WITHOUT_LICENCE) continue
       return { allowed: false, reason: `Its ${what}'s source states no licence, so it is shown, not passed on.` }
     }
-    if (DOWNLOAD_RESTRICTED_LICENCES) continue
-    if (nonCommercial(l)) return { allowed: false, reason: `Its ${what} is under ${l}, which does not allow commercial use.` }
-    if (noDerivatives(l)) return { allowed: false, reason: `Its ${what} is under ${l}, which does not allow changed copies.` }
-    if (allRightsReserved(l)) return { allowed: false, reason: `Its ${what}'s source reserves all rights (${l}): it may be shown, not copied.` }
+    const refused = checkLicence(l, { is: `Its ${what} is`, reserves: `Its ${what}'s source reserves` })
+    if (refused) return refused
   }
   return { allowed: true }
 }
