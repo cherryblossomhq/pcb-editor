@@ -261,3 +261,14 @@ export function librarySymbolsOf(text: string): Map<string, LibSymbol> {
   const stamp = Number.isFinite(version) ? version : null
   return new Map(kids(root, "symbol").map((s) => readLibSymbol(s, stamp)).map((s) => [s.name, s]))
 }
+
+/** The symbols of a library text, by name: a `.kicad_sym` library's, or the bare `(symbol ...)` lists of a schematic's cache. Never throws for
+ *  a text with neither: it has no symbols. Here, beside the importer's own readers, so a page module needs no import of the board parser. */
+export function symbolsInText(text: string): Map<string, LibSymbol> {
+  const root = parseSexpr(text)
+  const lib = root.find((n): n is List => Array.isArray(n) && n[0] === "kicad_symbol_lib")
+  const version = lib ? Number(strAt(kid(lib, "version"), 1)) : NaN
+  const stamp = Number.isFinite(version) ? version : null
+  const nodes = lib ? kids(lib, "symbol") : root.filter((n): n is List => Array.isArray(n) && n[0] === "symbol")
+  return new Map(nodes.map((s) => readLibSymbol(s, stamp)).map((s) => [s.name, s]))
+}

@@ -1,6 +1,5 @@
 import { drawingFromLib, resolveLibSymbol } from "./model/kicad/schematic/symbols"
-import { kids, parseSexpr, strAt, type List } from "./model/kicad/board/sexpr"
-import { readLibSymbol } from "./model/kicad/schematic/read"
+import { symbolsInText } from "./model/kicad/schematic/libraries"
 import type { LibSymbol } from "./model/kicad/schematic/types"
 import { drawingPinsOf, drawnPart, symbolOf } from "./model/symbolDrawing"
 import type { ComponentInstance, PartDef } from "./model/types"
@@ -29,16 +28,6 @@ export const CROP_ABOVE_PINS = 100
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 const num = (v: number) => String(Math.round(v * 1000) / 1000)
 
-/** The symbols of a library text, by name: a `.kicad_sym` library's, or the bare `(symbol ...)` lists of a schematic's cache. */
-function symbolsOf(text: string): Map<string, LibSymbol> {
-  const root = parseSexpr(text)
-  const lib = root.find((n): n is List => Array.isArray(n) && n[0] === "kicad_symbol_lib")
-  const version = lib ? Number(strAt(kids(lib, "version")[0], 1)) : NaN
-  const stamp = Number.isFinite(version) ? version : null
-  const nodes = lib ? kids(lib, "symbol") : root.filter((n): n is List => Array.isArray(n) && n[0] === "symbol")
-  return new Map(nodes.map((s) => readLibSymbol(s, stamp)).map((s) => [s.name, s]))
-}
-
 /** The symbol the page is about: the one named (the part after the library's `Lib:`), else the one that draws something. */
 function pick(all: Map<string, LibSymbol>, name: string | undefined): LibSymbol | undefined {
   const bare = (name ?? "").split(":").filter(Boolean).pop()
@@ -53,7 +42,7 @@ export function partSymbolSvg(text: string | string[], { name, title }: { name?:
   try {
     // A symbol that extends another comes with the file of the one it extends: both are read, and the symbol that nothing extends is drawn.
     const all = new Map<string, LibSymbol>()
-    for (const t of Array.isArray(text) ? text : [text]) for (const [k, v] of symbolsOf(t)) all.set(k, v)
+    for (const t of Array.isArray(text) ? text : [text]) for (const [k, v] of symbolsInText(t)) all.set(k, v)
     const wanted = pick(all, name)
     if (!wanted) return null
     const resolved = resolveLibSymbol(wanted, (n) => all.get(n))
