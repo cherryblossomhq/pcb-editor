@@ -31,6 +31,10 @@ function sourceWords(part: PartIndexPart): string {
 }
 
 /** Where each piece of a download came from, by format and by what the writer did with it. */
+/** Where the 3D model is: in a KiCad download that carries the file, a link otherwise. */
+const modelWords = (model: NonNullable<PartLibrarySource["model"]>, format: PartLibraryFormat) =>
+  model.file && format === "kicad" ? `${model.name}, in this download (the \`.3dshapes\` folder; also at ${model.url})` : `${model.name}, not in this download: ${model.url}`
+
 export function piecesOf(
   source: PartLibrarySource,
   format: PartLibraryFormat,
@@ -56,7 +60,7 @@ export function piecesOf(
       ...(original ? { changed: "Its Footprint field names the footprint in this download." } : { changed: how.symbol === "kicad" ? `Written as ${into} files by Cherry Blossom.` : `The pin names, numbers and kinds are the source's; ${into} files written by Cherry Blossom.` }),
     })
     pieces.push({ what: "Footprint", from: footprint.from, license: footprint.license, credit: footprint.credit, ...(original ? {} : { changed: `Converted to ${into} by Cherry Blossom.` }) })
-    if (source.model) pieces.push({ what: "3D model", from: `${source.model.name}, not in this download: ${source.model.url}`, license: source.model.license, credit: /CC-BY-SA-4\.0/.test(source.model.license ?? "") ? KICAD_CREDIT : "" })
+    if (source.model) pieces.push({ what: "3D model", from: modelWords(source.model, format), license: source.model.license, credit: /CC-BY-SA-4\.0/.test(source.model.license ?? "") ? KICAD_CREDIT : "" })
     return pieces
   }
   if (how.kicadFiles === "original") {
@@ -78,7 +82,7 @@ export function piecesOf(
       changed: `Converted to ${into} by Cherry Blossom.`,
     })
   }
-  if (source.model) pieces.push({ what: "3D model", from: `${source.model.name}, not in this download: ${source.model.url}`, license: source.model.license, credit: part.source === "kicad" ? KICAD_CREDIT : credit })
+  if (source.model) pieces.push({ what: "3D model", from: modelWords(source.model, format), license: source.model.license, credit: part.source === "kicad" ? KICAD_CREDIT : credit })
   return pieces
 }
 

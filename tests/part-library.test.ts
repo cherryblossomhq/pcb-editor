@@ -292,6 +292,25 @@ describe("KiCad", () => {
     ])
   })
 
+  it("carries the 3D model's STEP file when the source gives it, in a .3dshapes folder, and says so in the README; other formats keep the link", async () => {
+    const source = kicadSource("Regulator_Linear:AMS1117-3.3")
+    const file = new TextEncoder().encode("ISO-10303-21; END-ISO-10303-21;")
+    const withFile = { ...source, model: { ...source.model!, file } }
+    const lib = await partLibrary(withFile, "kicad")
+    expect(lib.files["AMS1117-3.3.3dshapes/SOT-223.step"]).toBe(file)
+    expect(lib.files["README.md"]).toContain("SOT-223.step, in this download")
+    expect(lib.files["README.md"]).not.toContain("not in this download")
+    expect(lib.notes.join(" ")).toContain("AMS1117-3.3.3dshapes/SOT-223.step")
+    const zip = await JSZip.loadAsync((await partLibraryZip(withFile, "kicad")).bytes)
+    expect(Object.keys(zip.files)).toContain("AMS1117-3.3-kicad/AMS1117-3.3.3dshapes/SOT-223.step")
+    // Without the file it stays a link, as before; and the other formats never carry it.
+    const link = await partLibrary(source, "kicad")
+    expect(Object.keys(link.files).some((f) => f.includes("3dshapes"))).toBe(false)
+    expect(link.files["README.md"]).toContain("not in this download")
+    const altium = await partLibrary(withFile, "altium")
+    expect(Object.keys(altium.files).some((f) => f.includes("3dshapes"))).toBe(false)
+  })
+
   it("is the editor's export cut down to the symbol and footprint for a supplier's record, which KiCad's readers read back whole", async () => {
     for (const lcsc of ["C6186", "C8734", "C15483"]) {
       const source = supplierSource(lcsc)

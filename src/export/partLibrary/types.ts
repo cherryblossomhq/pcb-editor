@@ -20,13 +20,15 @@ export interface KicadLibraryFile {
   url?: string | null
 }
 
-/** A 3D model the part names, as a link: the downloads carry no model file (see the README). */
+/** A 3D model the part names, as a link; a KiCad download carries the file too when `file` is given (see the README). */
 export interface ModelLink {
   /** The file's name, `SOT-223.step`. */
   name: string
   /** Where to get it. */
   url: string
   license: string | null
+  /** The STEP file itself, for a KiCad download to carry: the website gives it only when it is small enough for a function's response. */
+  file?: Uint8Array
 }
 
 /** Where a piece of a download came from when it isn't the part record's own (the board corpus's pick for the part). */

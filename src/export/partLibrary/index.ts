@@ -15,7 +15,7 @@ import { PART_LIBRARY_FORMATS, type DownloadRules, type PartLibrary, type PartLi
 // - EAGLE: `<name>.lbr`, written here (`eagle.ts`): the editor has no other EAGLE writer.
 //
 // Each comes with a README of where every piece came from and its licence. A part whose source doesn't allow passing it on changed
-// (non-commercial, no-derivatives) is refused (`policy.ts`). 3D models are links in the README, not files.
+// (non-commercial, no-derivatives) is refused (`policy.ts`). 3D models are links in the README; a KiCad download carries the STEP file too when the source gives it (`model.file`).
 
 export { ANY_SOURCE, DOWNLOAD_RESTRICTED_LICENCES, DOWNLOAD_WITHOUT_LICENCE, downloadPolicy, nonCommercial, noDerivatives, type DownloadPolicy } from "./policy"
 export { DRAWN_SYMBOL_WORDS, KICAD_CREDIT } from "./readme"
@@ -71,11 +71,17 @@ export async function partLibrary(source: PartLibrarySource, format: PartLibrary
   switch (format) {
     case "kicad": {
       const k = await kicadLibraryFiles(source, one, lib)
-      files = k.files
+      files = { ...k.files }
       notes.push(...k.notes)
       kicadFiles = k.kind
       extra = { footprint: k.footprint, kicadOriginal: k.kind === "original" }
       if (k.kind === "original") notes.splice(0, notes.length, ...k.notes)
+      // The model goes in a folder of its own next to the library, as KiCad's own 3D libraries keep theirs.
+      if (source.model?.file) {
+        const name = safeName(source.model.name)
+        files[`${lib}.3dshapes/${name}`] = source.model.file
+        notes.push(`The footprint's 3D model is \`${lib}.3dshapes/${name}\`: in the footprint editor, Footprint Properties > 3D Models > add it, if the footprint doesn't name it already.`)
+      }
       break
     }
     case "altium": {
