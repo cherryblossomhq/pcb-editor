@@ -8,6 +8,7 @@ import { projectApi } from "../store/projectStore"
 import { uiApi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { LayerSelect, LengthInput, Section, switchRow } from "../ui/form"
+import { Select } from "../ui/select"
 import { MIXED } from "./shapeInspector"
 import { fontNotes, textFacts, textLayerGroups, textRowText } from "./textInspector"
 
@@ -54,28 +55,30 @@ function TextFields({ texts, project }: { texts: WorldText[]; project: Project }
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Across">
-          <select className="field h-8" aria-label="Horizontal justification" value={f.hj === MIXED ? "" : String(f.hj)} onChange={(e) => e.target.value !== "" && edit({ hj: e.target.value === "-1" ? "left" : e.target.value === "1" ? "right" : null })}>
-            {f.hj === MIXED && (
-              <option value="" disabled>
-                Mixed
-              </option>
-            )}
-            <option value="-1">Left</option>
-            <option value="0">Centre</option>
-            <option value="1">Right</option>
-          </select>
+          <Select
+            aria-label="Horizontal justification"
+            value={String(f.hj)}
+            placeholder="Mixed"
+            options={[
+              { value: "-1", label: "Left" },
+              { value: "0", label: "Centre" },
+              { value: "1", label: "Right" },
+            ]}
+            onValueChange={(j) => edit({ hj: j === "-1" ? "left" : j === "1" ? "right" : null })}
+          />
         </Field>
         <Field label="Down">
-          <select className="field h-8" aria-label="Vertical justification" value={f.vj === MIXED ? "" : String(f.vj)} onChange={(e) => e.target.value !== "" && edit({ vj: e.target.value === "-1" ? "top" : e.target.value === "1" ? "bottom" : null })}>
-            {f.vj === MIXED && (
-              <option value="" disabled>
-                Mixed
-              </option>
-            )}
-            <option value="-1">Top</option>
-            <option value="0">Centre</option>
-            <option value="1">Bottom</option>
-          </select>
+          <Select
+            aria-label="Vertical justification"
+            value={String(f.vj)}
+            placeholder="Mixed"
+            options={[
+              { value: "-1", label: "Top" },
+              { value: "0", label: "Centre" },
+              { value: "1", label: "Bottom" },
+            ]}
+            onValueChange={(j) => edit({ vj: j === "-1" ? "top" : j === "1" ? "bottom" : null })}
+          />
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-2">

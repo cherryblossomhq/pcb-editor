@@ -8,6 +8,7 @@ import { projectApi } from "../store/projectStore"
 import { uiApi, useUi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { LayerSelect, LengthInput, Row, Section, switchRow, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { DASH_OPTIONS, MIXED, landUsers, layerGroups, selectedLandIndices, shapeFacts, shapeRowText, sizeText, type ShapeFacts } from "./shapeInspector"
 
 /** What an edit of drawings does: change them, move them, remove them. Each is one undo step. */
@@ -36,18 +37,7 @@ function ShapeFields({ shapes, edits, frameNote }: { shapes: BoardShape[]; edits
           <LengthInput min={0} value={f.width === MIXED ? null : f.width} optional placeholder={f.width === MIXED ? "Mixed" : undefined} onCommit={(v) => v !== null && edits.patch({ width: v })} />
         </Field>
         <Field label="Dash">
-          <select className="field h-8" aria-label="Dash" value={f.dash === MIXED ? "" : f.dash} onChange={(e) => edits.patch({ dash: (e.target.value || null) as ShapeDash | null })}>
-            {f.dash === MIXED && (
-              <option value="" disabled>
-                Mixed
-              </option>
-            )}
-            {DASH_OPTIONS.map((d) => (
-              <option key={d.value} value={d.value}>
-                {d.label}
-              </option>
-            ))}
-          </select>
+          <Select aria-label="Dash" value={f.dash} placeholder="Mixed" options={DASH_OPTIONS} onValueChange={(d) => edits.patch({ dash: (d || null) as ShapeDash | null })} />
         </Field>
       </div>
       {f.allClosed && switchRow("Filled", "Filled solid, as well as outlined by the stroke", f.fill, (fill) => edits.patch({ fill }))}

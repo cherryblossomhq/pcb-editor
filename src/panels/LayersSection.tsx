@@ -9,6 +9,7 @@ import { projectApi } from "../store/projectStore"
 import { copperShown, useUi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { CommitInput, Group, LengthInput, Row, Section } from "../ui/form"
+import { Select } from "../ui/select"
 
 // X1: the board's copper layers and its stackup, as the Inspector edits them. A board has two to 32 copper layers (KiCad's range, an even number of them in the files
 // KiCad 9 writes); each can be named and told what it is for, and the stackup rows (thicknesses and materials) can be written out for the layers and edited.
@@ -54,13 +55,12 @@ export function LayersSection({ project }: { project: Project }) {
     <Section title="Copper layers" id="copper-layers" action={<span className="text-[12px] text-ink-3">{stack.length}</span>}>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Layers">
-          <select className="field h-8" aria-label="Number of copper layers" value={wanted} onChange={(e) => setPending(Number(e.target.value))}>
-            {[...new Set([...counts, stack.length])].sort((a, b) => a - b).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Number of copper layers"
+            value={String(wanted)}
+            options={[...new Set([...counts, stack.length])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))}
+            onValueChange={(n) => setPending(Number(n))}
+          />
         </Field>
         {wanted !== stack.length && (
           <div className="flex items-end gap-1.5">
@@ -97,13 +97,13 @@ export function LayersSection({ project }: { project: Project }) {
                 {copperShown({ layers, hiddenCopper }, l) ? <Eye size={14} /> : <EyeOff size={14} />}
               </button>
               <CommitInput ariaLabel={`Name of copper layer ${i + 1}`} value={project.board.stack?.copper[i]?.label ?? ""} placeholder={layerLabel({}, l)} onCommit={(v) => commit((p) => setCopperLayer(p, l, { label: v }))} className="min-w-0 flex-1" />
-              <select aria-label={`Type of copper layer ${i + 1}`} className="field h-8 w-[84px] shrink-0" value={layerType(project.board, l)} onChange={(e) => commit((p) => setCopperLayer(p, l, { type: e.target.value as CopperLayerType }))}>
-                {TYPES.map((t) => (
-                  <option key={t.value} value={t.value} title={t.title}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+              <Select
+                aria-label={`Type of copper layer ${i + 1}`}
+                className="w-[84px] shrink-0"
+                value={layerType(project.board, l)}
+                options={TYPES}
+                onValueChange={(type) => commit((p) => setCopperLayer(p, l, { type: type as CopperLayerType }))}
+              />
               {n > 0 && (
                 <span className="w-9 shrink-0 whitespace-nowrap text-right text-[11px] text-ink-3" title={`${n} traces on this layer`}>
                   {n}
@@ -176,11 +176,15 @@ function StackupEditor({ project }: { project: Project }) {
           <CommitInput ariaLabel="Copper finish" value={stack?.finish ?? ""} placeholder="not set" onCommit={(v) => commit((p) => setStackSettings(p, { finish: v.trim() || undefined }))} />
         </Field>
         <Field label="Edge connector">
-          <select className="field h-8" value={stack?.edgeConnector ?? "none"} onChange={(e) => commit((p) => setStackSettings(p, { edgeConnector: e.target.value === "none" ? undefined : (e.target.value as "yes" | "bevelled") }))}>
-            <option value="none">None</option>
-            <option value="yes">Edge connector</option>
-            <option value="bevelled">Bevelled</option>
-          </select>
+          <Select
+            value={stack?.edgeConnector ?? "none"}
+            options={[
+              { value: "none", label: "None" },
+              { value: "yes", label: "Edge connector" },
+              { value: "bevelled", label: "Bevelled" },
+            ]}
+            onValueChange={(e) => commit((p) => setStackSettings(p, { edgeConnector: e === "none" ? undefined : (e as "yes" | "bevelled") }))}
+          />
         </Field>
       </div>
       <label className="flex items-center gap-2 text-[12.5px]">

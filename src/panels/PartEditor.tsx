@@ -17,6 +17,7 @@ import { projectApi, useProjectStore } from "../store/projectStore"
 import { uiApi, useUi } from "../store/uiStore"
 import { Button, Field, IconButton, Segmented } from "../ui/controls"
 import { dropdownOpen } from "../ui/keys"
+import { Select } from "../ui/select"
 import { lcscNumber, ModelControls } from "./ModelSection"
 import { listed, removeProjectParts } from "./partActions"
 
@@ -112,6 +113,8 @@ const SIDES: PinSide[] = ["left", "right", "top", "bottom"]
 const COMMON_PARAMS = ["mpn", "manufacturer", "datasheet", "value", "lcsc", "package", "tolerance", "voltage", "power"]
 
 const symbolLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ")
+
+const PIN_SIDES = [{ value: "", label: "Auto" }, ...SIDES.map((s) => ({ value: s, label: symbolLabel(s) }))]
 
 const isUrl = (v: string) => /^https?:\/\/\S+$/i.test(v.trim())
 
@@ -450,13 +453,12 @@ function GeneralTab({ form, set, drawn }: { form: Form; set: (patch: Partial<For
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Category">
-          <select className="field h-8" value={form.category} onChange={(e) => set({ category: e.target.value as PartCategory })} aria-label="Category">
-            {(drawn ? CATEGORIES : CUSTOM_CATEGORIES).map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Category"
+            value={form.category}
+            options={(drawn ? CATEGORIES : CUSTOM_CATEGORIES).map((c) => ({ value: c, label: c }))}
+            onValueChange={(c) => set({ category: c as PartCategory })}
+          />
         </Field>
         <Field label="Designator prefix" hint="R, C, U, J...: parts are numbered after it">
           <input className="field mono h-8" value={form.refPrefix} onChange={(e) => set({ refPrefix: e.target.value.toUpperCase() })} aria-label="Designator prefix" />
@@ -464,14 +466,12 @@ function GeneralTab({ form, set, drawn }: { form: Form; set: (patch: Partial<For
       </div>
       {!drawn && (
         <Field label="Symbol" hint={form.symbol ? "A discrete symbol finds its pins by name (A and K, + and -, G, D and S)" : "A box with the pins on the sides the Pins tab gives them"}>
-          <select className="field h-8" value={form.symbol} onChange={(e) => set({ symbol: e.target.value })} aria-label="Symbol">
-            <option value="">Box</option>
-            {Object.keys(CUSTOM_SYMBOLS).map((s) => (
-              <option key={s} value={s}>
-                {symbolLabel(s)}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Symbol"
+            value={form.symbol}
+            options={[{ value: "", label: "Box" }, ...Object.keys(CUSTOM_SYMBOLS).map((s) => ({ value: s, label: symbolLabel(s) }))]}
+            onValueChange={(symbol) => set({ symbol })}
+          />
         </Field>
       )}
       <Field label="Search keywords" hint="Comma separated: what the library's search finds the part by besides its name">
@@ -521,14 +521,12 @@ function GeneralTab({ form, set, drawn }: { form: Form; set: (patch: Partial<For
           </Button>
           <label className="ml-auto block w-[45%]">
             <span className="mb-1 block text-[12px] text-ink-2">Shown on the sheet as its value</span>
-            <select className="field h-8" value={form.valueProp} onChange={(e) => set({ valueProp: e.target.value })} aria-label="Value parameter">
-              <option value="">Nothing</option>
-              {keys.map((k) => (
-                <option key={k} value={k}>
-                  {k}
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="Value parameter"
+              value={form.valueProp}
+              options={[{ value: "", label: "Nothing" }, ...keys.map((k) => ({ value: k, label: k }))]}
+              onValueChange={(valueProp) => set({ valueProp })}
+            />
           </label>
         </div>
       </section>
@@ -580,23 +578,17 @@ function PinsTab({ pins, boxed, onChange }: { pins: EditPin[]; boxed: boolean; o
                 <input className="field mono h-7" value={p.name} onChange={(e) => edit(i, { name: e.target.value })} aria-label={`Pin ${p.number || i + 1} name`} />
               </td>
               <td className="py-0.5 pr-1.5">
-                <select className="field h-7 py-0" value={p.kind ?? "passive"} onChange={(e) => edit(i, { kind: e.target.value as EditPin["kind"] })} aria-label={`Pin ${p.number || i + 1} type`}>
-                  {PIN_KINDS.map((k) => (
-                    <option key={k.value} value={k.value}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
+                <Select className="h-7" aria-label={`Pin ${p.number || i + 1} type`} value={p.kind ?? "passive"} options={PIN_KINDS} onValueChange={(kind) => edit(i, { kind: kind as EditPin["kind"] })} />
               </td>
               <td className="py-0.5 pr-1">
-                <select className="field h-7 py-0" disabled={!boxed} value={p.side ?? ""} onChange={(e) => edit(i, { side: (e.target.value || undefined) as PinSide | undefined })} aria-label={`Pin ${p.number || i + 1} side`}>
-                  <option value="">Auto</option>
-                  {SIDES.map((s) => (
-                    <option key={s} value={s}>
-                      {symbolLabel(s)}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  className="h-7"
+                  aria-label={`Pin ${p.number || i + 1} side`}
+                  disabled={!boxed}
+                  value={p.side ?? ""}
+                  options={PIN_SIDES}
+                  onValueChange={(side) => edit(i, { side: (side || undefined) as PinSide | undefined })}
+                />
               </td>
               <td className="py-0.5 text-right">
                 <button type="button" className="rounded p-1 text-ink-3 hover:bg-danger-soft hover:text-danger" aria-label={`Remove pin ${p.number || i + 1}`} onClick={() => onChange(pins.filter((_, j) => j !== i))}>

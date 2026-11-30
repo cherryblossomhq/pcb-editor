@@ -9,6 +9,7 @@ import { projectApi, useProjectStore } from "../src/store/projectStore"
 import { uiApi } from "../src/store/uiStore"
 import { addComponent } from "../src/model/ops"
 import { addVariant } from "../src/model/variants"
+import { dropdown } from "./dropdown"
 
 // A viewer looks and does not edit: the KiCad model's tools (sheets, buses, zones, keepouts, slots, dimensions, text, reference images, the repack) are off
 // in their toolbars as the drawing and Block tools are, and the variants panel offers no change. The store refuses what they would do anyway
@@ -115,7 +116,7 @@ describe("a viewer's toolbars", () => {
     projectApi().open(p)
     useProjectStore.setState({ role: "viewer" })
     act(() => root.render(<VariantsSection project={p} />))
-    expect((host.querySelector('select[aria-label="Active variant"]') as HTMLSelectElement).disabled).toBe(true)
+    expect(dropdown("Active variant", host)!.disabled).toBe(true)
     expect(button("Remove variant Lite")!.disabled).toBe(true)
     expect((host.querySelector('input[aria-label="New variant name"]') as HTMLInputElement).disabled).toBe(true)
     expect([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add")!.disabled).toBe(true)

@@ -6,6 +6,7 @@ import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { MemberRole, ShareInvite, ShareMember, SharingSource, SharingState } from "../store/sharing"
 import { Avatar } from "../ui/Avatar"
 import { Button, IconButton } from "../ui/controls"
+import { Select } from "../ui/select"
 import { Tooltip } from "../ui/Tooltip"
 
 /**
@@ -37,18 +38,14 @@ function useSharing(source: SharingSource, projectId: string) {
   return { state, error }
 }
 
+const ROLES = [
+  { value: "editor", label: "Can edit" },
+  { value: "viewer", label: "Can view" },
+]
+
 function RoleSelect({ value, onChange, disabled, label }: { value: MemberRole; onChange: (role: MemberRole) => void; disabled?: boolean; label: string }) {
   return (
-    <select
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value as MemberRole)}
-      className="h-8 shrink-0 cursor-pointer rounded-[var(--radius-ctl)] border border-line bg-field pl-2 pr-1 text-[12.5px] text-ink outline-none hover:bg-hover focus:border-select disabled:cursor-default disabled:opacity-60"
-    >
-      <option value="editor">Can edit</option>
-      <option value="viewer">Can view</option>
-    </select>
+    <Select fit aria-label={label} value={value} disabled={disabled} options={ROLES} onValueChange={(role) => onChange(role as MemberRole)} className="shrink-0 pl-2.5 pr-1.5 text-[12.5px]" />
   )
 }
 
@@ -499,16 +496,18 @@ function GeneralAccess({ state, source, projectId, onError }: { state: SharingSt
         </span>
         <div className="min-w-0 flex-1">
           {state.canManage ? (
-            <select
+            <Select
+              fit
               aria-label="Who can open the project"
               value={link ? "link" : "invited"}
               disabled={busy}
-              onChange={(e) => set(e.target.value === "link" ? "viewer" : null)}
-              className="-ml-1 h-6 max-w-full cursor-pointer rounded-[5px] bg-transparent px-1 text-[13px] font-[600] text-ink outline-none hover:bg-hover focus-visible:bg-hover disabled:cursor-default disabled:opacity-60"
-            >
-              <option value="invited">Only people invited</option>
-              <option value="link">Anyone with the link</option>
-            </select>
+              options={[
+                { value: "invited", label: "Only people invited" },
+                { value: "link", label: "Anyone with the link" },
+              ]}
+              onValueChange={(v) => set(v === "link" ? "viewer" : null)}
+              className="-ml-1 h-6 max-w-full rounded-[5px] border-transparent bg-transparent px-1 text-[13px] font-[600] hover:bg-hover focus-visible:bg-hover data-[popup-open]:bg-hover"
+            />
           ) : (
             <div className="truncate text-[13px] font-[600] text-ink">{link ? "Anyone with the link" : "Only people invited"}</div>
           )}

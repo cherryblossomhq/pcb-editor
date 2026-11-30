@@ -37,6 +37,7 @@ import { placementWords } from "../model/placementAreas"
 import { Button, Field, IconButton, Segmented } from "../ui/controls"
 import { ClearanceRulesSection, NetClassesSection, NetClassField } from "./NetClassesSection"
 import { ColorField, CommitInput, Group, LengthInput, Row, RuleGroup, RuleRow, Section, Switch, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { onBoard } from "../model/partFlags"
 import { LayersSection } from "./LayersSection"
 import { FabSection } from "./FabSection"
@@ -265,13 +266,7 @@ function BoardSection({ project }: { project: Project }) {
           </>
         )}
         <Field label="Thickness">
-          <select className="field h-8" value={b.thickness} onChange={(e) => setBoard({ thickness: Number(e.target.value) })}>
-            {thicknesses.map((t) => (
-              <option key={t} value={t}>
-                {t} mm
-              </option>
-            ))}
-          </select>
+          <Select value={String(b.thickness)} options={thicknesses.map((t) => ({ value: String(t), label: `${t} mm` }))} onValueChange={(t) => setBoard({ thickness: Number(t) })} />
         </Field>
         {!b.outline && (
           <Field label="Corner radius">
@@ -299,13 +294,7 @@ function BoardSection({ project }: { project: Project }) {
           />
         </Group>
         <Field label="Surface finish">
-          <select className="field h-8" value={boardFinish(b)} onChange={(e) => setBoard({ finish: e.target.value as SurfaceFinish })}>
-            {SURFACE_FINISHES.map((f) => (
-              <option key={f.value} value={f.value} title={f.title}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+          <Select value={boardFinish(b)} options={SURFACE_FINISHES} onValueChange={(f) => setBoard({ finish: f as SurfaceFinish })} />
         </Field>
       </div>
       <Group label="Solder mask">
@@ -506,22 +495,15 @@ function RulesSection({ project }: { project: Project }) {
       }
     >
       <Field label="Fab capability" hint={cap?.description ?? (fabRules ? `${fabRules.name}'s limits for ${layers} layers, from the Manufacturer section.` : "Set by hand. Pick a class to reset the limits the fab sets.")}>
-        <select
-          className="field h-8"
+        <Select
           value={cap?.id ?? (fabRules ? "fab" : "custom")}
-          onChange={(e) => {
-            const next = FAB_CAPABILITIES.find((f) => f.id === e.target.value)
+          placeholder="Custom"
+          options={[...FAB_CAPABILITIES.map((f) => ({ value: f.id, label: f.name })), ...(fabRules ? [{ value: "fab", label: fabRules.name }] : [])]}
+          onValueChange={(id) => {
+            const next = FAB_CAPABILITIES.find((f) => f.id === id)
             if (next) commitProject((p) => ({ ...p, rules: applyCapability(p.rules, next) }))
           }}
-        >
-          {FAB_CAPABILITIES.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-          {fabRules && <option value="fab">{fabRules.name}</option>}
-          {!cap && !fabRules && <option value="custom">Custom</option>}
-        </select>
+        />
       </Field>
 
       <RuleGroup title="Traces">
@@ -735,20 +717,14 @@ function PoursSection({ project }: { project: Project }) {
       )}
       {named.length > 0 && (
         <div className="flex items-center gap-1.5">
-          <select aria-label="Pour net" className="field mono h-8 min-w-0 flex-1" value={chosen} onChange={(e) => setNet(e.target.value)}>
-            {named.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Pour layer" className="field h-8 w-[96px]" value={layer} onChange={(e) => setLayer(e.target.value as CopperLayer)}>
-            {copperLayers(project.board).map((l) => (
-              <option key={l} value={l}>
-                {layerLabel(project.board, l)}
-              </option>
-            ))}
-          </select>
+          <Select mono aria-label="Pour net" className="min-w-0 flex-1" value={chosen} options={named.map((n) => ({ value: n, label: n }))} onValueChange={setNet} />
+          <Select
+            aria-label="Pour layer"
+            className="w-[96px]"
+            value={layer}
+            options={copperLayers(project.board).map((l) => ({ value: l, label: layerLabel(project.board, l) }))}
+            onValueChange={(l) => setLayer(l as CopperLayer)}
+          />
           <Button
             disabled={!chosen || exists}
             onClick={() => commitProject((p) => ({ ...p, zones: [...p.zones, { id: uid("z"), net: chosen, layer }] }))}

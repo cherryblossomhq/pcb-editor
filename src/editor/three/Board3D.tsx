@@ -8,6 +8,7 @@ import { getLiveZoneFills, useFillTick } from "../../store/analysis"
 import { projectApi, useProjectStore } from "../../store/projectStore"
 import { selectionIds, uiApi, useUi } from "../../store/uiStore"
 import { IconButton } from "../../ui/controls"
+import { Select } from "../../ui/select"
 import { Tooltip } from "../../ui/Tooltip"
 import { backdropCss, BoardScene, type CameraPreset, type ModelStatus } from "./boardScene"
 import { placedComponents } from "./buildBoard"
@@ -214,13 +215,7 @@ export function Board3D() {
                 <span className="mt-1 text-[12px] text-ink-2">Silkscreen</span>
                 <ColorField label="Silkscreen colour" value={project.board.silkColor} fallback={defaultSilkColor(colors.mask)} onCommit={(silkColor) => setBoard({ silkColor })} />
                 <span className="mt-1 text-[12px] text-ink-2">Surface finish</span>
-                <select aria-label="Surface finish" className="field h-8" value={finish} onChange={(e) => setBoard({ finish: e.target.value as SurfaceFinish })}>
-                  {SURFACE_FINISHES.map((f) => (
-                    <option key={f.value} value={f.value} title={f.title}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="Surface finish" value={finish} options={SURFACE_FINISHES} onValueChange={(v) => setBoard({ finish: v as SurfaceFinish })} />
               </div>
             )}
           </div>

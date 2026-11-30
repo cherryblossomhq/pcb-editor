@@ -9,6 +9,7 @@ import { Inspector, parseClasses } from "../src/panels/Inspector"
 import { ZoneInspector } from "../src/panels/ZonePanels"
 import { projectApi } from "../src/store/projectStore"
 import { uiApi } from "../src/store/uiStore"
+import { choose, valueOf } from "./dropdown"
 import { rectangle, twoResistors, withZone } from "./zones-fixtures"
 
 // The placement area in the editor, rendered: drawn as an outline with its target's name, its target and switch edited in the Inspector, and a part's
@@ -19,14 +20,8 @@ import { rectangle, twoResistors, withZone } from "./zones-fixtures"
 let root: Root
 let host: HTMLElement
 const mount = (ui: ReactElement) => act(() => root.render(ui))
-const q = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement | null
-const change = (el: HTMLSelectElement | null, value: string) =>
-  act(() => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!
-    setter.call(el, value)
-    el!.dispatchEvent(new Event("change", { bubbles: true }))
-  })
-const typeInto = (el: HTMLInputElement | HTMLSelectElement | null, value: string) =>
+const q = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | null
+const typeInto = (el: HTMLInputElement | null, value: string) =>
   act(() => {
     el!.focus()
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
@@ -84,12 +79,12 @@ describe("the placement area", () => {
     const p = open()
     mount(<ZoneInspector project={p} zone={p.zones[0]} />)
     expect(document.body.textContent).toContain("Placement area")
-    expect((q("Placement target kind") as HTMLSelectElement).value).toBe("class")
+    expect(valueOf("Placement target kind")).toBe("class")
     expect((q("Placement target") as HTMLInputElement).value).toBe("Power")
     typeInto(q("Placement target"), "Analog")
     expect(zone().placement).toEqual({ by: "class", name: "Analog" })
     mount(<ZoneInspector project={projectApi().project!} zone={zone()} />)
-    change(q("Placement target kind") as HTMLSelectElement, "sheet")
+    choose("Placement target kind", "sheet")
     expect(zone().placement).toEqual({ by: "sheet", name: "" })
     mount(<ZoneInspector project={projectApi().project!} zone={zone()} />)
     const on = [...document.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Parts have to sit in it") as HTMLElement
@@ -98,7 +93,7 @@ describe("the placement area", () => {
     projectApi().undo()
     expect(zone().placement).toEqual({ by: "sheet", name: "" })
     mount(<ZoneInspector project={projectApi().project!} zone={zone()} />)
-    change(q("Placement target kind") as HTMLSelectElement, "none")
+    choose("Placement target kind", "none")
     expect(zone().placement).toBeUndefined()
     expect(zone().keepout).toEqual({})
   })

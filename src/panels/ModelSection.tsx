@@ -12,6 +12,7 @@ import { partModels } from "../store/partModels"
 import { projectApi } from "../store/projectStore"
 import { Button, Field } from "../ui/controls"
 import { CommitInput, LengthInput, Section } from "../ui/form"
+import { Select } from "../ui/select"
 import { Tooltip } from "../ui/Tooltip"
 
 /** The first of these that is an LCSC number, as one: `c919459` is `C919459`. */
@@ -248,10 +249,14 @@ export function ModelControls({
       {model && (
         <>
           <Field label="Placed by">
-            <select className="field h-8" value={model.origin} onChange={(e) => edit({ origin: e.target.value as Model3D["origin"] })}>
-              <option value="model">The file's origin</option>
-              <option value="center">Centred on the footprint, standing on the board</option>
-            </select>
+            <Select
+              value={model.origin}
+              options={[
+                { value: "model", label: "The file's origin" },
+                { value: "center", label: "Centred on the footprint, standing on the board" },
+              ]}
+              onValueChange={(origin) => edit({ origin: origin as Model3D["origin"] })}
+            />
           </Field>
           <div className="grid grid-cols-3 gap-1.5">
             {(["x", "y", "z"] as const).map((k) => (

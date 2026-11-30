@@ -29,12 +29,25 @@ import { TEXT_TOOL_KEY } from "../editor/pcb/textEditing"
 import { KEEPOUT_TOOL_KEY, PLACEMENT_TOOL_KEY, ZONE_TOOL_KEY } from "../editor/pcb/zoneEditing"
 import { isWholeBoardPour } from "../model/zones"
 import { IconButton, Segmented } from "../ui/controls"
+import { Select } from "../ui/select"
 import { ToolGroup, type ToolChoice } from "../ui/ToolGroup"
 import { CleanupButton } from "./CleanupButton"
 import { CopperLayerList } from "./CopperLayerList"
 import { AT_LEFT } from "../ui/canvasInset"
 
 const shell = "pointer-events-auto flex items-center gap-0.5 rounded-[10px] border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
+
+/** A dropdown on a tool's bar: shorter than the Inspector's, on the bar's own colour, as wide as its longest choice (`fit`). */
+const BAR_SELECT = "h-7 bg-surface pl-2 pr-1 hover:bg-hover"
+
+/** The layers a drawing, a text or a dimension goes on, as a dropdown's choices. */
+const drawLayerOptions = () => drawLayerChoices().map((l) => ({ value: l.name, label: l.label }))
+
+const VIA_CHOICES = [
+  { value: "through", label: "Through" },
+  { value: "blind", label: "Blind or buried" },
+  { value: "micro", label: "Micro" },
+]
 
 /** Under a toolbar while another tab holds the board lease: who, and what they are doing. The whole-board buttons are off meanwhile. */
 function BoardHeldNote({ note }: { note: string | null }) {
@@ -294,18 +307,7 @@ function DrawOptions() {
   return (
     <div className={`${shell} gap-1.5 px-2`}>
       <span className="text-[12px] text-ink-2">Draw on</span>
-      <select
-        aria-label="Drawing layer"
-        value={layer}
-        onChange={(e) => setLayer(e.target.value)}
-        className="h-7 max-w-[150px] rounded-[6px] border border-line bg-surface px-1 text-[12px] text-ink outline-none focus:border-select"
-      >
-        {drawLayerChoices().map((l) => (
-          <option key={l.name} value={l.name}>
-            {l.label}
-          </option>
-        ))}
-      </select>
+      <Select fit aria-label="Drawing layer" value={layer} options={drawLayerOptions()} onValueChange={setLayer} className={`max-w-[150px] text-[12px] ${BAR_SELECT}`} />
       <span className="h-2.5 w-2.5 rounded-full" style={{ background: shapeLayerColor(layer) }} aria-hidden />
       {layer === EDGE_CUTS_LAYER ? (
         <span className="max-w-[260px] text-[12px] text-ink-3">A closed shape inside the board is a cutout; one reaching outside a rectangle board replaces it</span>
@@ -359,18 +361,7 @@ function TextOptions() {
   return (
     <div className={`${shell} gap-1.5 px-2`}>
       <span className="text-[12px] text-ink-2">Text on</span>
-      <select
-        aria-label="Text layer"
-        value={layer}
-        onChange={(e) => setLayer(e.target.value)}
-        className="h-7 max-w-[150px] rounded-[6px] border border-line bg-surface px-1 text-[12px] text-ink outline-none focus:border-select"
-      >
-        {drawLayerChoices().map((l) => (
-          <option key={l.name} value={l.name}>
-            {l.label}
-          </option>
-        ))}
-      </select>
+      <Select fit aria-label="Text layer" value={layer} options={drawLayerOptions()} onValueChange={setLayer} className={`max-w-[150px] text-[12px] ${BAR_SELECT}`} />
       <span className="h-2.5 w-2.5 rounded-full" style={{ background: shapeLayerColor(layer) }} aria-hidden />
       <span className="text-[12px] text-ink-3">Click the board to place it</span>
     </div>
@@ -389,31 +380,16 @@ function DimensionOptions() {
   return (
     <div className={`${shell} gap-1.5 px-2`}>
       <span className="text-[12px] text-ink-2">Dimension</span>
-      <select
+      <Select
+        fit
         aria-label="Kind of dimension"
         value={kind}
-        onChange={(e) => setKind(e.target.value as (typeof DIMENSION_KINDS)[number])}
-        className="h-7 max-w-[130px] rounded-[6px] border border-line bg-surface px-1 text-[12px] text-ink outline-none focus:border-select"
-      >
-        {DIMENSION_KINDS.map((k) => (
-          <option key={k} value={k}>
-            {DIMENSION_NAMES[k]}
-          </option>
-        ))}
-      </select>
+        options={DIMENSION_KINDS.map((k) => ({ value: k, label: DIMENSION_NAMES[k] }))}
+        onValueChange={(v) => setKind(v as (typeof DIMENSION_KINDS)[number])}
+        className={`max-w-[130px] text-[12px] ${BAR_SELECT}`}
+      />
       <span className="text-[12px] text-ink-2">on</span>
-      <select
-        aria-label="Dimension layer"
-        value={layer}
-        onChange={(e) => setLayer(e.target.value)}
-        className="h-7 max-w-[150px] rounded-[6px] border border-line bg-surface px-1 text-[12px] text-ink outline-none focus:border-select"
-      >
-        {drawLayerChoices().map((l) => (
-          <option key={l.name} value={l.name}>
-            {l.label}
-          </option>
-        ))}
-      </select>
+      <Select fit aria-label="Dimension layer" value={layer} options={drawLayerOptions()} onValueChange={setLayer} className={`max-w-[150px] text-[12px] ${BAR_SELECT}`} />
       <span className="h-2.5 w-2.5 rounded-full" style={{ background: shapeLayerColor(layer) }} aria-hidden />
     </div>
   )
@@ -607,22 +583,17 @@ export function PcbToolbar() {
           {stack.length > 2 && (
             <label className="flex items-center gap-1 text-[12px] text-ink-2" title="What V puts down while routing, and the via tool: a via through the board, a blind or buried one between two layers (told by which), or a micro via">
               Via
-              <select aria-label="Via type" value={viaKind} onChange={(e) => setViaKind(e.target.value as ViaChoice)} className="h-7 rounded-[6px] border border-line bg-surface px-1.5 text-[12.5px]">
-                <option value="through">Through</option>
-                <option value="blind">Blind or buried</option>
-                <option value="micro">Micro</option>
-              </select>
+              <Select fit aria-label="Via type" value={viaKind} options={VIA_CHOICES} onValueChange={(v) => setViaKind(v as ViaChoice)} className={`${BAR_SELECT} text-[12.5px]`} />
               {viaKind !== "through" && (
-                <select aria-label="Via goes to" value={viaTo ?? ""} onChange={(e) => setViaTo((e.target.value || null) as typeof layer | null)} className="h-7 rounded-[6px] border border-line bg-surface px-1.5 text-[12.5px]" title="The layer the via leads to from the layer being routed on">
-                  <option value="">next layer</option>
-                  {stack
-                    .filter((l) => l !== layer)
-                    .map((l) => (
-                      <option key={l} value={l}>
-                        to {project ? layerLabel(project.board, l) : l}
-                      </option>
-                    ))}
-                </select>
+                <Select
+                  fit
+                  aria-label="Via goes to"
+                  title="The layer the via leads to from the layer being routed on"
+                  value={viaTo ?? ""}
+                  options={[{ value: "", label: "next layer" }, ...stack.filter((l) => l !== layer).map((l) => ({ value: l, label: `to ${project ? layerLabel(project.board, l) : l}` }))]}
+                  onValueChange={(v) => setViaTo((v || null) as typeof layer | null)}
+                  className={`${BAR_SELECT} text-[12.5px]`}
+                />
               )}
             </label>
           )}

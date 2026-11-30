@@ -12,6 +12,7 @@ import { ProjectInspector } from "../src/panels/ProjectInspector"
 import { ViaMachiningSection } from "../src/panels/MachiningPanels"
 import { projectApi } from "../src/store/projectStore"
 import { uiApi } from "../src/store/uiStore"
+import { choose, dropdown, optionValues, shownIn } from "./dropdown"
 
 // X22 in the panels: a via's protection, backdrill and post-machining, a pad's post-machining, and the board's protection rule, rendered for real.
 
@@ -20,11 +21,6 @@ let root: Root
 let host: HTMLElement
 const mount = (ui: ReactElement) => act(() => root.render(ui))
 const el = <T extends Element>(selector: string) => document.querySelector(selector) as T
-const choose = (select: HTMLSelectElement, value: string) =>
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, value)
-    select.dispatchEvent(new Event("change", { bubbles: true }))
-  })
 const type = (input: HTMLInputElement, value: string) => {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
@@ -69,12 +65,12 @@ describe("the via panel", () => {
     const { a } = viaProject()
     showFirst()
     expect(document.body.textContent).toMatch(/Result: none/)
-    expect(el<HTMLSelectElement>('select[aria-label="Via filling"]').textContent).toMatch(/Board's default \(off\)/)
-    choose(el('select[aria-label="Via filling"]'), "yes")
+    expect(shownIn("Via filling")).toMatch(/Board's default \(off\)/)
+    choose("Via filling", "yes")
     expect(vias().find((v) => v.id === a)!.protect).toEqual({ fill: true })
     showFirst()
     expect(document.body.textContent).toMatch(/Result: filled/)
-    choose(el('select[aria-label="Via filling"]'), "")
+    choose("Via filling", "")
     expect(vias().find((v) => v.id === a)!.protect).toBeUndefined()
     // one undo step each
     projectApi().undo()
@@ -84,33 +80,33 @@ describe("the via panel", () => {
   it("edits several selected vias together", () => {
     viaProject()
     mount(<ViaMachiningSection vias={vias()} project={projectApi().project!} />)
-    choose(el('select[aria-label="Via capping"]'), "yes")
+    choose("Via capping", "yes")
     expect(vias().map((v) => v.protect)).toEqual([{ cap: true }, { cap: true }])
   })
 
   it("turns a backdrill on, picks its layers from the board's, and turns it off", () => {
     viaProject()
     showFirst()
-    expect(el('select[aria-label="Backdrill from"]')).toBeNull()
-    choose(el('select[aria-label="Backdrill"]'), "on")
+    expect(dropdown("Backdrill from")).toBeNull()
+    choose("Backdrill", "on")
     const first = vias()[0].backdrill!
     expect(first.from).toBe("top")
     expect(first.size).toBeGreaterThan(vias()[0].drill)
     showFirst()
-    expect([...el<HTMLSelectElement>('select[aria-label="Backdrill to"]').options].map((o) => o.value)).toEqual(["top", "in1", "in2", "bottom"])
-    choose(el('select[aria-label="Backdrill to"]'), "in2")
+    expect(optionValues("Backdrill to")).toEqual(["top", "in1", "in2", "bottom"])
+    choose("Backdrill to", "in2")
     expect(vias()[0].backdrill).toMatchObject({ from: "top", to: "in2" })
     type(el('input[aria-label="Backdrill size"]'), "0.6")
     expect(vias()[0].backdrill).toMatchObject({ size: 0.6, to: "in2" })
     showFirst()
-    choose(el('select[aria-label="Backdrill"]'), "off")
+    choose("Backdrill", "off")
     expect(vias()[0].backdrill).toBeUndefined()
   })
 
   it("sets a countersink on the back of a via", () => {
     viaProject()
     showFirst()
-    choose(el('select[aria-label="Post-machining, back"]'), "countersink")
+    choose("Post-machining, back", "countersink")
     expect(vias()[0].post?.back).toMatchObject({ mode: "countersink", angle: 90 })
     expect(vias()[0].post?.front).toBeUndefined()
     showFirst()
@@ -142,7 +138,7 @@ describe("the pad panel", () => {
     show()
     const pad = () => projectApi().project!.footprints![0].pads[0]
     const face = "Post-machining, part's face"
-    choose(el(`select[aria-label="${face}"]`), "counterbore")
+    choose(face, "counterbore")
     expect(pad().post?.front).toMatchObject({ mode: "counterbore" })
     show()
     type(el(`input[aria-label="${face} depth"]`), "0.3")
@@ -154,7 +150,7 @@ describe("the pad panel", () => {
     // the other pad is untouched
     expect(projectApi().project!.footprints![0].pads[1].post).toBeUndefined()
     show()
-    choose(el('select[aria-label="Backdrill"]'), "on")
+    choose("Backdrill", "on")
     expect(pad().backdrill).toMatchObject({ from: "top" })
   })
 })
@@ -166,7 +162,7 @@ describe("the board's rule", () => {
     click(el('button[aria-label="Rule: filling"]'))
     expect(projectApi().project!.rules.viaProtect).toMatchObject({ fill: true })
     showFirst()
-    expect(el<HTMLSelectElement>('select[aria-label="Via filling"]').textContent).toMatch(/Board's default \(on\)/)
+    expect(shownIn("Via filling")).toMatch(/Board's default \(on\)/)
     expect(document.body.textContent).toMatch(/Result: filled/)
     mount(<ProjectInspector project={projectApi().project!} />)
     click(el('button[aria-label="Rule: filling"]'))
@@ -181,11 +177,11 @@ describe("what Sakura reads", () => {
     const plain = read()
     for (const k of ["via_protection", "backdrills", "post_machining", "tuning_patterns", "package_lengths"]) expect(plain).not.toHaveProperty(k)
     showFirst()
-    choose(el('select[aria-label="Via filling"]'), "yes")
+    choose("Via filling", "yes")
     showFirst()
-    choose(el('select[aria-label="Backdrill"]'), "on")
+    choose("Backdrill", "on")
     showFirst()
-    choose(el('select[aria-label="Post-machining, front"]'), "counterbore")
+    choose("Post-machining, front", "counterbore")
     projectApi().commit((p) => {
       const t = addTrace(p, { points: [{ x: 0, y: 0 }, { x: 5, y: 0 }], layer: "top", width: 0.2 })
       return { ...t.project, groups: [{ id: "g", name: "Tune", members: [t.trace!.id], gen: { kind: "tuning_pattern", layer: "top", props: { target_length: 40 } } }] }

@@ -5,6 +5,7 @@ import type { Backdrill, CopperLayer, DesignRules, PostMachining, Project, Via, 
 import { projectApi } from "../store/projectStore"
 import { Field } from "../ui/controls"
 import { CommitInput, LengthInput, RuleRow, Switch } from "../ui/form"
+import { Select } from "../ui/select"
 
 // X22: the panels of a via's protection, backdrills and post-machining, the same controls for a pad's hole, and the board's protection rule. Every edit is one commit through machiningOps.
 
@@ -90,27 +91,21 @@ export function ViaMachiningSection({ vias, project }: { vias: Via[]; project: P
         const rule = rulePart(project.rules, part.key)
         return (
           <Field key={part.key} label={part.label}>
-            <select
-              className="field h-8"
+            <Select
               aria-label={`Via ${part.label.toLowerCase()}`}
               title={part.hint}
               value={triValue(own)}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v === "mixed") return
+              placeholder="Mixed"
+              options={[
+                { value: "", label: `Board's default (${rule ? "on" : "off"})` },
+                { value: "yes", label: "Yes" },
+                { value: "no", label: "No" },
+              ]}
+              onValueChange={(v) => {
                 const patch: ProtectionPatch = { [part.key]: v === "" ? null : v === "yes" }
                 editVias(ids, () => ({ protect: patch }))
               }}
-            >
-              {own === MIXED && (
-                <option value="mixed" disabled>
-                  Mixed
-                </option>
-              )}
-              <option value="">{`Board's default (${rule ? "on" : "off"})`}</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
+            />
           </Field>
         )
       })}
@@ -183,35 +178,30 @@ function DrillBlock({
   const change = (k: keyof Backdrill, value: number | CopperLayer) => edit((h) => (h[kind] ? { [kind]: { ...h[kind]!, [k]: value } } : {}))
   const layerSelect = (k: "from" | "to") => (
     <Field label={k === "from" ? "From" : "To"}>
-      <select aria-label={`${title} ${k === "from" ? "from" : "to"}`} className="field h-8" value={shown![k]} onChange={(e) => change(k, e.target.value as CopperLayer)}>
-        {layers.map((l) => (
-          <option key={l} value={l}>
-            {layerName(l)}
-          </option>
-        ))}
-      </select>
+      <Select
+        aria-label={`${title} ${k === "from" ? "from" : "to"}`}
+        value={shown![k]}
+        options={layers.map((l) => ({ value: l, label: layerName(l) }))}
+        onValueChange={(l) => change(k, l as CopperLayer)}
+      />
     </Field>
   )
   return (
     <>
       <Field label={title}>
-        <select
+        <Select
           aria-label={title}
-          className="field h-8"
           value={mode}
-          onChange={(e) => {
-            if (e.target.value === "off") edit(() => ({ [kind]: null }))
-            else if (e.target.value === "on") edit((h) => ({ [kind]: h[kind] ?? start(h) }))
+          placeholder="Mixed"
+          options={[
+            { value: "off", label: "Off" },
+            { value: "on", label: "On" },
+          ]}
+          onValueChange={(v) => {
+            if (v === "off") edit(() => ({ [kind]: null }))
+            else if (v === "on") edit((h) => ({ [kind]: h[kind] ?? start(h) }))
           }}
-        >
-          {mode === "mixed" && (
-            <option value="mixed" disabled>
-              Mixed
-            </option>
-          )}
-          <option value="off">Off</option>
-          <option value="on">On</option>
-        </select>
+        />
       </Field>
       {shown && (
         <div className="grid grid-cols-3 gap-2">
@@ -235,12 +225,16 @@ function PostBlock({ side, title, holes, edit }: { side: "front" | "back"; title
   return (
     <>
       <Field label={title}>
-        <select
+        <Select
           aria-label={title}
-          className="field h-8"
           value={mode}
-          onChange={(e) => {
-            const v = e.target.value
+          placeholder="Mixed"
+          options={[
+            { value: "none", label: "None" },
+            { value: "counterbore", label: "Counterbore" },
+            { value: "countersink", label: "Countersink" },
+          ]}
+          onValueChange={(v) => {
             if (v === "none") edit(() => ({ post: { [side]: null } }))
             else if (v === "counterbore" || v === "countersink")
               edit((h) => {
@@ -249,16 +243,7 @@ function PostBlock({ side, title, holes, edit }: { side: "front" | "back"; title
                 return { post: { [side]: { mode: v, size: startSize(h.drill) + 0.2, depth: 0.2, ...(v === "countersink" ? { angle: 90 } : {}) } } }
               })
           }}
-        >
-          {mode === "mixed" && (
-            <option value="mixed" disabled>
-              Mixed
-            </option>
-          )}
-          <option value="none">None</option>
-          <option value="counterbore">Counterbore</option>
-          <option value="countersink">Countersink</option>
-        </select>
+        />
       </Field>
       {shown && (
         <div className={`grid gap-2 ${shown.mode === "countersink" ? "grid-cols-3" : "grid-cols-2"}`}>

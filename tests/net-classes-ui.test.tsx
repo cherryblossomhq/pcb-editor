@@ -8,6 +8,7 @@ import { classIndex } from "../src/model/netClasses"
 import { NetClassesSection, NetClassField, STALE_NET_HINT } from "../src/panels/NetClassesSection"
 import type { Project } from "../src/model/types"
 import { projectApi } from "../src/store/projectStore"
+import { choose, valueOf } from "./dropdown"
 
 // The Inspector's "Net classes" section, rendered for real: adding a class, naming it, giving it a size, putting nets in it and taking them out,
 // and the class field a highlighted net shows. Every change is one undo step on the project.
@@ -29,12 +30,6 @@ const type = (input: HTMLInputElement, value: string) => {
   // React's onBlur listens for focusout
   act(() => void input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })))
 }
-const choose = (select: HTMLSelectElement, value: string) =>
-  act(() => {
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!
-    set.call(select, value)
-    select.dispatchEvent(new Event("change", { bubbles: true }))
-  })
 
 const blinker = () => structuredClone(EXAMPLES.find((e) => e.id === "blinker")!.project) as Project
 const live = () => projectApi().project!
@@ -92,7 +87,7 @@ describe("the Net classes section", () => {
     mount(view())
     const net = computeConnectivity(live()).nets.find((n) => n.pins.length > 1)!.name
     const steps = projectApi().past.length
-    choose(byLabel<HTMLSelectElement>("Add a net to Class"), net)
+    choose("Add a net to Class", net)
     expect(live().rules.netClasses![0].nets).toEqual([net])
     expect(projectApi().past.length).toBe(steps + 1)
     mount(view())
@@ -106,15 +101,15 @@ describe("the Net classes section", () => {
     add()
     const net = computeConnectivity(live()).nets.find((n) => n.pins.length > 1)!.name
     mount(view())
-    choose(byLabel<HTMLSelectElement>("Add a net to Class"), net)
+    choose("Add a net to Class", net)
     mount(view())
-    choose(byLabel<HTMLSelectElement>("Add a net to Class 2"), net)
+    choose("Add a net to Class 2", net)
     expect(live().rules.netClasses!.map((c) => c.nets)).toEqual([[], [net]])
     mount(<NetClassField project={live()} net={net} />)
-    expect((byLabel<HTMLSelectElement>(`Net class of ${net}`)).value).toBe("Class 2")
-    choose(byLabel<HTMLSelectElement>(`Net class of ${net}`), "Class")
+    expect(valueOf(`Net class of ${net}`)).toBe("Class 2")
+    choose(`Net class of ${net}`, "Class")
     expect(classIndex(live().rules).classOf(net)?.name).toBe("Class")
-    choose(byLabel<HTMLSelectElement>(`Net class of ${net}`), "")
+    choose(`Net class of ${net}`, "")
     expect(classIndex(live().rules).classOf(net)).toBeNull()
   })
   it("patterns put nets in the class, and the section says how many", () => {

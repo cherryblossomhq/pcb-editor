@@ -6,6 +6,7 @@ import { projectApi } from "../store/projectStore"
 import { uiApi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { Section, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 
 /** Apply a fab's profile as one undo step, or say why it can't be. */
 function apply(fab: FabProfile, stackup?: string) {
@@ -33,36 +34,30 @@ export function FabSection({ project }: { project: Project }) {
   return (
     <Section title="Manufacturer" id="fab">
       <Field label="Made by" hint={current ? undefined : "Pick a fab to take its stackup and its limits into the board and the design rules."}>
-        <select
-          className="field h-8"
+        <Select
           aria-label="Manufacturer"
           value={current?.fab.id ?? "none"}
-          onChange={(e) => {
-            const fab = FABS.find((f) => f.id === e.target.value)
+          options={[
+            { value: "none", label: "Not set" },
+            ...FABS.map((f) => ({ value: f.id, label: f.name, disabled: !f.layers.includes(n), title: f.layers.includes(n) ? undefined : `Its profile has stackups for ${f.layers.join(", ")} layers` })),
+          ]}
+          onValueChange={(v) => {
+            const fab = FABS.find((f) => f.id === v)
             if (fab) apply(fab)
             else projectApi().commit(forgetFab)
           }}
-        >
-          <option value="none">Not set</option>
-          {FABS.map((f) => (
-            <option key={f.id} value={f.id} disabled={!f.layers.includes(n)} title={f.layers.includes(n) ? undefined : `Its profile has stackups for ${f.layers.join(", ")} layers`}>
-              {f.name}
-            </option>
-          ))}
-        </select>
+        />
       </Field>
       {current && current.fab.layers.includes(n) && (
         <>
           <Field label="Stackup" hint={current.stackup?.note}>
-            <select className="field h-8" aria-label="Fab stackup" value={current.stackup?.id ?? ""} onChange={(e) => apply(current.fab, e.target.value)}>
-              {!current.stackup && <option value="">Not one of {current.fab.name}'s</option>}
-              {current.fab.stackups(n).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.id}
-                  {s.thickness !== null && !s.id.includes(`${s.thickness}mm`) ? `, ${s.thickness} mm` : ""}
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="Fab stackup"
+              value={current.stackup?.id ?? ""}
+              placeholder={`Not one of ${current.fab.name}'s`}
+              options={current.fab.stackups(n).map((s) => ({ value: s.id, label: `${s.id}${s.thickness !== null && !s.id.includes(`${s.thickness}mm`) ? `, ${s.thickness} mm` : ""}` }))}
+              onValueChange={(v) => apply(current.fab, v)}
+            />
           </Field>
           {limits && (
             <p className="text-[12px] text-ink-3" data-testid="fab-limits">

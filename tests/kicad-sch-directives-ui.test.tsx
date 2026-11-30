@@ -10,6 +10,7 @@ import { isRuleArea, ruleAreaFlags } from "../src/model/ruleAreas"
 import { ExactDrawingInspector } from "../src/panels/SheetInspectors"
 import { projectApi } from "../src/store/projectStore"
 import type { Project } from "../src/model/types"
+import { choose } from "./dropdown"
 import { LIB_R, schematic } from "./kicad-schematic-fixtures"
 
 // S8 in the editor: a directive label and a rule area are drawn, listed in the Inspector, edited there and deleted, and the store settles what they mean after
@@ -127,12 +128,7 @@ describe("S8 in the editor", () => {
   it("changes the flag's shape and turns the pin from the Inspector", () => {
     projectApi().open(imported())
     mount(<ExactDrawingInspector drawing={now().drawings!.find(isDirective)!} />)
-    const select = input("Flag") as unknown as HTMLSelectElement
-    act(() => {
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!
-      set.call(select, "dot")
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
+    choose([...host.querySelectorAll("label")].find((l) => l.textContent?.trim().startsWith("Flag"))!.querySelector("[role=combobox]"), "dot")
     expect(now().drawings!.find(isDirective)!.shape).toBe("dot")
     act(() => void [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Turn"))!.dispatchEvent(new MouseEvent("click", { bubbles: true })))
     expect(now().drawings!.find(isDirective)!.rot).toBe(90)

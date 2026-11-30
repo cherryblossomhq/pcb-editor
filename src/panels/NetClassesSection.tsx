@@ -28,6 +28,7 @@ import { getConnectivity } from "../store/analysis"
 import { projectApi } from "../store/projectStore"
 import { Button, Field, IconButton } from "../ui/controls"
 import { CommitInput, LengthInput, RuleGroup, RuleRow, Section, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 
 const commitRules = (fn: (r: DesignRules) => DesignRules) => projectApi().commit((p) => ({ ...p, rules: fn(p.rules), updatedAt: Date.now() }))
 
@@ -102,24 +103,20 @@ export function ClearanceRulesSection({ project }: { project: Project }) {
         </RuleRow>
       ))}
       <div className="mt-1 flex items-center gap-1">
-        <select className="field h-8 min-w-0 flex-1" aria-label="First net of a new clearance rule" value={a} onChange={(e) => setA(e.target.value)}>
-          <option value="">Net...</option>
-          {names.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-        <select className="field h-8 min-w-0 flex-1" aria-label="Second net of a new clearance rule" value={b} onChange={(e) => setB(e.target.value)}>
-          <option value="">and net...</option>
-          {names
-            .filter((n) => n !== a)
-            .map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-        </select>
+        <Select
+          aria-label="First net of a new clearance rule"
+          className="min-w-0 flex-1"
+          value={a}
+          options={[{ value: "", label: "Net..." }, ...names.map((n) => ({ value: n, label: n }))]}
+          onValueChange={setA}
+        />
+        <Select
+          aria-label="Second net of a new clearance rule"
+          className="min-w-0 flex-1"
+          value={b}
+          options={[{ value: "", label: "and net..." }, ...names.filter((n) => n !== a).map((n) => ({ value: n, label: n }))]}
+          onValueChange={setB}
+        />
         <Button
           className="px-2"
           aria-label="Add a clearance rule for the two nets"
@@ -135,24 +132,15 @@ export function ClearanceRulesSection({ project }: { project: Project }) {
         </Button>
       </div>
       {parts.length > 0 && (
-        <select
-          className="field mt-1 h-8 w-full"
+        <Select
           aria-label="Add a clearance rule for a part's pads"
+          className="mt-1"
           value=""
-          onChange={(e) => {
-            const id = e.target.value
+          options={[{ value: "", label: "Add one for a part's pads..." }, ...parts.filter((c) => !list.some((r) => r.component === c.id)).map((c) => ({ value: c.id, label: c.ref }))]}
+          onValueChange={(id) => {
             if (id) commitRules((x) => setClearanceRule(x, { component: id, clearance: partStart }))
           }}
-        >
-          <option value="">Add one for a part&apos;s pads...</option>
-          {parts
-            .filter((c) => !list.some((r) => r.component === c.id))
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.ref}
-              </option>
-            ))}
-        </select>
+        />
       )}
     </Section>
   )
@@ -238,23 +226,14 @@ function ClassCard({ cls, rules, nets }: { cls: NetClass; rules: DesignRules; ne
             })}
           </ul>
           {available.length > 0 && (
-            <select
-              className="field h-8 w-full"
+            <Select
               aria-label={`Add a net to ${cls.name}`}
               value=""
-              onChange={(e) => {
-                const net = e.target.value
+              options={[{ value: "", label: "Add a net..." }, ...available.map((n) => ({ value: n, label: `${n}${index.classOf(n) ? ` (now in ${classNameOf(rules, n)})` : ""}` }))]}
+              onValueChange={(net) => {
                 if (net) commitRules((r) => assignNet(r, net, cls.name))
               }}
-            >
-              <option value="">Add a net...</option>
-              {available.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                  {index.classOf(n) ? ` (now in ${classNameOf(rules, n)})` : ""}
-                </option>
-              ))}
-            </select>
+            />
           )}
         </div>
       </Field>
@@ -285,19 +264,12 @@ export function NetClassField({ project, net }: { project: Project; net: string 
   const listed = classes.some((c) => c.nets.includes(net))
   return (
     <Field label={`Net class of ${net}`} hint={current && !listed ? "In this class by one of its patterns. Choosing another class lists the net there, which wins over patterns; to take it out of the class, change the pattern." : undefined}>
-      <select
-        className="field h-8 w-full"
+      <Select
         aria-label={`Net class of ${net}`}
         value={current?.name ?? ""}
-        onChange={(e) => commitRules((r) => assignNet(r, net, e.target.value || null))}
-      >
-        <option value="">{defaultClassName(rules)}</option>
-        {classes.map((c) => (
-          <option key={c.name} value={c.name}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+        options={[{ value: "", label: defaultClassName(rules) }, ...classes.map((c) => ({ value: c.name, label: c.name }))]}
+        onValueChange={(name) => commitRules((r) => assignNet(r, net, name || null))}
+      />
     </Field>
   )
 }

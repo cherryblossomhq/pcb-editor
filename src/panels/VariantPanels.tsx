@@ -6,6 +6,14 @@ import { activeVariant, addVariant, removeVariant, renameVariant, setActiveVaria
 import { projectApi, useProjectStore } from "../store/projectStore"
 import { Button, Field } from "../ui/controls"
 import { CommitInput, Row, Section } from "../ui/form"
+import { Select } from "../ui/select"
+
+/** A flag in a variant: the part's own, or set either way. */
+const OVERRIDES = [
+  { value: "", label: "Unchanged" },
+  { value: "on", label: "Yes" },
+  { value: "off", label: "No" },
+]
 
 // S9: variants in the Inspector (a schematic's, and X23's board variants, which are the same per-part changes). The project section lists the variants and chooses the one the BOM, the position file, the do not
 // populate marks and the board follow (`model/variants.ts` is the one resolver); a symbol's section says what each variant changes on it.
@@ -37,20 +45,13 @@ export function VariantsSection({ project }: { project: Project }) {
   return (
     <Section title="Variants" id="variants">
       <Field label="Shown">
-        <select
-          className="field h-8"
+        <Select
+          aria-label="Active variant"
           value={active ?? ""}
           disabled={!names.length || viewer}
-          onChange={(e) => commit((p) => setActiveVariant(p, e.target.value === "" ? undefined : e.target.value))}
-          aria-label="Active variant"
-        >
-          <option value="">None: the symbols as they are</option>
-          {names.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
+          options={[{ value: "", label: "None: the symbols as they are" }, ...names.map((n) => ({ value: n, label: n }))]}
+          onValueChange={(v) => commit((p) => setActiveVariant(p, v === "" ? undefined : v))}
+        />
       </Field>
       <p className="text-[12px] text-ink-2">The BOM, the position file, the do not populate marks, the board and the exports follow the variant shown.</p>
       {names.map((n) => (
@@ -119,29 +120,19 @@ export function ComponentVariantsSection({ c, project }: { c: ComponentInstance;
   return (
     <Section title="Variants" id="symbol-variants">
       <Field label="Variant">
-        <select className="field h-8" value={name} onChange={(e) => setPicked(e.target.value)} aria-label="Variant to edit">
-          {names.map((n) => (
-            <option key={n} value={n}>
-              {n}
-              {c.variants?.[n] ? " (changes this part)" : ""}
-            </option>
-          ))}
-        </select>
+        <Select aria-label="Variant to edit" value={name} options={names.map((n) => ({ value: n, label: `${n}${c.variants?.[n] ? " (changes this part)" : ""}` }))} onValueChange={setPicked} />
       </Field>
       {FLAG_ROWS.map((f) => (
         <div key={f.key} className="flex items-center justify-between gap-3">
           <span className="text-[12.5px] text-ink-2">{f.label}</span>
-          <select
-            className="field h-8 w-[130px]"
-            value={stateOf(o?.[f.key])}
+          <Select
             aria-label={`${f.label} in ${name}`}
+            className="w-[130px]"
+            value={stateOf(o?.[f.key])}
             disabled={viewer}
-            onChange={(e) => commit((p) => setVariantOverride(p, c.id, name, { [f.key]: e.target.value === "" ? null : e.target.value === "on" }))}
-          >
-            <option value="">Unchanged</option>
-            <option value="on">Yes</option>
-            <option value="off">No</option>
-          </select>
+            options={OVERRIDES}
+            onValueChange={(v) => commit((p) => setVariantOverride(p, c.id, name, { [f.key]: v === "" ? null : v === "on" }))}
+          />
         </div>
       ))}
       <Field label="Value">

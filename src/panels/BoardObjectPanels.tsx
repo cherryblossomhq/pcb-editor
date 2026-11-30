@@ -10,6 +10,7 @@ import { projectApi } from "../store/projectStore"
 import { uiApi, useUi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { CommitInput, LayerSelect, LengthInput, Row, Section, switchRow, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { GeneratorBlock } from "./GeneratorPanels"
 import { layerGroups } from "./shapeInspector"
 
@@ -21,27 +22,34 @@ function common<T, V>(items: T[], pick: (t: T) => V): V | typeof MIXED {
   return items.every((x) => pick(x) === first) ? first : MIXED
 }
 
+// KiCad's numbers for each, as the dropdowns' values.
 const UNIT_MODES = [
-  { value: 2, label: "Millimetres" },
-  { value: 1, label: "Mils" },
-  { value: 0, label: "Inches" },
-  { value: 3, label: "Automatic (shown in millimetres)" },
+  { value: "2", label: "Millimetres" },
+  { value: "1", label: "Mils" },
+  { value: "0", label: "Inches" },
+  { value: "3", label: "Automatic (shown in millimetres)" },
 ]
 const FORMATS = [
-  { value: 1, label: "After the value (1.5 mm)" },
-  { value: 2, label: "In brackets (1.5 (mm))" },
-  { value: 0, label: "None" },
+  { value: "1", label: "After the value (1.5 mm)" },
+  { value: "2", label: "In brackets (1.5 (mm))" },
+  { value: "0", label: "None" },
 ]
 const TEXT_MODES = [
-  { value: 0, label: "Outside the crossbar" },
-  { value: 1, label: "On the crossbar" },
-  { value: 2, label: "Where it is put" },
+  { value: "0", label: "Outside the crossbar" },
+  { value: "1", label: "On the crossbar" },
+  { value: "2", label: "Where it is put" },
 ]
 const FRAMES = [
-  { value: 0, label: "None" },
-  { value: 1, label: "Rectangle" },
-  { value: 2, label: "Circle" },
+  { value: "0", label: "None" },
+  { value: "1", label: "Rectangle" },
+  { value: "2", label: "Circle" },
 ]
+
+/** The dimensions' shared number, as a dropdown's value; "" when they differ, which shows "Mixed". */
+const shared = (dims: BoardDimension[], pick: (d: BoardDimension) => number) => {
+  const v = common(dims, pick)
+  return v === MIXED ? "" : String(v)
+}
 
 const edit = (ids: string[], patch: DimensionPatch) => projectApi().commit((p) => updateDimensions(p, ids, patch))
 
@@ -81,42 +89,21 @@ export function DimensionInspector({ dims, project }: { dims: BoardDimension[]; 
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Units">
-              <select className="field h-8" aria-label="Units" value={common(dims, (d) => d.units) === MIXED ? "" : dims[0].units} onChange={(e) => edit(ids, { units: Number(e.target.value) })}>
-                {common(dims, (d) => d.units) === MIXED && <option value="">Mixed</option>}
-                {UNIT_MODES.map((u) => (
-                  <option key={u.value} value={u.value}>
-                    {u.label}
-                  </option>
-                ))}
-              </select>
+              <Select aria-label="Units" value={shared(dims, (d) => d.units)} placeholder="Mixed" options={UNIT_MODES} onValueChange={(v) => edit(ids, { units: Number(v) })} />
             </Field>
             <Field label="Digits">
               <CommitInput type="number" min={0} step={1} ariaLabel="Digits" value={common(dims, (d) => d.precision) === MIXED ? "" : dims[0].precision} onCommit={(v) => Number.isInteger(Number(v)) && edit(ids, { precision: Number(v) })} />
             </Field>
           </div>
           <Field label="Units shown">
-            <select className="field h-8" aria-label="Units shown" value={common(dims, (d) => d.format) === MIXED ? "" : dims[0].format} onChange={(e) => edit(ids, { format: Number(e.target.value) })}>
-              {common(dims, (d) => d.format) === MIXED && <option value="">Mixed</option>}
-              {FORMATS.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {u.label}
-                </option>
-              ))}
-            </select>
+            <Select aria-label="Units shown" value={shared(dims, (d) => d.format)} placeholder="Mixed" options={FORMATS} onValueChange={(v) => edit(ids, { format: Number(v) })} />
           </Field>
           {switchRow("Drop trailing zeros", "1.50 is shown as 1.5", common(dims, (d) => d.zeros === true), (zeros) => edit(ids, { zeros }))}
           <Field label="Text size">
             <LengthInput min={0.1} value={common(dims, (d) => d.size) === MIXED ? null : dims[0].size} optional placeholder={common(dims, (d) => d.size) === MIXED ? "Mixed" : undefined} onCommit={(v) => v !== null && edit(ids, { size: v })} />
           </Field>
           <Field label="Text position">
-            <select className="field h-8" aria-label="Text position" value={common(dims, (d) => d.textMode ?? 0) === MIXED ? "" : (dims[0].textMode ?? 0)} onChange={(e) => edit(ids, { textMode: Number(e.target.value) as 0 | 1 | 2 })}>
-              {common(dims, (d) => d.textMode ?? 0) === MIXED && <option value="">Mixed</option>}
-              {TEXT_MODES.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {u.label}
-                </option>
-              ))}
-            </select>
+            <Select aria-label="Text position" value={shared(dims, (d) => d.textMode ?? 0)} placeholder="Mixed" options={TEXT_MODES} onValueChange={(v) => edit(ids, { textMode: Number(v) as 0 | 1 | 2 })} />
           </Field>
           {switchRow("Text turns with the line", "Keep the text aligned with the crossbar", common(dims, (d) => d.keep === true), (keep) => edit(ids, { keep }))}
         </>
@@ -143,13 +130,8 @@ export function DimensionInspector({ dims, project }: { dims: BoardDimension[]; 
       )}
       {kind === "leader" && (
         <Field label="Frame">
-          <select className="field h-8" aria-label="Frame" value={common(dims, (d) => d.frame ?? 0) === MIXED ? "" : (dims[0].frame ?? 0)} onChange={(e) => edit(ids, { frame: Number(e.target.value) as 0 | 1 | 2 })}>
-            {FRAMES.map((u) => (
-              <option key={u.value} value={u.value}>
-                {u.label}
-              </option>
-            ))}
-          </select>
+          {/* Frames that differ show the first choice, None: this one has no "Mixed". */}
+          <Select aria-label="Frame" value={shared(dims, (d) => d.frame ?? 0)} options={FRAMES} onValueChange={(v) => edit(ids, { frame: Number(v) as 0 | 1 | 2 })} />
         </Field>
       )}
       <div className="grid grid-cols-2 gap-2">

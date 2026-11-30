@@ -8,6 +8,7 @@ import type { ComponentInstance, CopperLayer, PadDef, Project, ZoneConnect } fro
 import { projectApi } from "../store/projectStore"
 import { Field } from "../ui/controls"
 import { CommitInput, LengthInput, Row, Section, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { copperLayers, layerLabel } from "../model/stack"
 import { HoleMachining } from "./MachiningPanels"
 import { landUsers } from "./shapeInspector"
@@ -77,13 +78,7 @@ export function PartPadsSection({ c, project }: { c: ComponentInstance; project:
       </Field>
       {len("Clearance", "clearance", "Rules'")}
       <Field label="Pour connection">
-        <select className="field h-8" value={pad.zoneConnect ?? ""} aria-label="Pour connection" onChange={(e) => edit({ zoneConnect: e.target.value === "" ? null : (e.target.value as ZoneConnect) })}>
-          {ZONE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <Select aria-label="Pour connection" value={pad.zoneConnect ?? ""} options={ZONE_OPTIONS} onValueChange={(c) => edit({ zoneConnect: c === "" ? null : (c as ZoneConnect) })} />
       </Field>
       {len("Thermal gap", "thermalGap", "Rules'")}
       {len("Spoke width", "thermalWidth", "Rules'")}

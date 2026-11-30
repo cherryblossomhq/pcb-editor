@@ -7,6 +7,7 @@ import { ZoneInspector } from "../src/panels/ZonePanels"
 import { projectApi } from "../src/store/projectStore"
 import { uiApi } from "../src/store/uiStore"
 import { zoneFacts } from "../src/panels/zoneInspector"
+import { choose, valueOf } from "./dropdown"
 import { analyze, rectangle, twoResistors, withZone } from "./zones-fixtures"
 
 // The zone panel, rendered for real: it shows a zone's settings and changing one is a change of the project, undoable; a rule area shows
@@ -17,14 +18,8 @@ import { analyze, rectangle, twoResistors, withZone } from "./zones-fixtures"
 let root: Root
 let host: HTMLElement
 const mount = (ui: ReactElement) => act(() => root.render(ui))
-const q = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement | null
+const q = (label: string) => document.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | null
 const button = (name: RegExp) => [...document.querySelectorAll("button")].find((b) => name.test(b.textContent ?? ""))
-const change = (el: HTMLSelectElement | null, value: string) =>
-  act(() => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!
-    setter.call(el, value)
-    el!.dispatchEvent(new Event("change", { bubbles: true }))
-  })
 
 beforeEach(() => {
   host = document.createElement("div")
@@ -49,13 +44,13 @@ describe("the zone panel", () => {
   it("shows a pour's net, layers and settings, and a change to one changes the zone", () => {
     const p = open()
     mount(<ZoneInspector project={p} zone={p.zones[0]} />)
-    expect((q("Zone net") as HTMLSelectElement).value).toBe("GND")
+    expect(valueOf("Zone net")).toBe("GND")
     expect((q("Priority") as HTMLInputElement).value).toBe("1")
-    change(q("Pad connection") as HTMLSelectElement, "none")
+    choose("Pad connection", "none")
     expect(zone().connect).toBe("none")
-    change(q("Corner smoothing") as HTMLSelectElement, "fillet")
+    choose("Corner smoothing", "fillet")
     expect(zone().smoothing).toEqual({ kind: "fillet", radius: 1 })
-    change(q("Islands") as HTMLSelectElement, "never")
+    choose("Islands", "never")
     expect(zone().islands).toBe("never")
     const before = projectApi().project!
     projectApi().undo()

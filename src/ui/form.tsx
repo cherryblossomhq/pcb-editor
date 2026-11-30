@@ -2,6 +2,7 @@ import { ChevronDown, RotateCcw } from "lucide-react"
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { formatLength, fromUnit, type LengthUnit } from "../model/rules"
 import { uiApi, useUi } from "../store/uiStore"
+import { Select } from "./select"
 import { Tooltip } from "./Tooltip"
 
 /** Text/number input that commits on blur or Enter so typing doesn't spam the undo history. */
@@ -218,25 +219,16 @@ export const switchRow = (label: string, hint: string, value: boolean | string, 
   </div>
 )
 
-/** A layer choice: the layers in groups. `mixed` is the caller's marker for a selection on several layers, shown as a disabled "Mixed". */
+/** A layer choice: the layers in groups. `mixed` is the caller's marker for a selection on several layers, shown as "Mixed". */
 export function LayerSelect({ groups, value, mixed, onChange }: { groups: { label: string; layers: { name: string; label: string }[] }[]; value: string; mixed: string; onChange: (layer: string) => void }) {
   return (
-    <select className="field h-8" aria-label="Layer" value={value === mixed ? "" : value} onChange={(e) => e.target.value && onChange(e.target.value)}>
-      {value === mixed && (
-        <option value="" disabled>
-          Mixed
-        </option>
-      )}
-      {groups.map((g) => (
-        <optgroup key={g.label} label={g.label}>
-          {g.layers.map((l) => (
-            <option key={l.name} value={l.name}>
-              {l.label}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
+    <Select
+      aria-label="Layer"
+      value={value}
+      placeholder={value === mixed ? "Mixed" : undefined}
+      options={groups.map((g) => ({ label: g.label, options: g.layers.map((l) => ({ value: l.name, label: l.label })) }))}
+      onValueChange={onChange}
+    />
   )
 }
 

@@ -11,6 +11,7 @@ import { Inspector } from "../src/panels/Inspector"
 import { ShownSheetInspector } from "../src/panels/SheetInspectors"
 import { projectApi } from "../src/store/projectStore"
 import { uiApi } from "../src/store/uiStore"
+import { choose, valueOf } from "./dropdown"
 import { imp } from "./kicad-sheets-fixtures"
 
 // The page and the title block of the sheet shown, in the Inspector: shown on every schematic, each edit one undo step of the whole project.
@@ -22,16 +23,11 @@ let host: HTMLElement
 const mount = (ui: ReactElement) => act(() => root.render(ui))
 const button = (name: RegExp) => [...host.querySelectorAll("button")].find((b) => name.test(b.textContent ?? ""))
 const click = (b: Element | undefined) => act(() => void b!.dispatchEvent(new MouseEvent("click", { bubbles: true })))
-/** The control of the field with this label, in the section titled `section`. */
+/** The control of the field with this label (a field or a dropdown's button), in the section titled `section`. */
 const field = <T extends HTMLElement>(label: string, section = "Sheet") => {
   const s = [...host.querySelectorAll("section")].find((x) => x.querySelector("h3")?.textContent === section)
-  return [...(s?.querySelectorAll("label") ?? [])].find((l) => l.querySelector("span")?.textContent === label)?.querySelector("input, select") as T
+  return [...(s?.querySelectorAll("label") ?? [])].find((l) => l.querySelector("span")?.textContent === label)?.querySelector("input, [role=combobox]") as T
 }
-const pick = (select: HTMLSelectElement, value: string) =>
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, value)
-    select.dispatchEvent(new Event("change", { bubbles: true }))
-  })
 /** Type into a field and press Enter, which leaves it and commits what was typed. */
 const type = (input: HTMLInputElement, value: string) => {
   act(() => {
@@ -64,14 +60,14 @@ describe("the Sheet section", () => {
     const titles = [...host.querySelectorAll("section h3")].map((h) => h.textContent)
     expect(titles[0]).toBe("Sheet")
     expect(field<HTMLInputElement>("Name").value).toBe("Main")
-    expect(field<HTMLSelectElement>("Size").value).toBe("A4")
+    expect(valueOf(field("Size"))).toBe("A4")
     expect(host.textContent).toContain("1 of 1")
   })
 
   it("picks a size, as one undo step that brings the page back", () => {
     projectApi().open(createProject("one"))
     shown()
-    pick(field("Size"), "A3")
+    choose(field("Size"), "A3")
     expect(paperOf(current())).toEqual({ ...DEFAULT_PAPER, size: "A3" })
     projectApi().undo()
     expect(paperOf(current())).toEqual(DEFAULT_PAPER)
@@ -83,7 +79,7 @@ describe("the Sheet section", () => {
     click(button(/^Portrait$/))
     expect(paperOf(current())).toMatchObject({ size: "A4", portrait: true, x: DEFAULT_PAPER.x, y: DEFAULT_PAPER.y })
     shown()
-    pick(field("Size"), "User")
+    choose(field("Size"), "User")
     shown()
     type(field("Width"), "500")
     expect(paperOf(current())).toMatchObject({ size: "User", width: 500, height: 297 })

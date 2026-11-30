@@ -34,6 +34,7 @@ import type { DirectiveShape, PaperSize, RuleAreaMark, SheetPin, SheetSymbol, Dr
 import { getConnectivity } from "../store/analysis"
 import { Button, Field, Segmented } from "../ui/controls"
 import { ColorField, CommitInput, Group, LengthInput, Row, RuleGroup, Section, Switch, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { cap, Swatches } from "./DrawingInspector"
 
 // The Inspector for labels (a net label, a global label or a port, in Altium's words: its text, what it joins, its shape, and
@@ -144,20 +145,14 @@ export function LabelInspector({ l, project }: { l: NetLabel; project: Project }
         />
       </Field>
       <Field label="Shape">
-        <select
-          className="field h-8"
+        <Select
           value={kind === "local" ? "" : (l.shape ?? "bidirectional")}
+          placeholder={kind === "local" ? "None" : undefined}
           disabled={kind === "local"}
           title={kind === "local" ? "A net label has no direction: a global label and a port do" : undefined}
-          onChange={(e) => set({ shape: e.target.value as LabelShape })}
-        >
-          {kind === "local" && <option value="">None</option>}
-          {SHAPES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+          options={SHAPES}
+          onValueChange={(shape) => set({ shape: shape as LabelShape })}
+        />
       </Field>
       {(l.kind || kicad) && <TextStyle look={l.look} onChange={(look) => set({ look })} />}
       <div className="flex flex-wrap gap-1.5">
@@ -306,13 +301,7 @@ export function ExactDrawingInspector({ drawing }: { drawing: SchematicDrawing }
             <CommitInput mono type="number" step={0.0254} min={0} value={mm(stroke?.width, d.type === "bus" ? BUS_WIDTH : 0.012)} onCommit={(v) => Number.isFinite(Number(v)) && setStroke({ width: Number(v) > 0 ? Number(v) / MM : undefined })} />
           </Field>
           <Field label="Line style">
-            <select className="field h-8" value={stroke?.dash ?? ""} onChange={(e) => setStroke({ dash: (e.target.value || undefined) as SheetStroke["dash"] })}>
-              {DASHES.map((x) => (
-                <option key={x.value} value={x.value}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
+            <Select value={stroke?.dash ?? ""} options={DASHES} onValueChange={(dash) => setStroke({ dash: (dash || undefined) as SheetStroke["dash"] })} />
           </Field>
           <Field label="Line colour">
             <ColorField value={stroke?.color} fallback="#1d3fae" onCommit={(hex) => setStroke({ color: hex })} label="Line colour" />
@@ -325,13 +314,7 @@ export function ExactDrawingInspector({ drawing }: { drawing: SchematicDrawing }
             <CommitInput mono value={d.fields.find((f) => isNetclassFieldName(f.name))?.value ?? ""} onCommit={(v) => change((x) => (x.type === "directive" ? setDirectiveClass(x, v.trim()) : x))} />
           </Field>
           <Field label="Flag">
-            <select className="field h-8" value={d.shape} onChange={(e) => change((x) => (x.type === "directive" ? setDirectiveShape(x, e.target.value as DirectiveShape) : x))}>
-              {DIRECTIVE_SHAPES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+            <Select value={d.shape} options={DIRECTIVE_SHAPES} onValueChange={(shape) => change((x) => (x.type === "directive" ? setDirectiveShape(x, shape as DirectiveShape) : x))} />
           </Field>
           <Field label="Pin length (mm)">
             <CommitInput mono type="number" step={0.127} min={0} value={mm(d.length, 0.2)} onCommit={(v) => Number.isFinite(Number(v)) && change((x) => (x.type === "directive" ? setDirectiveLength(x, Number(v) / MM) : x))} />
@@ -476,13 +459,7 @@ const SIDES: { value: SheetSide; label: string }[] = [
 /** The shape of a sheet entry, as a choice. */
 function ShapeSelect({ pin, sym, label }: { pin: SheetPin; sym: SheetSymbol; label: string }) {
   return (
-    <select className="field h-8 w-[120px]" value={pin.shape} aria-label={label} onChange={(e) => commitHere((p) => setSheetPin(p, sym.id, pin.id, { shape: e.target.value as LabelShape }))}>
-      {SHAPES.map((s) => (
-        <option key={s.value} value={s.value}>
-          {s.label}
-        </option>
-      ))}
-    </select>
+    <Select aria-label={label} className="w-[120px]" value={pin.shape} options={SHAPES} onValueChange={(shape) => commitHere((p) => setSheetPin(p, sym.id, pin.id, { shape: shape as LabelShape }))} />
   )
 }
 
@@ -516,13 +493,7 @@ function AddEntry({ sym, project }: { sym: SheetSymbol; project: Project }) {
           add()
         }}
       />
-      <select className="field h-8 w-[88px]" aria-label="Side of the new entry" value={side} onChange={(e) => setSide(e.target.value as SheetSide)}>
-        {SIDES.map((x) => (
-          <option key={x.value} value={x.value}>
-            {x.label}
-          </option>
-        ))}
-      </select>
+      <Select aria-label="Side of the new entry" className="w-[88px]" value={side} options={SIDES} onValueChange={(s) => setSide(s as SheetSide)} />
       <Button onClick={add} disabled={!name.trim()} title="Add the entry, and its port inside the sheet (Enter)">
         <Plus size={14} /> Add entry
       </Button>
@@ -681,13 +652,7 @@ function PageFields({ project, sheet, path }: { project: Project; sheet: string;
     <RuleGroup title="Page">
       <div className="space-y-2.5">
         <Field label="Size">
-          <select className="field h-8" value={paper.size} onChange={(e) => set({ size: e.target.value as PaperSize })}>
-            {PAPER_SIZES.map((s) => (
-              <option key={s} value={s}>
-                {PAPER_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          <Select value={paper.size} options={PAPER_SIZES.map((s) => ({ value: s, label: PAPER_LABEL[s] }))} onValueChange={(size) => set({ size: size as PaperSize })} />
         </Field>
         {paper.size === "User" && (
           <div className="grid grid-cols-2 gap-2">

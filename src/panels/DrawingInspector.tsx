@@ -19,6 +19,7 @@ import type { DrawingBox, DrawingColor, DrawingLine, DrawingStyle, DrawingText, 
 import { uiApi } from "../store/uiStore"
 import { Button, IconButton, Segmented } from "../ui/controls"
 import { Group, LengthInput, Section, Switch } from "../ui/form"
+import { Select } from "../ui/select"
 
 type TextPatch = Partial<Pick<DrawingText, "text" | "size" | "align" | "bold" | "italic" | "mono" | "border">>
 type LinePatch = Partial<Pick<DrawingLine, "arrows" | "closed">>
@@ -206,14 +207,14 @@ function TextSizeField({ sizes, onSize }: { sizes: number[]; onSize: (size: numb
           placeholder={size === undefined ? "Mixed" : undefined}
           onCommit={(mm) => mm !== null && onSize(Math.min(TEXT_SIZE_RANGE.max, mm / SCH_UNIT_MM))}
         />
-        <select className="field h-8 w-[96px]" aria-label="Named text size" value={preset?.id ?? ""} onChange={(e) => onSize(TEXT_SIZES.find((s) => s.id === e.target.value)!.size)}>
-          {!preset && <option value="">{size === undefined ? "Mixed" : "Custom"}</option>}
-          {TEXT_SIZES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <Select
+          aria-label="Named text size"
+          className="w-[96px]"
+          value={preset?.id ?? ""}
+          placeholder={size === undefined ? "Mixed" : "Custom"}
+          options={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))}
+          onValueChange={(v) => onSize(TEXT_SIZES.find((s) => s.id === v)!.size)}
+        />
       </div>
     </Group>
   )

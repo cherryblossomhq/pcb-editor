@@ -39,6 +39,7 @@ import { removeZones } from "../model/zoneOps"
 import { Button, Field } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { CommitInput, LengthInput, Row, Section, Switch, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
 import { PartPadsSection } from "./PadPanels"
 import { ViaMachiningSection } from "./MachiningPanels"
 import { NetLengthSection } from "./GeneratorPanels"
@@ -322,13 +323,7 @@ function TraceInspector({ trace: t, net, project }: { trace: Trace; net: string;
       </div>
       {t.width < minTraceWidth - 1e-6 && <p className="text-[12px] text-danger">Narrower than the {formatLength(minTraceWidth, unit, true)} minimum in the design rules.</p>}
       <Field label="Layer">
-        <select className="field h-8" value={t.layer} onChange={(e) => setTrace(t.id, { layer: e.target.value as CopperLayer })}>
-          {stack.map((l) => (
-            <option key={l} value={l}>
-              {layerLabel(project.board, l)} copper
-            </option>
-          ))}
-        </select>
+        <Select value={t.layer} options={stack.map((l) => ({ value: l, label: `${layerLabel(project.board, l)} copper` }))} onValueChange={(v) => setTrace(t.id, { layer: v as CopperLayer })} />
       </Field>
       {t.net && <ForgetNet project={project} from={{ trace: t.id }} />}
     </Section>
@@ -363,12 +358,35 @@ function ForgetNet({ project, from }: { project: Project; from: { trace: string 
 const setVia = (id: string, patch: Partial<Via>) =>
   projectApi().commit((p) => ({ ...p, updatedAt: Date.now(), vias: p.vias.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
 
+const VIA_KINDS = [
+  { value: "through", label: "Through" },
+  { value: "partial", label: "Blind or buried" },
+  { value: "micro", label: "Micro" },
+]
+const TENTING = [
+  { value: "rules", label: "By the rules" },
+  { value: "tented", label: "Tented" },
+  { value: "open", label: "Open" },
+]
+const UNUSED_LAYERS = [
+  { value: "keep", label: "Keep every layer" },
+  { value: "remove", label: "Remove it" },
+  { value: "keepEnds", label: "Remove it, keep both ends" },
+  { value: "startEnd", label: "Both ends only" },
+]
+const MOUNTINGS = [
+  { value: "", label: "Not set" },
+  { value: "smd", label: "Surface mount" },
+  { value: "through_hole", label: "Through-hole" },
+]
+
 function ViaInspector({ via: v, net, project }: { via: Via; net: string; project: Project }) {
   const { minAnnularRing } = project.rules
   const micro = v.kind === "micro"
   const minDrill = micro ? (project.rules.minMicroVia?.drill ?? 0) : (project.rules.minViaDrill ?? project.rules.minDrill)
   const ring = (v.diameter - v.drill) / 2
   const stack = copperLayers(project.board)
+  const layerChoices = stack.map((l) => ({ value: l, label: layerLabel(project.board, l) }))
   const span = viaLayers(project.board, v)
   const spanName = v.kind ? `${v.kind[0].toUpperCase()}${v.kind.slice(1)}, ${layerLabel(project.board, span[0])} to ${layerLabel(project.board, span[span.length - 1])}` : "Through the board"
   const tentOf = (side: "front" | "back") => (v.tent?.[side] === undefined ? "rules" : v.tent[side] ? "tented" : "open")
@@ -394,36 +412,20 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
       {stack.length > 2 && (
         <div className="grid grid-cols-3 gap-2">
           <Field label="Type">
-            <select
+            <Select
               aria-label="Via type"
-              className="field h-8"
               value={v.kind === "micro" ? "micro" : v.kind ? "partial" : "through"}
-              onChange={(e) => projectApi().commit((p) => setViaKind(p, v.id, e.target.value as "through" | "partial" | "micro"))}
-            >
-              <option value="through">Through</option>
-              <option value="partial">Blind or buried</option>
-              <option value="micro">Micro</option>
-            </select>
+              options={VIA_KINDS}
+              onValueChange={(kind) => projectApi().commit((p) => setViaKind(p, v.id, kind as "through" | "partial" | "micro"))}
+            />
           </Field>
           {v.kind && (
             <>
               <Field label="From">
-                <select aria-label="Via from" className="field h-8" value={v.from} onChange={(e) => projectApi().commit((p) => setViaSpan(p, v.id, e.target.value as CopperLayer, v.to!))}>
-                  {stack.map((l) => (
-                    <option key={l} value={l}>
-                      {layerLabel(project.board, l)}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="Via from" value={v.from ?? ""} options={layerChoices} onValueChange={(l) => projectApi().commit((p) => setViaSpan(p, v.id, l as CopperLayer, v.to!))} />
               </Field>
               <Field label="To">
-                <select aria-label="Via to" className="field h-8" value={v.to} onChange={(e) => projectApi().commit((p) => setViaSpan(p, v.id, v.from!, e.target.value as CopperLayer))}>
-                  {stack.map((l) => (
-                    <option key={l} value={l}>
-                      {layerLabel(project.board, l)}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="Via to" value={v.to ?? ""} options={layerChoices} onValueChange={(l) => projectApi().commit((p) => setViaSpan(p, v.id, v.from!, l as CopperLayer))} />
               </Field>
             </>
           )}
@@ -439,28 +441,20 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Mask, front">
-          <select aria-label="Via mask on the front" className="field h-8" value={tentOf("front")} onChange={(e) => setTent("front", e.target.value)}>
-            <option value="rules">By the rules</option>
-            <option value="tented">Tented</option>
-            <option value="open">Open</option>
-          </select>
+          <Select aria-label="Via mask on the front" value={tentOf("front")} options={TENTING} onValueChange={(t) => setTent("front", t)} />
         </Field>
         <Field label="Mask, back">
-          <select aria-label="Via mask on the back" className="field h-8" value={tentOf("back")} onChange={(e) => setTent("back", e.target.value)}>
-            <option value="rules">By the rules</option>
-            <option value="tented">Tented</option>
-            <option value="open">Open</option>
-          </select>
+          <Select aria-label="Via mask on the back" value={tentOf("back")} options={TENTING} onValueChange={(t) => setTent("back", t)} />
         </Field>
       </div>
       {stack.length > 2 && (
         <Field label="Copper on layers nothing joins">
-          <select aria-label="Unused layers" className="field h-8" value={v.unused ?? "keep"} onChange={(e) => setVia(v.id, { unused: e.target.value === "keep" ? undefined : (e.target.value as NonNullable<Via["unused"]>) })}>
-            <option value="keep">Keep every layer</option>
-            <option value="remove">Remove it</option>
-            <option value="keepEnds">Remove it, keep both ends</option>
-            <option value="startEnd">Both ends only</option>
-          </select>
+          <Select
+            aria-label="Unused layers"
+            value={v.unused ?? "keep"}
+            options={UNUSED_LAYERS}
+            onValueChange={(u) => setVia(v.id, { unused: u === "keep" ? undefined : (u as NonNullable<Via["unused"]>) })}
+          />
         </Field>
       )}
       <ViaMachiningSection vias={[v]} project={project} />
@@ -513,11 +507,12 @@ function FlagsSection({ c, physical, project }: { c: ComponentInstance; physical
     <Section title="Flags" id="flags">
       {physical && (
         <Field label="Mounting">
-          <select className="field h-8" value={flags?.mount ?? ""} onChange={(e) => set({ mount: e.target.value === "smd" || e.target.value === "through_hole" ? e.target.value : false })} aria-label="Mounting">
-            <option value="">Not set</option>
-            <option value="smd">Surface mount</option>
-            <option value="through_hole">Through-hole</option>
-          </select>
+          <Select
+            aria-label="Mounting"
+            value={flags?.mount ?? ""}
+            options={MOUNTINGS}
+            onValueChange={(m) => set({ mount: m === "smd" || m === "through_hole" ? m : false })}
+          />
         </Field>
       )}
       {FLAG_SWITCHES.filter((f) => physical || !f.footprint).map((f) => (
@@ -702,36 +697,26 @@ function ComponentInspector({ c, project }: { c: ComponentInstance; project: Pro
         ))}
         {view === "schematic" && (
           <Field label="Block">
-            <select className="field h-8" value={blockOf(project, c.id)?.id ?? ""} onChange={(e) => setBlock(e.target.value)}>
-              <option value="">None</option>
-              {(project.blocks ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-              <option value={NEW_BLOCK}>New block</option>
-            </select>
+            <Select
+              value={blockOf(project, c.id)?.id ?? ""}
+              options={[{ value: "", label: "None" }, ...(project.blocks ?? []).map((b) => ({ value: b.id, label: b.name })), { value: NEW_BLOCK, label: "New block" }]}
+              onValueChange={setBlock}
+            />
           </Field>
         )}
       </Section>
 
       {physical && (
         <Section title="Footprint">
-          <select
-            className="field mono h-8"
-            value={part.footprints.includes(c.footprint) ? c.footprint : "__custom"}
-            onChange={(e) => {
-              if (e.target.value !== "__custom") update({ footprint: e.target.value })
-            }}
+          {/* A footprint that is none of the part's own shows, quieter, and is not in the list. */}
+          <Select
+            mono
             aria-label="Footprint"
-          >
-            {part.footprints.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-            {!part.footprints.includes(c.footprint) && <option value="__custom">{c.footprint}</option>}
-          </select>
+            value={c.footprint}
+            placeholder={c.footprint}
+            options={part.footprints.map((f) => ({ value: f, label: f }))}
+            onValueChange={(f) => update({ footprint: f })}
+          />
           <form
             className="flex gap-1.5"
             onSubmit={(e) => {
@@ -873,14 +858,17 @@ function ComponentInspector({ c, project }: { c: ComponentInstance; project: Pro
                       <td className="mono w-8 py-1 text-ink-3">{pin.pin}</td>
                       <td className="mono py-1 text-ink">
                         {part.pins.find((q) => q.number === pin.pin)?.alternates?.length ? (
-                          <select className="field mono h-7" value={c.pinAlt?.[pin.pin] ?? ""} aria-label={`Function of pin ${pin.pin}`} onChange={(e) => setFunction(pin.pin, e.target.value || null)}>
-                            <option value="">{part.pins.find((q) => q.number === pin.pin)?.name}</option>
-                            {part.pins.find((q) => q.number === pin.pin)?.alternates?.map((a) => (
-                              <option key={a.name} value={a.name}>
-                                {a.name}
-                              </option>
-                            ))}
-                          </select>
+                          <Select
+                            mono
+                            className="h-7"
+                            aria-label={`Function of pin ${pin.pin}`}
+                            value={c.pinAlt?.[pin.pin] ?? ""}
+                            options={[
+                              { value: "", label: part.pins.find((q) => q.number === pin.pin)?.name ?? "" },
+                              ...(part.pins.find((q) => q.number === pin.pin)?.alternates ?? []).map((a) => ({ value: a.name, label: a.name })),
+                            ]}
+                            onValueChange={(f) => setFunction(pin.pin, f || null)}
+                          />
                         ) : (
                           pin.name
                         )}
@@ -936,14 +924,12 @@ function SymbolSection({ c, part, project }: { c: ComponentInstance; part: NonNu
     <Section title="Symbol">
       {units > 1 && (
         <Field label="Unit">
-          <select className="field h-8" value={c.unit ?? 1} onChange={(e) => change({ unit: Number(e.target.value) })} aria-label="Unit">
-            {Array.from({ length: units }, (_, i) => i + 1).map((u) => (
-              <option key={u} value={u}>
-                {unitLetters(u)}
-                {names?.unitNames?.[u] ? `: ${names.unitNames[u]}` : ""}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Unit"
+            value={String(c.unit ?? 1)}
+            options={Array.from({ length: units }, (_, i) => i + 1).map((u) => ({ value: String(u), label: `${unitLetters(u)}${names?.unitNames?.[u] ? `: ${names.unitNames[u]}` : ""}` }))}
+            onValueChange={(u) => change({ unit: Number(u) })}
+          />
         </Field>
       )}
       {units > 1 && missing.length > 0 && (
@@ -963,13 +949,12 @@ function SymbolSection({ c, part, project }: { c: ComponentInstance; part: NonNu
       )}
       {styles > 1 && (
         <Field label="Body style">
-          <select className="field h-8" value={c.bodyStyle ?? 1} onChange={(e) => change({ bodyStyle: Number(e.target.value) })} aria-label="Body style">
-            {Array.from({ length: styles }, (_, i) => i + 1).map((b) => (
-              <option key={b} value={b}>
-                {names?.bodyStyleNames?.[b - 1] ?? (b === 1 ? "Normal" : b === 2 ? "Alternate (De Morgan)" : `Style ${b}`)}
-              </option>
-            ))}
-          </select>
+          <Select
+            aria-label="Body style"
+            value={String(c.bodyStyle ?? 1)}
+            options={Array.from({ length: styles }, (_, i) => i + 1).map((b) => ({ value: String(b), label: names?.bodyStyleNames?.[b - 1] ?? (b === 1 ? "Normal" : b === 2 ? "Alternate (De Morgan)" : `Style ${b}`) }))}
+            onValueChange={(b) => change({ bodyStyle: Number(b) })}
+          />
         </Field>
       )}
       {fieldNames.length > 0 && (

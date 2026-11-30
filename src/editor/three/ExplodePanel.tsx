@@ -4,6 +4,7 @@ import { boardColors } from "../../model/board"
 import type { Project } from "../../model/types"
 import { getConnectivity, usePcbAnalysis } from "../../store/analysis"
 import { Button, IconButton, Slider } from "../../ui/controls"
+import { Select } from "../../ui/select"
 import { Tooltip } from "../../ui/Tooltip"
 import { netCopper } from "../pcb/hitIndex"
 import type { BoardScene } from "./boardScene"
@@ -180,15 +181,12 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
 
       <div className="flex flex-col gap-1">
         <span className="font-[600] text-ink">Routing</span>
-        <select aria-label="Highlight a net" className="field h-8" value={netId} onChange={(e) => pickNet(e.target.value)}>
-          <option value="">None</option>
-          <option value={ALL_NETS}>All nets</option>
-          {nets.map((n) => (
-            <option key={n.id} value={n.id}>
-              {n.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          aria-label="Highlight a net"
+          value={netId}
+          options={[{ value: "", label: "None" }, { value: ALL_NETS, label: "All nets" }, ...nets.map((n) => ({ value: n.id, label: n.name }))]}
+          onValueChange={pickNet}
+        />
       </div>
     </div>
   )

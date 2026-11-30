@@ -16,6 +16,13 @@ import { projectApi } from "../store/projectStore"
 import { uiApi } from "../store/uiStore"
 import { Button, Field } from "../ui/controls"
 import { LengthInput, Row, Section, Switch, useLengthUnit } from "../ui/form"
+import { Select } from "../ui/select"
+
+const CORNERS = [
+  { value: "none", label: "Square" },
+  { value: "chamfer", label: "Cut off" },
+  { value: "fillet", label: "Rounded" },
+]
 
 const CONNECTIONS: { value: ZoneConnection; label: string }[] = [
   { value: "thermal", label: "Thermal relief" },
@@ -53,14 +60,12 @@ function PlacementFields({ project, zone, patch }: { project: Project; zone: Zon
   return (
     <div className="space-y-1.5 pt-1">
       <Field label="Holds the parts of">
-        <select className="field h-8" aria-label="Placement target kind" value={p?.by ?? "none"} onChange={(e) => patch({ placement: e.target.value === "none" ? undefined : { by: e.target.value as "sheet" | "class" | "group", name: "" } })}>
-          <option value="none">No one</option>
-          {PLACEMENT_BY.map((k) => (
-            <option key={k.value} value={k.value}>
-              {k.label}
-            </option>
-          ))}
-        </select>
+        <Select
+          aria-label="Placement target kind"
+          value={p?.by ?? "none"}
+          options={[{ value: "none", label: "No one" }, ...PLACEMENT_BY]}
+          onValueChange={(by) => patch({ placement: by === "none" ? undefined : { by: by as "sheet" | "class" | "group", name: "" } })}
+        />
       </Field>
       {p && (
         <>
@@ -141,15 +146,13 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
       </Field>
       {!rule && !flat && (
         <Field label="Net">
-          <select className="field mono h-8" aria-label="Zone net" value={zone.net} onChange={(e) => patch({ net: e.target.value })}>
-            <option value="">No net</option>
-            {zone.net && !nets.includes(zone.net) && <option value={zone.net}>{zone.net}</option>}
-            {nets.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <Select
+            mono
+            aria-label="Zone net"
+            value={zone.net}
+            options={[{ value: "", label: "No net" }, ...(zone.net && !nets.includes(zone.net) ? [zone.net] : []).concat(nets).map((n) => ({ value: n, label: n }))]}
+            onValueChange={(net) => patch({ net })}
+          />
         </Field>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -167,14 +170,12 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
         ))}
       </div>
       <Field label="Also on a layer that is not copper">
-        <select className="field h-8" aria-label="Add a layer that is not copper" value="" onChange={(e) => e.target.value && toggleOther(e.target.value, true)}>
-          <option value="">{flat || rule ? "Add a layer" : "Move to a layer"}</option>
-          {OTHER_LAYER_ORDER.filter((n) => !others.includes(n)).map((n) => (
-            <option key={n} value={n}>
-              {shapeLayerInfo(n)?.label ?? n}
-            </option>
-          ))}
-        </select>
+        <Select
+          aria-label="Add a layer that is not copper"
+          value=""
+          options={[{ value: "", label: flat || rule ? "Add a layer" : "Move to a layer" }, ...OTHER_LAYER_ORDER.filter((n) => !others.includes(n)).map((n) => ({ value: n, label: shapeLayerInfo(n)?.label ?? n }))]}
+          onValueChange={(n) => n && toggleOther(n, true)}
+        />
       </Field>
       {rule ? (
         <div className="space-y-1">
@@ -204,11 +205,12 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
               <LengthInput min={0} value={set.minWidth} ariaLabel="Minimum width" onCommit={(v) => v !== null && patch({ minWidth: v })} />
             </Field>
             <Field label="Corners">
-              <select className="field h-8" aria-label="Corner smoothing" value={zone.smoothing?.kind ?? "none"} onChange={(e) => patch({ smoothing: e.target.value === "none" ? undefined : { kind: e.target.value as "chamfer" | "fillet", radius: zone.smoothing?.radius ?? 0.5 } })}>
-                <option value="none">Square</option>
-                <option value="chamfer">Cut off</option>
-                <option value="fillet">Rounded</option>
-              </select>
+              <Select
+                aria-label="Corner smoothing"
+                value={zone.smoothing?.kind ?? "none"}
+                options={CORNERS}
+                onValueChange={(k) => patch({ smoothing: k === "none" ? undefined : { kind: k as "chamfer" | "fillet", radius: zone.smoothing?.radius ?? 0.5 } })}
+              />
             </Field>
           </div>
           {zone.smoothing && (
@@ -234,13 +236,7 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
             </Field>
           </div>
           <Field label="Pads of its net">
-            <select className="field h-8" aria-label="Pad connection" value={set.connect} onChange={(e) => patch({ connect: e.target.value as ZoneConnection })}>
-              {CONNECTIONS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+            <Select aria-label="Pad connection" value={set.connect} options={CONNECTIONS} onValueChange={(c) => patch({ connect: c as ZoneConnection })} />
           </Field>
           {(set.connect === "thermal" || set.connect === "tht") && (
             <div className="grid grid-cols-2 gap-2">
@@ -254,11 +250,12 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
           )}
           <div className="grid grid-cols-2 gap-2">
             <Field label="Corners">
-              <select className="field h-8" aria-label="Corner smoothing" value={zone.smoothing?.kind ?? "none"} onChange={(e) => patch({ smoothing: e.target.value === "none" ? undefined : { kind: e.target.value as "chamfer" | "fillet", radius: zone.smoothing?.radius ?? 1 } })}>
-                <option value="none">Square</option>
-                <option value="chamfer">Cut off</option>
-                <option value="fillet">Rounded</option>
-              </select>
+              <Select
+                aria-label="Corner smoothing"
+                value={zone.smoothing?.kind ?? "none"}
+                options={CORNERS}
+                onValueChange={(k) => patch({ smoothing: k === "none" ? undefined : { kind: k as "chamfer" | "fillet", radius: zone.smoothing?.radius ?? 1 } })}
+              />
             </Field>
             {zone.smoothing && (
               <Field label="By">
@@ -268,10 +265,15 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
           </div>
           {!zone.teardrop && (
             <Field label="Fill">
-              <select className="field h-8" aria-label="Fill style" value={zone.hatch ? "hatch" : "solid"} onChange={(e) => patch({ hatch: e.target.value === "hatch" ? (zone.hatch ?? { thickness: 1, gap: 1.5 }) : undefined })}>
-                <option value="solid">Solid</option>
-                <option value="hatch">Hatched</option>
-              </select>
+              <Select
+                aria-label="Fill style"
+                value={zone.hatch ? "hatch" : "solid"}
+                options={[
+                  { value: "solid", label: "Solid" },
+                  { value: "hatch", label: "Hatched" },
+                ]}
+                onValueChange={(fill) => patch({ hatch: fill === "hatch" ? (zone.hatch ?? { thickness: 1, gap: 1.5 }) : undefined })}
+              />
             </Field>
           )}
           {zone.hatch && !zone.teardrop && (
@@ -295,16 +297,16 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
             <p className="text-[12px] text-ink-3" role="status">This grid has more than {MAX_HOLES.toLocaleString("en-US")} holes over the zone, more than the editor cuts: the zone is filled solid. Make the holes or the zone larger.</p>
           )}
           <Field label="Copper no net copper touches">
-            <select
-              className="field h-8"
+            <Select
               aria-label="Islands"
               value={zone.islands === undefined ? "always" : zone.islands === "never" ? "never" : "area"}
-              onChange={(e) => patch({ islands: e.target.value === "always" ? undefined : e.target.value === "never" ? "never" : 10 })}
-            >
-              <option value="always">Removed</option>
-              <option value="never">Kept</option>
-              <option value="area">Removed when small</option>
-            </select>
+              options={[
+                { value: "always", label: "Removed" },
+                { value: "never", label: "Kept" },
+                { value: "area", label: "Removed when small" },
+              ]}
+              onValueChange={(i) => patch({ islands: i === "always" ? undefined : i === "never" ? "never" : 10 })}
+            />
           </Field>
           {typeof zone.islands === "number" && (
             <Field label="Small means under (mm²)">
