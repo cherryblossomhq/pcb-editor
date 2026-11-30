@@ -14,6 +14,7 @@ import type { Box } from "../lib/geometry"
 import type { TextExtent } from "../model/symbols"
 import type { Vec2 } from "../model/types"
 import { canvasInsets } from "../ui/canvasInset"
+import { isTyping } from "../ui/keys"
 
 export interface ViewTransform {
   /** pixels per world unit */
@@ -385,12 +386,6 @@ function Still({ layer, t, drawn, size }: { layer: StillLayer; t: ViewTransform;
 export function hasTextSelection(): boolean {
   const s = window.getSelection()
   return !!s && !s.isCollapsed && s.toString() !== ""
-}
-
-export function isTyping(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement | null
-  if (!el) return false
-  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable
 }
 
 // ---------- World-space text ----------

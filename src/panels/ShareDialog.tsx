@@ -1,7 +1,7 @@
 import { Check, Globe, Link2, Lock, Mail, RotateCw, Users, X } from "lucide-react"
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react"
 import { goHome, projectLink } from "../App"
-import { isTyping } from "../editor/viewport"
+import { dropdownOpen, isTyping } from "../ui/keys"
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { MemberRole, ShareInvite, ShareMember, SharingSource, SharingState } from "../store/sharing"
 import { Avatar } from "../ui/Avatar"
@@ -223,6 +223,8 @@ export function ShareDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        // An open dropdown takes its Escape, and closes alone.
+        if (dropdownOpen()) return
         e.stopPropagation()
         onClose()
       } else if (!isTyping(e)) {

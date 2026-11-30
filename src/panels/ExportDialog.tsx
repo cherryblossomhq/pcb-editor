@@ -1,6 +1,6 @@
 import { AlertTriangle, Box, Braces, CheckCircle2, CircuitBoard, Download, FileJson, FileSpreadsheet, Package, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
-import { isTyping } from "../editor/viewport"
+import { isTyping } from "../ui/keys"
 import { buildFabricationZip, downloadBlob, downloadProjectFile, downloadText, projectFileName } from "../export/bundle"
 import { circuitJsonFile } from "../export/circuitJson"
 import { outlineWarning } from "../export/outlineGuard"

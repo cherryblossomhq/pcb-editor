@@ -10,6 +10,7 @@ import { useCopilot } from "../store/copilotStore"
 import { useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
 import { Button, useDismiss } from "../ui/controls"
+import { dropdownOpen } from "../ui/keys"
 
 // The schematic toolbar's Clean up. Everyone gets the free version: the parts in no block grouped by
 // how they are wired and the sheet tidied, after a preview that asks. A plan with managed AI gets
@@ -47,7 +48,8 @@ export function CleanupButton() {
   useEffect(() => {
     if (!busy) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
+      // An open dropdown takes its Escape, and closes alone.
+      if (e.key !== "Escape" || dropdownOpen()) return
       e.stopImmediatePropagation()
       if (running) cancelCleanup()
       else useCopilot.getState().stop()

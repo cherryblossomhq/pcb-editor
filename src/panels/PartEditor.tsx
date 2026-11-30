@@ -16,6 +16,7 @@ import { getConnectivity } from "../store/analysis"
 import { projectApi, useProjectStore } from "../store/projectStore"
 import { uiApi, useUi } from "../store/uiStore"
 import { Button, Field, IconButton, Segmented } from "../ui/controls"
+import { dropdownOpen } from "../ui/keys"
 import { lcscNumber, ModelControls } from "./ModelSection"
 import { listed, removeProjectParts } from "./partActions"
 
@@ -132,7 +133,8 @@ function useEscape(onEscape: () => void) {
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
+      // An open dropdown takes its Escape, and closes alone.
+      if (e.key !== "Escape" || dropdownOpen()) return
       e.stopPropagation()
       latest.current()
     }

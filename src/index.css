@@ -178,6 +178,43 @@
     border-color: var(--color-select);
     box-shadow: 0 0 0 3px var(--color-select-soft);
   }
+
+  /* A dropdown's button (ui/select.tsx): a field that opens a list. A utility beside it (h-7, w-[96px], bg-surface) wins, as beside .field. */
+  .dropdown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    border: 1px solid var(--color-line);
+    background: var(--color-field);
+    border-radius: 7px;
+    padding: 0 7px 0 9px;
+    text-align: left;
+    white-space: nowrap;
+    outline: none;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms,
+      background-color 120ms;
+  }
+
+  .dropdown:enabled:hover {
+    background: var(--color-hover);
+  }
+
+  .dropdown:focus-visible,
+  .dropdown[data-popup-open] {
+    border-color: var(--color-select);
+    box-shadow: 0 0 0 3px var(--color-select-soft);
+  }
+
+  /* Disabled by its own prop or by the read-only fieldset it sits in. */
+  .dropdown:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
 }
 
 .scroll-thin {
