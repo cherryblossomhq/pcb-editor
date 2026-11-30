@@ -3,7 +3,9 @@
  * the event, so it can be tested with what real devices send.
  *
  * A plain scroll zooms for a mouse wheel and pans for a trackpad, and no field says which sent it. What tells them apart:
- * - Line or page deltas (`deltaMode` 1 or 2) come only from a wheel: Firefox's mice.
+ * - Line or page deltas (`deltaMode` 1 or 2) come only from a wheel: Firefox's mice. A notch is whole lines; a high-resolution wheel's step (Firefox on
+ *   Windows and Linux) is a fraction of a line, with a `wheelDeltaY` of its ticks × 120, so it zooms that fraction of a notch rather than a whole one.
+ *   Firefox on a Mac gives whole lines, and a `wheelDeltaY` of its pixels × 3.
  * - `wheelDeltaY` (outside the standard, in Chrome, Edge, Safari and Firefox) is 120 for each notch of a wheel, whatever pixels the system makes of
  *   a notch: Chrome on Windows sends its lines-per-notch × 33⅓ as `deltaY` (100 at 3 lines, 166.67 at 5, 66.67 at 2), and about 4 on a Mac. A
  *   trackpad's is -3 × `deltaY` on a Mac (Chrome and Safari count it in ticks of 40 px), and a fraction of 120 on most events elsewhere.
@@ -67,9 +69,16 @@ export function wheelNotches(e: WheelInput): number | null {
   return Math.abs(e.deltaY) >= FALLBACK_NOTCH_PX ? dir : null
 }
 
+/** The notches a line or page event is: one for whole lines, and the fraction its `wheelDeltaY` says for a fraction of a line. */
+function lineNotches(e: WheelInput): number {
+  const wd = e.wheelDeltaY
+  if (Number.isInteger(e.deltaY) || !wd || !Number.isFinite(wd)) return 1
+  return Math.min(1, Math.abs(wd) / WHEEL_DELTA_PER_NOTCH)
+}
+
 export function wheelAction(e: WheelInput): WheelAction {
   if (e.deltaMode !== 0) {
-    if (e.deltaY !== 0) return zoom(-Math.sign(e.deltaY) * NOTCH)
+    if (e.deltaY !== 0) return zoom(-Math.sign(e.deltaY) * lineNotches(e) * NOTCH)
     return { kind: "pan", dx: e.deltaX * (e.deltaMode === 1 ? LINE_PX : PAGE_PX), dy: 0 }
   }
   const notches = wheelNotches(e)

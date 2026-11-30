@@ -68,6 +68,17 @@ describe("a mouse wheel's notch", () => {
     }
   })
 
+  it("zooms a notch over a high-resolution wheel's steps in Firefox's lines, not a notch a step", () => {
+    // Firefox on Windows at 3 lines: a step of 15 of a notch's 120 is 0.375 lines, with a wheelDeltaY of its ticks × 120.
+    for (const ctrlKey of [false, true]) {
+      let zoom = 1
+      for (let i = 0; i < 8; i++) zoom *= factor(wheelAction(event({ deltaMode: 1, deltaY: 0.375, wheelDeltaY: -15, ctrlKey })))
+      expect(zoom).toBeCloseTo(1 / ZOOM_PER_NOTCH, 10)
+    }
+    // Firefox on a Mac: whole lines, and a wheelDeltaY of pixels × 3, still one notch.
+    expect(factor(wheelAction(event({ deltaMode: 1, deltaY: -1, wheelDeltaY: 57 })))).toBeCloseTo(ZOOM_PER_NOTCH, 12)
+  })
+
   it("pans sideways for a tilted wheel or Shift", () => {
     expect(wheelAction(event({ deltaX: 166.66665649414062 }))).toEqual({ kind: "pan", dx: 166.66665649414062, dy: 0 })
     expect(wheelAction(event({ deltaMode: 1, deltaX: 3 }))).toEqual({ kind: "pan", dx: 120, dy: 0 })
