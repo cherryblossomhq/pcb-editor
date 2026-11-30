@@ -15,6 +15,7 @@ import type { TextExtent } from "../model/symbols"
 import type { Vec2 } from "../model/types"
 import { canvasInsets } from "../ui/canvasInset"
 import { isTyping } from "../ui/keys"
+import { wheelAction } from "./wheel"
 
 export interface ViewTransform {
   /** pixels per world unit */
@@ -95,8 +96,8 @@ interface ViewportProps {
 
 /**
  * Pan/zoom canvas. Children render in world space (y-up) inside a flipped <g>.
- * Wheel zooms for mouse wheels and pinch; two-finger scroll pans. Middle-drag or
- * Space+drag pans.
+ * A mouse wheel and a pinch zoom, two-finger scroll pans (`wheelAction`). Middle-drag
+ * or Space+drag pans.
  */
 export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(props, ref) {
   const { initialScale, minScale, maxScale, grid, gridColor, background, fitBox } = props
@@ -212,18 +213,25 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       userMove.current?.()
+      // `deltaMode` is read first: Firefox gives a mouse's deltas in lines only to a page that asks for it before `deltaY`.
+      const action = wheelAction({
+        deltaMode: e.deltaMode,
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        wheelDeltaY: (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
+      })
+      const cur = tRef.current
+      if (action.kind === "pan") {
+        setT({ ...cur, tx: cur.tx - action.dx, ty: cur.ty - action.dy })
+        return
+      }
       const rect = el.getBoundingClientRect()
       const sp = { x: e.clientX - rect.left, y: e.clientY - rect.top }
-      const cur = tRef.current
-      const looksLikeMouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY))
-      if (e.ctrlKey || e.metaKey || looksLikeMouseWheel) {
-        const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018) * (e.deltaMode === 1 ? 16 : 1))
-        const scale = Math.min(maxScale, Math.max(minScale, cur.scale * factor))
-        const w = toWorld(cur, sp)
-        setT({ scale, tx: sp.x - w.x * scale, ty: sp.y + w.y * scale })
-      } else {
-        setT({ ...cur, tx: cur.tx - e.deltaX, ty: cur.ty - e.deltaY })
-      }
+      const scale = Math.min(maxScale, Math.max(minScale, cur.scale * action.factor))
+      const w = toWorld(cur, sp)
+      setT({ scale, tx: sp.x - w.x * scale, ty: sp.y + w.y * scale })
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
