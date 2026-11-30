@@ -167,16 +167,30 @@ describe("the dropdown", () => {
     expect(new FormData(host.querySelector("form")!).get("fruit")).toBe("plum")
   })
 
-  it("takes the keyboard: Enter on the button opens it, Escape closes it, and its arrows move in the list", () => {
+  it("takes the keyboard: ArrowDown on the button opens it at the chosen option, the arrows move, Enter picks and Escape closes", async () => {
     const picked = vi.fn()
     mount(<Fruit onPick={picked} />)
     const b = dropdown("Fruit")!
+    // Focus moves into the list a moment after it opens.
+    const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 30))))
+    const focused = () => document.activeElement as HTMLElement
     act(() => b.focus())
     key(b, "ArrowDown")
+    await settle()
     expect(isOpen(b)).toBe(true)
-    key(option("apple"), "Escape")
+    expect(focused().dataset.value).toBe("apple")
+    key(focused(), "Escape")
     expect(isOpen(b)).toBe(false)
-    expect(picked).not.toHaveBeenCalled()
+    key(b, "ArrowDown")
+    await settle()
+    key(focused(), "ArrowDown")
+    key(focused(), "ArrowDown")
+    await settle()
+    expect(focused().dataset.value).toBe("plum")
+    key(focused(), "Enter")
+    expect(picked.mock.calls).toEqual([["plum"]])
+    expect(isOpen(b)).toBe(false)
+    expect(shownIn(b)).toBe("Plum")
   })
 })
 
