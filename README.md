@@ -10,7 +10,7 @@
   <b>Build PCBs with AI, in an open-source editor that runs in your browser.</b><br>
   Describe a board to Claude, ChatGPT, Cursor, Codex or Sakura, our copilot: it picks real parts,<br>
   draws the schematic, lays out and routes the board, and checks its own work.<br>
-  Then take it from there by hand, and export Gerbers, KiCad, Altium and STEP.
+  Then take it from there by hand: import KiCad, Altium and EAGLE, and export Gerbers, KiCad, Altium and STEP.
 </p>
 
 <p align="center">
@@ -75,8 +75,8 @@
       Placement that knows a regulator's power stage, an autorouter with net classes, per-net widths and fine-pitch escapes, copper pours with thermals, and design rule and electrical checks before you order.
     </td>
     <td width="25%" valign="top">
-      <h3>📦 KiCad in, fab files out</h3>
-      Import a KiCad project, board or schematic. Export Gerbers, drill, BOM and pick-and-place in one zip, or take the board elsewhere: KiCad, Altium, Circuit JSON and STEP.
+      <h3>📦 Any design in, fab files out</h3>
+      Import a KiCad, Altium Designer or EAGLE design. Export Gerbers, drill, BOM and pick-and-place in one zip, JLCPCB's own files, or the board for other tools: KiCad, Altium, Circuit JSON and STEP.
     </td>
   </tr>
 </table>
@@ -223,7 +223,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br>
       <sub>Two layers, routed and poured, with designators placed clear of the pads.</sub>
       <h3>Layout that does the tedious part</h3>
-      Auto-placement puts each decoupling capacitor beside the pin it serves, and a regulator's capacitors, inductor and feedback divider at its pins. The autorouter runs A* on every copper layer with vias, net-aware clearances, KiCad's hole clearance and per-net trace widths, takes up and re-lays what blocks a connection it left open, and keeps the copper you routed by hand.
+      Auto-placement puts each decoupling capacitor beside the pin it serves, and a regulator's capacitors, inductor and feedback divider at its pins. The autorouter runs A* on every copper layer with vias, net-aware clearances, KiCad's hole clearance and per-net trace widths, fans out BGAs, keeps power planes whole, takes up and re-lays what blocks a connection it left open, and keeps the copper you routed by hand. It runs in a worker, counting what's left as it goes, so the editor never freezes on a dense board.
       <br><br>
       Interactive routing with 45° bends, arcs and vias, traces reshaped by dragging their segments and corners, up to 32 copper layers with blind and buried vias, bottom-side parts, any board outline, mounting holes, text in KiCad's own font, dimensions, and pours and zones with thermal spokes and stitching vias.
       <br><br>
@@ -238,6 +238,8 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <h3>See it before it's made</h3>
       The board in 3D with glossy mask, plated holes, tented or open vias and your choice of finish, mask and silkscreen colour. Parts are drawn only with real models, never made-up bodies.
       <br><br>
+      Pull the layers apart to see the stackup, isolate one, or trace a net through every layer it crosses.
+      <br><br>
       Drop in a model (STEP, OBJ, WRL, STL or GLB) for any part. STEP files are read by OpenCascade in a Web Worker, so nothing leaves your machine. The hosted app also draws KiCad's 3D library and the supplier's models.
     </td>
     <td width="50%" valign="top">
@@ -245,7 +247,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br>
       <sub>A decoupling capacitor too far from the pin it serves, found and pointed at.</sub>
       <h3>Checks that know electronics</h3>
-      Design rule checks for trace width, clearance, drill, annular ring, hole to hole, copper to edge and vias in pads, with fab capability classes that set a fab's limits in one step.
+      Design rule checks for trace width, clearance, drill, annular ring, hole to hole, copper to edge, vias in pads and silkscreen over pads. Pick JLCPCB, PCBWay or OSH Park and its stackup and limits go into the board and the rules in one click, so the checks hold the board to what that fab makes.
       <br><br>
       Electrical checks too: an LED with no series resistor, a two-pin part shorted to itself, a label no other pin has. Click one to select the culprit, or ignore a false alarm for good.
     </td>
@@ -256,9 +258,9 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br>
       <sub>Everything a fab, an assembler or another tool needs, and what the board still lacks, before you download.</sub>
       <h3>Take it anywhere</h3>
-      RS-274X Gerbers with pours, mask and paste, Excellon drill with slots, a BOM, pick-and-place and fabrication notes, zipped. A KiCad 9 project with the rules and net classes carried over, an Altium Designer project (beta), each with the parts' 3D models, Circuit JSON for tscircuit, and the whole board as a STEP assembly for mechanical CAD. The Export dialog says what each file holds and what the board still needs before it's made.
+      RS-274X Gerbers with pours, mask and paste, Excellon drill with slots, a BOM, pick-and-place and fabrication notes, zipped. JLCPCB's files in its own formats: the Gerbers, a BOM by LCSC part number and a CPL with each part turned the way JLCPCB draws it. A KiCad 9 project with the rules and net classes carried over, an Altium Designer project (beta), each with the parts' 3D models, Circuit JSON for tscircuit, and the whole board as a STEP assembly for mechanical CAD. The Export dialog says what each file holds and what the board still needs before it's made, and the hosted app sends the board on to PCBWay or OSH Park to order there.
       <br><br>
-      <b>KiCad in, too.</b> A KiCad project, board or schematic imports with its sheets, buses, zones, net classes and rules (KiCad 6 and later, and the schematics of KiCad 4 and 5). What the editor can't hold yet is named in a report, never dropped quietly, and the original files are kept with the project.
+      <b>KiCad, Altium and EAGLE in.</b> One Import menu takes a KiCad project, board or schematic (KiCad 6 and later, and the schematics of KiCad 4 and 5), an Altium Designer project, board or schematic, or an EAGLE board and schematic, with their sheets, buses, zones, net classes and rules. What the editor can't hold yet is named in a report, never dropped quietly.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/dashboard.jpg" alt="The projects dashboard: Import, Import KiCad and New project buttons, a blank project and five example boards drawn as previews, ESP32 robot controller, Node-328 LED bar, 555 LED blinker, 3.3 V supply and ATmega328P minimal" width="100%">
@@ -269,7 +271,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br><br>
       Open a project in two tabs and each sees the other's edits, cursor and selection, and undo takes back only your own: the same live editing the hosted app runs between people.
       <br><br>
-      Light and dark themes, shortcuts for every tool, and undo for every change.
+      Panels dock as tabs on the right, as in VS Code: Inspect, Parts, Rule checks and Version history, side by side or stacked. Light and dark themes, shortcuts for every tool (<code>?</code> lists them), and undo for every change.
     </td>
   </tr>
 </table>
@@ -288,17 +290,17 @@ Every screenshot here is the editor as it runs from this repository, on its ship
     </td>
     <td width="33%" valign="top">
       <h4>✏️ Schematic</h4>
-      Wires · net labels · global labels and ports · power and ground ports · junctions · no-connect flags · blocks · hierarchical sheets with entries drawn by hand · pages with a border, zones and a title block that fills itself in · buses · variants · text, lines, arrows, polygons and rectangles for titles and notes · copy, paste and duplicate · Tidy · Clean up · rotate, flip and drag with nets kept intact.
+      Wires · net labels · global labels and ports · power and ground ports · junctions · no-connect flags · blocks · hierarchical sheets, their symbols drawn as Altium draws them · pages with a border, zones and a title block that fills itself in · buses · variants · text, lines, arrows, polygons and rectangles for titles and notes · copy, paste and duplicate · Tidy · Clean up · rotate, flip and drag with nets kept intact.
       <h4>🟥 PCB</h4>
-      Auto-place · re-pack · autoroute on every layer · interactive routing · trace reshaping · arcs · vias · up to 32 copper layers · net classes · per-net widths · copper pours and zones · keepouts · thermal spokes · stitching vias · locked parts and copper · any board outline, cutouts, mounting holes · dimensions · reference images · other layers shown, dimmed or hidden · a pick list where things overlap · designators moved, hidden or reset · stackup, copper weight, finish, mask and silkscreen colours design rules in mm or mil.
+      Auto-place · re-pack · autoroute on every layer · BGA fan-out · interactive routing · trace reshaping · arcs · vias · up to 32 copper layers · net classes · per-net widths · copper pours and zones · keepouts · thermal spokes · stitching vias · locked parts and copper · any board outline, cutouts, mounting holes · dimensions · reference images · other layers shown, dimmed or hidden · a pick list where things overlap · designators moved, hidden or reset · stackup, copper weight, finish, mask and silkscreen colours · JLCPCB, PCBWay and OSH Park profiles · design rules in mm or mil · an exploded 3D view of the layers.
     </td>
     <td width="33%" valign="top">
       <h4>📤 Exports</h4>
-      Gerber RS-274X · Excellon drill · BOM CSV · pick-and-place CSV · fabrication notes · KiCad 9 project with 3D models · Altium Designer project with 3D models (beta) · Circuit JSON · STEP AP214 assembly · PNG from the 3D view · the project file.
+      Gerber RS-274X · Excellon drill · BOM CSV · pick-and-place CSV · fabrication notes · JLCPCB's BOM and CPL · KiCad 9 project with 3D models · Altium Designer project with 3D models (beta) · Circuit JSON · STEP AP214 assembly · PNG from the 3D view · the project file.
       <h4>⌨️ Shortcuts</h4>
       Schematic: <code>W</code> wire · <code>L</code> label · <code>B</code> block · <code>R</code> rotate · <code>T</code> tidy · <code>⌘G</code> group.<br>
       PCB: <code>W</code> route · <code>V</code> via · <code>L</code> layer · <code>F</code> flip · <code>⇧S</code> other layers.<br>
-      Both: <code>⌘Z</code> undo · <code>[</code> <code>]</code> panels. The full list is in <a href="AGENTS.md#shortcuts">AGENTS.md</a>.
+      Both: <code>⌘Z</code> undo · <code>⌃L</code> Sakura · <code>⌘B</code> sheets · <code>?</code> every shortcut.
     </td>
   </tr>
 </table>
@@ -314,18 +316,27 @@ Every screenshot here is the editor as it runs from this repository, on its ship
   netlist; an edit that would short two nets or cut a pin loose is refused, with
   a sentence saying why, and changes nothing.
 - **Fast where it matters.** Spatial indexes, memoised analysis,
-  Tidy and STEP reading in Web Workers, and the 3D view and KiCad converter loaded
-  only when you ask for them.
+  the autorouter, Tidy and STEP reading in Web Workers, and the 3D view and the
+  KiCad, Altium and EAGLE converters loaded only when you ask for them.
 - **A real file format.** Versioned, migrated on read, and tolerant of fields it
   doesn't know, which survive a save.
 - **Edits travel as changes.** Every edit is written as a list of changes to the
   project's items (`host/project-changes.ts`), applied the same way by every open
   copy, so two people, or two tabs, edit one project without overwriting each other.
+- **The engine of the free tools.** The no-login tools on trycherryblossom.com,
+  a [KiCad viewer](https://www.trycherryblossom.com/tools/kicad-viewer), a
+  [PCB design checker](https://www.trycherryblossom.com/tools/pcb-design-checker),
+  a [BOM generator](https://www.trycherryblossom.com/tools/bom-generator), an
+  [autorouter](https://www.trycherryblossom.com/tools/pcb-autorouter) and a
+  [KiCad to Altium converter](https://www.trycherryblossom.com/tools/kicad-to-altium-converter),
+  run this editor's import, checks, router and exports in the visitor's browser
+  ([`src/freetools.ts`](src/freetools.ts)); the board never leaves the machine.
 - **Tested hard.** More than 5,000 unit tests, including fuzzers that throw random
   edits at random sheets, round trips through Circuit JSON and KiCad, STEP and
-  KiCad exports read back and checked, and corpus tests that import some 1,500
-  open-source KiCad boards when you point them at a copy (`npm run test:corpus`);
-  plus a Playwright suite that drives the editor in a real browser.
+  KiCad exports read back and checked, Altium and EAGLE designs imported and
+  compared, and corpus tests that import some 1,500 open-source KiCad boards when
+  you point them at a copy (`npm run test:corpus`); plus a Playwright suite that
+  drives the editor in a real browser.
 
 ## Get started
 
@@ -386,7 +397,7 @@ Third-party components keep their own licenses; see
 cherry blossom logo are trademarks and are not licensed — please rename and
 re-brand forks.
 
-<sub>KiCad, Altium and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows and file formats.</sub>
+<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows and file formats.</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>
