@@ -105,7 +105,8 @@ docs/       images for the README
 | `supplierParts` | Supplier pins, land patterns and datasheets by LCSC number, and the parts index (`SupplierPartsSource`, `src/ai/supplierParts.ts`) | absent: parts come from the built-in library, and Sakura's from memory |
 | `web` | The web, for Sakura's web tools: a search, the text of a page or a PDF at a link, and a 3D model file at a link (`WebSource`, `src/ai/webSource.ts`; see [Sakura's web](#sakuras-web-aiwebtoolsts)) | absent: those tools say the web isn't available |
 | `account` | Who is signed in, and the host's pages for projects, settings and signing out (`EditorAccount`, `src/store/account.ts`) | absent: the editor's own dashboard is the home page |
-| `feedback` | Where the top bar's Feedback form sends a topic and a message, with the project and view (`FeedbackSink`, `src/store/feedback.ts`) | absent: no Feedback button |
+| `feedback` | Where the Feedback form, "Send feedback" in the top bar's Settings menu, sends a topic and a message, with the project and view (`FeedbackSink`, `src/store/feedback.ts`) | absent: the Settings menu has no such row |
+| `fabQuotes` | The send to PCBWay behind the Export dialog's "Order on PCBWay", and the fabs' own prices for the bare board, which the dialog doesn't ask while it shows no prices (`FabQuoteSource`, `src/store/fabQuotes.ts`) | absent: no "Order on PCBWay" |
 | `initialPrompt` | A request to open a new project with, in Sakura's composer | absent |
 | `basePath` | Where the editor is mounted: the dashboard is this path and a project `<basePath>/p/<id>` | absent: the site's root |
 
@@ -113,7 +114,7 @@ Every prop is optional. `src/index.ts` exports `App` and the types a host
 implements them with (`ProjectStorage`, `SharingSource`, `PresenceSource`,
 `HistorySource`, `LockSource`, `ChatSource`, `ModelFileStore`,
 `PartModelSource`, `SupplierPartsSource`, `WebSource`, `EditorAccount`,
-`FeedbackSink`, `ManagedAiHost`).
+`FeedbackSink`, `FabQuoteSource`, `ManagedAiHost`).
 
 What that arrangement relies on:
 
@@ -148,10 +149,25 @@ What that arrangement relies on:
   examples, the project actions (`store/projectActions.ts`: create, import,
   duplicate, download, rename, delete) the editor's dashboard runs too, and the
   KiCad import's controller and report.
+- **More modules are for a host's own pages, and start nothing.**
+  `src/pages/EditorSkeleton.tsx` is the editor's shape in grey while it gets
+  ready: a host shows it while its session and the editor's code arrive, and
+  `App` while the project loads, so opening a project is one picture, not
+  three empty waits. It is markup only and reads no store, so a server can
+  render it. `src/boardView3d.ts` is what a host's board pages' extra views
+  are made from, once per board: `boardXraySvg` (the X-ray picture, framed as
+  `boardPreviewSvg`), `boardView3dData` (the 3D view's small file: the board's
+  shape and its parts as blocks, heights from `partBlock`) and `isBoardView3D`;
+  `src/boardView3dViewer.ts` is that 3D view (`mountBoardView3D`, three.js,
+  read only), browser only, which a page `import()`s when its 3D tab opens. It
+  imports nothing of the editor's model (about 130 KB brotli, nearly all
+  three.js). `src/partLibrary.ts` makes one part a library of another tool,
+  for a host's part pages (see
+  [One part as a library](#one-part-as-a-library-exportpartlibrary-srcpartlibraryts)).
 - **`account` makes the host the editor's home.** It carries who is signed in
   (name, email, picture) and three of the host's pages: projects, settings and
   sign-out. With it, the top bar's account menu (`panels/AccountMenu.tsx`)
-  appears at its right, "All projects" (`goHome`) is a navigation to the
+  appears at its right, "All projects" (the top bar's logo, `goHome`) is a navigation to the
   host's projects page, and the home route (`basePath` with no project) replaces
   itself with that page rather than drawing the dashboard — except while a
   handed-over prompt's project is being made, which is a home route with
@@ -202,6 +218,9 @@ a session and a parts source through the development hook, against mocked
   (`@countertype/clipper2-ts`). Its loader imports Node's `module` on the
   branch it takes under Node, so a host's bundler has to make that an empty
   module in the browser, as Vite does for Node's built-ins.
+- **`@base-ui/react`** (MIT) is under the editor's dropdown (`ui/select.tsx`):
+  Base UI's Select, in the editor's tokens, in place of the browser's
+  `<select>`, whose open list is the operating system's and can't be styled.
 - **`THIRD-PARTY-NOTICES.md`** lists the third-party components and the code
   ported from KiCad, with their licences.
 
@@ -230,8 +249,9 @@ KiCad users read without thinking.
 - **Dashboard** (the home page here; a host with a projects page of its own
   does the same through `src/projects.ts`): a blank project and the examples to start from, each drawn
   as the bare board; your projects as cards with a board preview or as rows,
-  with search (`/`), rename, duplicate, download and delete; import by button
-  or by dropping a project file on the page. The list is live: a project saved
+  with search (`/`), rename, duplicate, download and delete; import from the
+  Import menu (a project file, or a KiCad, Altium or EAGLE design) or by
+  dropping files on the page. The list is live: a project saved
   or deleted in another tab or on another computer shows up without a reload.
 - **Examples**: five routed, poured boards, including a 38-part ATmega328P board
   with a 7805 supply and a 74HC595 LED bar, and an ESP32 robot controller. Their
@@ -280,12 +300,35 @@ KiCad users read without thinking.
   about what moved. "On the page" is each thing drawn (`sheetItemBoxes`)
   inside the inner frame and clear of the title block (`holds`,
   `drawingOnPage`), so a drawing may fill the room beside the title block.
+  Fit to drawing holds it so too (`fitPaper` with the items, `placedAmong`):
+  its box centred above the title block or left of it first, else where
+  every thing drawn holds, as near centred as they let it. Until November
+  2026 it fitted the box alone, so a sheet Tidy had laid out on A4 beside
+  its title block was fitted to A3, and drawn half its size: a schematic
+  benchmark's examiner named it more than any other fault. Sakura's
+  `edit_sheet fit_page` goes one step further (`packOntoSmallerPage`,
+  `model/blockMoves.ts`): a drawing that needs more than its family's
+  standard page (A4, ANSI A, US Letter or Legal; `smallerSizes`) as drawn
+  has its blocks packed onto the smallest page from that one up that they
+  fit, as a whole-sheet Tidy packs them (`pageTarget`, `packRows`), in the
+  order they are read (`framesInReadingOrder`), each moved whole and its
+  inside not redrawn, and the reply gives the new frames; a sheet with
+  anything no block holds (`leftBehind`: a sheet symbol, a part in no block
+  even inside a frame, wire between blocks, a drawing outside the frames)
+  is only fitted, and so is one whose blocks don't fit packed, the reply
+  saying which, so the fix is a part grouped rather than a block split.
+  The Inspector's button never moves anything.
+  Assistants' `arrange_blocks` rows a little too wide for A4 were fitted to
+  A3 and printed small on a half-empty page.
 - **Schematic blocks** (`model/blocks.ts`): named groups of parts (USB-C
   INPUT, 3.3V POWER, MCU) drawn as thin frames with a big title, like an
   engineering sheet. A block stores its name and its components, one block
   per component; the frame is computed from the parts, their text and the
   wires, labels and power ports drawn for them alone, so it follows them and
-  a layout pass only ever moves parts. The toolbar's Block tool (`B`) frames
+  a layout pass only ever moves parts. Its title sits above all of that; a
+  wire or label the block doesn't hold (one leaving it, or drawn by hand)
+  across where the title goes raises the frame's top, up to a unit, until the
+  title is clear, unless that would put it over another frame. The toolbar's Block tool (`B`) frames
   the parts whose middle is inside the box dragged around them and puts the
   name in place to type; `⌘G` groups the selection (into the selected block,
   if one is), `⇧⌘G` ungroups, `Del` on a block removes only the frame,
@@ -298,9 +341,12 @@ KiCad users read without thinking.
   `arrange_blocks` (`ai/arrangeTool.ts`): left to right and top to bottom,
   frames top-aligned with `gap` between them, starting at the named blocks'
   top-left, blocks not named in a last row below. Each moves whole through
-  `dragSelection`; with more than one to move they first go together, as they
+  `dragSelection` (`moveBlocksTo`, `model/blockMoves.ts`, which `fit_page`'s
+  packing shares); with more than one to move they first go together, as they
   stand, clear of the sheet and the layout, then each to its place, so none
-  lands on one that hasn't left yet. A refused move refuses the call. An
+  lands on one that hasn't left yet. A refused move refuses the call. Rows
+  that leave the drawing off its page are made all the same, and the reply
+  says so and points at `fit_page`. An
   assistant asked for it after a whole-sheet tidy put its inputs on the right,
   and fixing that took one `edit_block` per block, each from frames it had to
   read first.
@@ -357,9 +403,8 @@ KiCad users read without thinking.
   decoupling capacitor beside the supply pin it serves, found by
   `model/decoupling.ts`, then chips with their capacitors packed as blocks and
   nudged to shorten the wiring; Re-pack clears unlocked copper and stitches
-  the pours again, copper drawn by hand in the PCB editor is locked so Re-pack
-  keeps it and the parts it reaches, and a part can be locked in the Inspector
-  so no placement, drag, rotation or flip moves it; opening the PCB view places
+  the pours again, and leaves the parts and copper Sakura locked, and the parts
+  that copper reaches, where they are (see **Locks** below); opening the PCB view places
   the parts this tab added since it opened the project, and the toolbar names
   the rest with a Place them button, see
   [Working together](#what-working-together-needed-solving-panelscollabnoticestsx)), ratsnest, interactive
@@ -413,6 +458,60 @@ KiCad users read without thinking.
   is what a drag moves, and Delete with only pads selected says to select the part. A track the pointer is on is picked before one only within a
   click's reach: at a usual zoom a click on a thin track picked the track beside it when that one was drawn later. Tests: `tests/pcb-selection-look.test.tsx`,
   `tests/pcb-silk-picking.test.ts`, `tests/pcb-pick-menu.test.ts`, the website's "picking on the board".
+- **Locks are Sakura's, and the editor shows none** (`pcb.locked` on a part,
+  `locked` on a trace or via). A lock keeps a part or copper out of automatic
+  layout and nothing else: Re-pack and `layout_pcb relayout_all` lay out every
+  placed part that isn't locked around the locked ones (and around the parts
+  locked copper reaches, which stays: `repackKeeps` in `model/autoplace.ts`), and
+  route from scratch, `clear_routing` and Re-pack keep locked copper. Only Sakura
+  sets one (`place_parts lock`, `draw_trace lock`), and nothing locks itself. No
+  lock is drawn, switched or named anywhere in the editor, and none holds a hand:
+  a drag, R, F, Delete and the Inspector move, turn and remove what is locked,
+  which stays locked. Re-pack's button and notice don't mention them. How it got
+  here: until November 2026 copper drawn by hand (traces, arcs, vias, and
+  `draw_trace`'s) was locked as it was drawn, which held the parts it reached
+  through every Re-pack; a locked part could not be dragged or turned until it was
+  unlocked in the Inspector; and locks a KiCad board brought on drawings, texts,
+  dimensions, images, zones and groups (and a KiCad schematic on a group,
+  `SchematicBlock.locked`) held them still too. Users met locks they never set and
+  had to manage them, so the Inspector's switches, the selection bar's Locked
+  button and the Lock group button went, and every hand check with them. Those
+  KiCad locks are still read and written back by the KiCad export, and bind
+  nothing (`arrange_blocks`, `set_pour` and `pcb_text` no longer refuse them, and
+  `get_design` doesn't report them). Sakura is told that locks are its alone (the
+  user never sees, sets or is asked about one) and to place and lock the parts
+  whose place matters (connectors on their edge, the main chip, a power stage)
+  before `relayout_all` lays out the rest around them: a model that placed parts
+  by hand and re-laid out without locking lost them all, so `place_parts` names
+  the parts it moved that are not locked, and `relayout_all` names what it kept,
+  or says nothing was locked and how to get the placement back (`relayoutKept` in
+  `ai/tools.ts`). **A part locked beside one that isn't** (`lockedBeside` in
+  `model/autoplace.ts`: within 5 mm pad to pad on a net they share that no
+  whole-board pour carries, the unlocked one with more pads, as a chip is to its
+  capacitors) is named by `place_parts` when it locks it ("C1 is locked beside U2,
+  which is not ... Lock U2 too"), and by `relayout_all` when it moved the other away;
+  the guide says to lock the part each sits beside. A benchmark (November 2026: 15
+  agent runs, Sonnet and Haiku, two example boards, a request to put parts on edges
+  and in a row, then to move one and lay out again) set these locks against three
+  other designs on the same placer: parts named per call (`keep`), placements given
+  to `relayout_all` per call as anchors (more of the layout's settings in the
+  model's hands), and every part `place_parts` moved held without asking. Every
+  design kept every part placed on an edge or in a row through every relayout, so
+  none won on that; locks took the fewest calls (20 against 25 to 41), and anchors
+  the most, restated on every call. The one failure that recurred was this: models
+  locked a regulator's capacitors and not the regulator, and the relayout left one
+  16 mm from its pin. The templates lock the routing they draw on purpose (the ESP32
+  robot's fan-out). **KiCad's locks and Sakura's are kept apart**: a KiCad board's
+  locks on its footprints, tracks and vias are not read (they would be Sakura's, and
+  hold parts and copper through its layouts with nobody knowing; the census marks them
+  `not-needed`), and Sakura's are not written to a KiCad or Altium file, where they
+  would be locks the user never set. The old ones came off every stored project
+  once, with project file version 8 (`migrations/oldLocks.ts`): every trace's and
+  via's, all but the templates', which a project made from an example keeps, and
+  every part's on a project from a KiCad board. Tests:
+  `tests/pcb-tools.test.ts` (with "locked beside"), `tests/autoplace.test.ts` ("the locked flag"),
+  `tests/hand-tools.test.ts`, `tests/board-objects-model.test.ts`,
+  `tests/board-objects-editor.test.tsx`, `tests/zones-model.test.ts`.
 - **Reshaping a trace by hand** (`model/traceDrag.ts`), as Altium drags one: pressing a straight track
   with Select and dragging moves the segment under the pointer square to itself (only that part of the
   move counts; a segment along x, along y or at 45° lands with its line on the grid, Alt is off the grid).
@@ -429,7 +528,7 @@ KiCad users read without thinking.
   in pieces is reshaped across them. The corners of a single selected straight track are handles, and a
   corner goes where it is dragged with the ends of the tracks there. A drag leaves each track's lock as it
   was: an autorouted track reshaped by hand stays unlocked, so Sakura's `clear_routing` and Re-pack still
-  clear it, and asking before they do is the user's or Sakura's call, not the drag's. Clearances are not kept: the checks say what a drag ran
+  clear it, and locking it first is Sakura's call, not the drag's. Clearances are not kept: the checks say what a drag ran
   into. A track in a group still moves with its group; an arc track keeps its three handles. The plan is
   worked out once at the press (`planSegmentDrag`, against the board's pads and vias in
   `PcbAnalysis.items`) and applied each frame to the drag's base (`dragSegment`); on a big board the drag
@@ -437,7 +536,11 @@ KiCad users read without thinking.
   `tests/trace-drag.test.ts`.
 - **Autorouter**: grid A* on every copper layer, one grid per layer, changing layer
   by through vias (a board of two layers is routed exactly as it was before
-  inner layers were added), with net-aware clearances; on a board from KiCad
+  inner layers were added), except the inner layers that are planes, which get
+  no track (`planeLayers` in `model/planes.ts`: a layer the stack calls power,
+  or one where a net's pour covers half the board; a via still goes through, and
+  `throughPlanes` routes along them as before: 85.0% routed on 12 open KiCad
+  boards that way, 78.7% with the planes kept whole), with net-aware clearances; on a board from KiCad
   it also keeps KiCad's hole clearance (`min_hole_clearance`) from every hole,
   as Checks hold it there. **Connections still open after the passes are
   repaired** (`repair` in `attempt`): each is searched again crossing the
@@ -446,7 +549,11 @@ KiCad users read without thinking.
   fewer connections are open after; under a limit of a minute or more the
   passes get 70% of it and the repair the rest, under the editor's 10 s all
   of it. The first pass keeps to the outer layers, at a two-layer board's
-  speed; the passes after it route what is left on every layer. A board that routes whole never reaches the
+  speed; the passes after it route what is left on every layer. **With 35 ms of the limit
+  or more for each signal connection the dense-board mode is on** (`withDenseMode`): every
+  BGA is fanned out first (`model/fanout.ts`, unused vias taken back after), the first pass
+  routes every layer and inner layers get a preferred direction; on 15 open KiCad boards
+  it took the share routed from 68% to 81% in 30 s. A board that routes whole never reaches the
   repair, so the examples route as they did.
   **A routing that is not clean is routed again other ways** (`VARIANTS`,
   `compareResults` in `autoroute`): while the best so far leaves a connection
@@ -480,7 +587,11 @@ KiCad users read without thinking.
   neck out of one) and one between two pads of one part that are both
   narrower than the width (a USB-C receptacle's VBUS pair) are no narrowing.
   `route_pcb` names each connection that is narrower anywhere, by its pins,
-  with how much of it and where (`narrowed[].spans`), a pad its net's pour
+  with how much of it and where (`narrowed[].spans`), and each net with a width
+  of its own whose vias carry less than half of it (a barrel carries about
+  what a trace π × its drill wide does; `smallViaNote` in `ai/routeReport.ts`):
+  vias are sized from net classes alone, and a 4 mm (10 A) net went through one
+  0.6/0.3 mm via without a word. A pad its net's pour
   does not reach joins the nearest piece of it, by a trace on the pour's
   layer or a via into another layer's, an inner plane's too (`fanout`), and failed nets are
   retried first. A surface-mount pad on its pour's own layer used to be left
@@ -492,8 +603,16 @@ KiCad users read without thinking.
   narrower than the default trace width, so a pad smaller than that is left
   to the narrower widths and the fine-pitch retry as before.
   Boards with 0.65 mm pitch parts switch to a 0.1 mm grid, and the cells in front
-  of fine-pitch pads are kept clear for their own nets. Locked (hand-routed)
-  copper is kept. **Connections still open at fine-pitch pads get a second
+  of fine-pitch pads are kept clear for their own nets. Keepouts are half a grid cell over their
+  clearance, and exact within 2 mm of a fine-pitch pad (`Router.reach`): half a
+  cell shut the one lane out of a 0.5 mm pitch QFP pad (LumenPnP 81 to 91% in 30 s). **A search whose
+  target is walled in stops early** (`Router.route`, `SEAL_CHECK_AT`: after 30,000 cells it floods back
+  from the target, and a flood that ends without meeting the source fails the search): a few such
+  searches used to go through everything their source reached, to the cap, and took most of the time
+  (Corne 35 to 73%, Keks 66 to 77%, Glasgow 60 to 72% in 30 s). The search weighs its distance to the
+  target 1.25 times (`HEURISTIC_WEIGHT`, weighted A*): a path a little longer through fewer cells
+  (LumenPnP 92 to 96%). Copper the board
+  already has is kept, locked or not. **Connections still open at fine-pitch pads get a second
   try** (`autoroute` in `model/autoroute.ts`, "fine-pitch mode"): each such
   pad gets a short straight escape stub from its exact centre to a grid cell
   (a pad a fraction of a cell off the grid has no cell centre in front of it),
@@ -540,7 +659,12 @@ KiCad users read without thinking.
   pour, and the pads were dropped without a word. Stitching vias tie the top and bottom pours of a net together
   on a 4 to 8 mm grid (wider on bigger boards), away from pads, traces, parts and
   silkscreen; pour islands the grid misses get a via of their own so they aren't
-  removed.
+  removed. The grid is laid again (`restitch` in `model/stitch.ts`, for each net
+  none of whose stitching vias is locked) by a re-pack and by Sakura's
+  `set_board` when the board's size, corners, outline or holes change, and
+  `place_parts` removes the unlocked ones a moved part's pads stand on or
+  crowd, naming the net: left where they were, they ended up inside pads and
+  0.1 mm from other nets' pins, and beside new holes and over a new edge.
 - **Checks**: unconnected pins (with no-connect flags for unused pins), unrouted
   connections, shorts, clearance, parts off the board, courtyard overlap (a
   part at an angle that isn't a quarter turn by its turned courtyard, not the
@@ -549,12 +673,36 @@ KiCad users read without thinking.
   pin, the WS2812B: an assistant's LED chain had each LED's 100 nF reported
   far from the one IC on 5 V), and
   against the design rules: trace width, drill size, annular ring, hole to
-  hole, copper to the board edge, vias in SMD pads and floating copper. Project
+  hole, copper to the board edge, vias in SMD pads and floating copper.
+  Silkscreen over copper the mask leaves bare is a warning (`silk-over-copper`,
+  `model/silkCheck.ts`, KiCad's `silk_over_copper`, so a KiCad project's
+  `ignore` turns it off): board text and the board's own silkscreen drawings
+  over any pad or untented via, and a part's texts (its designator, placed by
+  the editor or by hand) over another part's pads; a part's own outline and
+  texts over its own pads are its land's and are not reported, and the
+  silkscreen Gerber clears every mask opening from the ink
+  (`silkClearedFromMask` in `export/gerber.ts`, KiCad's "Subtract soldermask
+  from silkscreen", plotted last in clear polarity), so none is printed on a
+  pad: JLCPCB's DFM check reported 50 dangers of a user's footprint outlines on
+  their own pads on a board these checks passed (November 2026). A project from
+  KiCad is plotted as its plot settings say (`subtractmaskfromsilk`), off by
+  KiCad's default. Text put on a
+  pad and on a via with `pcb_text` passed every check and `look` said
+  "Problems: none"; `look` names them among its problems now. A pour cut in
+  pieces that only traces join is a warning too (`pour-split`, `splitPours` in
+  `model/pcb.ts`, the editor's own, so not on a project from KiCad): the
+  pieces of one pour's fill that each join two pads or more and that the net's
+  pads, vias and fills alone (another layer's plane through stitching vias or
+  a through-hole pad) leave apart, though its traces join them; `route_pcb`
+  names them with the way out. route_pcb could cut a ground pour in two with
+  another net's trace and join the halves with a thin trace, and nothing said
+  so. A piece of one pad is that pad's scrap, the pads a pour misses
+  (`pourReach.ts`), and is not one. Project
   parts made from memory are warnings ("U3 (TPS61023): pinout and footprint not
   verified against a supplier") and ones a supplier contradicts are errors, and
   a button checks the unverified ones against supplier data (see
-  [Project parts](#project-parts)). The Checks panel groups identical findings,
-  and a click steps through them.
+  [Project parts](#project-parts)). The Rule checks panel (named Checks
+  until November 2026) groups identical findings, and a click steps through them.
 - **Checks of a project from KiCad** (`model/checkRules.ts`, `fromKicad`) say what KiCad's DRC and ERC say, at the
   severities its project file sets (`KicadCarry.checks`, kept by the import: the severities of the KiCad rules the editor
   maps, the ERC pin table when it is not KiCad's, `min_hole_clearance`, and the minimums set to 0). A rule set to `ignore`
@@ -579,12 +727,22 @@ KiCad users read without thinking.
   is told not to try to fix ignored ones.
 - **Project, board and design rules** (the Inspector with nothing selected):
   name, description, stats and free-form properties (revision, author...);
-  board size, standard thickness, copper weight, finish (ENIG, HASL, lead-free
-  HASL, OSP), solder mask and silkscreen as hex colours (green and white by
+  board size, standard thickness, copper weight, finish (lead-free HASL by
+  default, HASL, ENIG, OSP), solder mask and silkscreen as hex colours (green and white by
   default), mounting holes and the stackup; and the rules, grouped as traces,
   clearance, vias and holes, mask and paste, and pours, with fab capability
   classes that set a fab's limits in one step. Every rule is used by routing,
   pours, checks or the Gerbers (`model/rules.ts`). Lengths show in mm or mil.
+- **Manufacturer profiles** (`model/fabs.ts`, the Inspector's Manufacturer
+  section, Sakura's `set_board fab`): picking JLCPCB, PCBWay or OSH Park makes the board
+  for it in one step, before any part is chosen: the fab's stackup for the
+  board's layer count (JLCPCB's JLC04161H-7628 and the rest, by name; PCBWay's for the board's thickness, on up to 8 layers), its
+  thickness and copper, a finish and colour it makes, and its limits at its
+  base price in the design rules. The board keeps the fab (`board.fab`), a
+  layer count change takes the fab's stackup for the new count, and what no
+  longer matches the fab is listed under the section, in `get_design` and in
+  the fabrication notes' "Made for". The figures are the fabs' own published
+  ones, read on the date each profile gives (`model/fabs.ts`).
 - **3D view**: every part is drawn with a real 3D model file, or not at all:
   a part with no model shows only its pads, silkscreen and courtyard outline
   when selected, as in KiCad and Altium, never a body made up from its
@@ -601,19 +759,20 @@ KiCad users read without thinking.
   status line names the parts with none; see
   [Real 3D models](#real-3d-models-and-the-step-export).
 - **Export**: RS-274X Gerbers (copper with pours, mask and paste with the rules'
-  expansions, silkscreen, edge cuts), Excellon drill (slotted holes, such as
+  expansions, silkscreen with the mask's openings cleared from it, edge cuts), Excellon drill (slotted holes, such as
   USB-C shell tabs, as G85 slots), BOM CSV, pick-and-place CSV (a part marked
   virtual, do not populate or left out of the BOM or the position file, as boards
   brought in from KiCad can have, is left out of the file it is marked out of), fabrication
   notes (the board spec, the smallest features, the rules and the project's
-  properties), the project file (re-importable), and, for other tools,
+  properties), JLCPCB's files (its Gerber zip, BOM and CPL, see The Export
+  dialog below), the project file (re-importable), and, for other tools,
   Circuit JSON (tscircuit), a KiCad project and an Altium project, each with
   the parts' 3D models unless unticked (see
   [Taking boards to other tools](#taking-boards-to-other-tools)), and the board
   as a STEP assembly for mechanical CAD (also on the 3D view's toolbar). None
   of them involves the AI. An assistant over the hosted app's MCP server gets
   the same files as a link (`export_files`, see [MCP](#mcp-sakuras-tools-for-the-users-own-ai)).
-- **The Export dialog** (`panels/ExportDialog.tsx`, the top bar's Export). It
+- **The Export dialog** (`panels/ExportDialog.tsx`, the top bar's Export button). It
   was a menu of eight rows until the exports had options. The formats are a
   list in four groups (Manufacturing, Other tools, Mechanical, Project), the
   arrow keys moving through it and Enter or a double-click downloading; beside
@@ -625,12 +784,72 @@ KiCad users read without thinking.
   options are kept for the browser (`exportFormat`, `exportModels` in
   `store/settings.ts`). Reading 3D models shows its progress and Cancel stops
   it (an `AbortSignal` down to each fetch). After a download the dialog
-  closes and a line under the button says what was exported, nothing more:
+  closes and a line under the Export button says what was exported, nothing more:
   the exporters' notes are for the tests, these docs and an assistant's
-  `export_files` answer.
-- **Light and dark themes**: follows the system setting until you pick one with
-  the theme button in the top bar, which cycles System, then the scheme the
-  system isn't showing, then the other (`nextThemePref`).
+  `export_files` answer. **Under the fabrication files is Order**
+  (`panels/FabOrders.tsx`): PCBWay, JLCPCB and OSH Park, in that order, each
+  with what that fab allows another tool, nothing more, and **no prices**
+  (since November 27, 2026: each fab prices the board on its own site). Until
+  then it was Prices, at a quantity picked there: PCBWay's from its own
+  API through the host (`FabQuoteSource.quote`, `store/fabQuotes.ts`, still
+  there and no longer asked) and OSH Park's worked out from its published prices
+  (`oshParkQuote` in `export/fabQuote.ts`, now read only for a board OSH Park
+  can't make and what it makes differently from it), with the fab picked in
+  the Manufacturer section listed first. "Order on PCBWay" (when the host has
+  `sendToPcbway`) hands the host the same zip the dialog downloads, with the
+  outline's size and the copper layers (`export/pcbway.ts`), as PCBWay's KiCad
+  plugin uploads them; the host sends it on and answers a page on PCBWay with
+  the board in a cart, opened in a tab opened on the click so no popup blocker
+  takes it, where the user orders on their own account. "Order on OSH Park"
+  uploads the Gerbers and drill files to OSH Park's documented import
+  (`export/oshPark.ts`) and opens the page it answers the same way. There is no
+  ordering through Cherry Blossom. The send to PCBWay is the host's
+  (`fabQuotes`, see [The host](#the-host)): this build has none, so its dialog
+  has no "Order on PCBWay".
+  **JLCPCB's row is its files** (`panels/JlcpcbFiles.tsx`, since
+  November 2026; `export/jlcpcb.ts`), since JLCPCB has no way in for another
+  tool: "Download for JLCPCB" makes a .zip of what its order page takes,
+  to upload there by hand. `<name>-gerbers.zip` (the Gerbers and drill files
+  alone, `buildGerberFiles`), `<name>-bom.csv` (JLCPCB's columns: Comment,
+  Designator, Footprint, LCSC Part #), `<name>-cpl.csv` (Designator, Mid X,
+  Mid Y in mm, Layer, Rotation) and `how-to-order.txt` (the steps, the
+  settings the Gerbers don't carry, and the parts to check). A part's LCSC
+  number is its own field (a KiCad board's `LCSC Part`, `JLCPCB Part #` and the
+  like, `lcscNumberOf`), its part's, or the record it was built from. Only
+  parts in both the BOM and the position file are in either. **The CPL's
+  rotation is read off JLCPCB's own footprint of each part**: JLCPCB turns a
+  part from the way its footprint of that LCSC part (EasyEDA's) is drawn, and
+  those differ part by part, not package by package (read off its lands,
+  November 24, 2026: its SOT-23s are all a half turn from KiCad's, where
+  JLCKicadTools' table says a quarter; its RP2040's QFN is drawn as KiCad
+  draws it and its MPU-6050's a quarter turn off; two red 0603 LEDs it sells
+  are drawn half a turn apart, so no table of packages gets LEDs right). A
+  part built from its own LCSC record sits on that footprint, so its rotation
+  is its own (`jlc`); any other part with an LCSC number (but a two-pad chip
+  passive, which half a turn doesn't change) has JLCPCB's footprint
+  read through the host's parts source (`lookUpJlcpcbLands`, the parts
+  database first, at most `MAX_LAND_LOOKUPS` numbers, kept for the page) and
+  matched to its land pin by pin (`jlcpcbLandTurn`, `matched`), and JLCPCB's
+  origin is placed where that match puts it. A part with neither takes its
+  package's usual turn from KiCad's drawing (`PACKAGE_TURNS`, read off
+  JLCPCB's lands where it could be, `package`) or none (`drawn`), and a
+  through-hole one is placed at its pads' middle, as JLCPCB draws its own.
+  A part on the bottom is turned the other way, as seen from its side (as
+  Fabrication Toolkit, the KiCad plugin for JLCPCB, writes it). Every part
+  whose rotation is not read off JLCPCB's footprint is named, after the
+  download and in the how-to, to check in JLCPCB's placement preview, except
+  a two-pad resistor, capacitor, inductor, ferrite or fuse in a chip package,
+  which half a turn doesn't change; so is a two-pad part matched by number,
+  since a supplier's pin 1 of an LED or a tantalum capacitor is not always
+  the part's. The hosted app's `export_files` makes the same .zip (`jlcpcb`),
+  with its parts source. Tests: `tests/jlcpcb-export.test.ts`.
+- **Light and dark themes**: follows the system setting until you pick Light
+  or Dark in the Settings menu, the gear at the top bar's right
+  (`panels/SettingsMenu.tsx`): one line of three icons (System, Light, Dark)
+  that switches at once and leaves the menu open. The menu also holds
+  Keyboard shortcuts (in the editor, also `?`: `panels/ShortcutsDialog.tsx`,
+  every key in columns for both canvases, the tool panels' and the PCB tools'
+  read from the constants the key handlers use) and Send feedback.
 - **Parts search**: understands values ("10k", "4k7", "100nF", "16 MHz"),
   packages ("0805", "SOT-23"), pin counts ("6 pin header"), part-number
   fragments ("555", "328p", in the project's own parts), synonyms ("ldo",
@@ -682,13 +901,16 @@ KiCad users read without thinking.
   `set_clearance_rule` gives one pair of nets, or one part's pads, a clearance
   of their own in place of the classes', smaller or larger, like the
   Inspector's Clearance rules, `draw_trace` draws
-  a locked trace from pin to pin (`from`, `to`: it starts and ends on their
-  pads' centres, and the net is theirs) or through given points, and `pcb_text` puts, changes or removes a
+  a trace from pin to pin (locked only with `lock`) (`from`, `to`: it starts and ends on their
+  pads' centres, and the net is theirs; a pad narrower than the width is left by
+  a neck of the pad's width, the router's `padNeck` and `neckDown`, and the reply
+  says how long each neck is: a 4 mm supply drawn whole into an 0603 reached
+  its other pad and was refused, though `route_pcb` advised drawing it) or through given points, and `pcb_text` puts, changes or removes a
   board text like the PCB editor's route and text tools (with `refs`, it says where parts' designators are and
   moves, resizes, turns, hides or resets them, or their value text with `field`, as the Inspector's "Place
   designator by hand" and "Automatic designator" do: no tool reached a designator, and a user's assistant
   could not tidy the silkscreen), and `clear_routing`
-  deletes copper so it can be routed again (`src/ai/pcbTools.ts`; the search for
+  deletes copper so it can be routed again, or one trace or via by its id or where it is (`src/ai/pcbTools.ts`; the search for
   a free spot beside a pin is `model/placeNear.ts`). `draw_trace` and copper
   text are refused where they would short a net, touch nothing of theirs, or
   bring a clearance, edge or keepout error the board did not have. An
@@ -704,17 +926,19 @@ KiCad users read without thinking.
   `route_pcb` takes `nets` (a net's open connections only) and `priority`
   (nets first, in the one call), and the narrowed answer and the design
   guide point at those instead of a pour. `get_design` reports each
-  part's PCB position, side, rotation and lock. Every change is a separate undo step, which Sakura's
+  part's PCB position, side, rotation and lock, and read with `refs` or
+  `block`, each pin's pad centre on the board. Every change is a separate undo step, which Sakura's
   own `undo` can take back; it saves named versions before a risky change and restores them to go back
   (`save_version`, `list_versions`, `restore_version`; see [Version history](#version-history-panelshistorypaneltsx-storehistoryts-storehistoryactionsts)). It reads the web
   (`web_search`, `read_web_page`, `read_datasheet url`) and gives a part a 3D model file from a link
   (`set_3d_model`), see [Sakura's web](#sakuras-web-aiwebtoolsts), and marks pins left open on purpose
-  (`set_no_connect`, the Inspector's no-connect flag). It is a panel of its
-  own on the left, between the parts library and the canvas. "Sakura" is the
+  (`set_no_connect`, the Inspector's no-connect flag). It is the one panel
+  on the left, lying over the canvas. "Sakura" is the
   product's name for it; the code still calls it the copilot. It needs a
   managed-AI session from the host (see [The host](#the-host)): this build has
   none, so the panel shows its sign-in notice and never makes a request.
-- **Working together**: a Share button (in a host with sharing) invites
+- **Working together**: Share, the cherry button between Redo and Settings in the top bar (in a
+  host with sharing), invites
   people by email as editors or viewers, or opens the project to anyone with
   its link; faces in the top bar for everyone on
   the project, with their view and whether Sakura is working for them, and a
@@ -722,19 +946,60 @@ KiCad users read without thinking.
   their colours; edits that land live, undo that takes back only your own, and
   a view-only mode for viewers. In this build the others are this browser's
   other tabs on the project. See [Working together](#working-together).
-- **Panels**: the parts library and Sakura on the left, Inspect and Checks on
-  the right. A project opens with Sakura and the side panel open (both closed
-  in windows under 1180 px) and the parts library closed. Sakura open from the
-  start leaves the focus to the canvas; opened by asking (its tab, `⌘L`, a
-  hand-off), it puts it in the composer (`copilotAsked` in the UI store).
-  Each panel's own header button is the only thing that closes it,
-  and a closed panel leaves a tab hanging off that edge of the canvas, in its
-  upper half, with an icon and its name written down it ("Parts", "Ask AI") to
-  reopen it. There are no panel toggles in the top bar. The library's
-  categories fold away from their headings. Sakura's panel is as wide as its
-  right edge is dragged (`ui/PanelResizer.tsx`: 280 to 800 px, leaving the
-  canvas 360), kept in this browser's settings (`copilotWidth`); a
-  double-click on the edge puts it back to 368, and the arrow keys move it
+- **Panels**: Sakura over the canvas's left side; the tool panels over its right side, as tabs of one
+  panel: the parts library (Parts), Inspect, Rule checks and Version history
+  (`ToolPanel` in `store/uiStore.ts`; the code still calls Rule checks `checks`). **The right panel
+  is a dock** (`store/dock.ts`, drawn by `panels/Dock.tsx`), as VS Code lays out its editors: each
+  tab open at most once, in groups laid out in rows and columns. A click on a tab shows it, its x
+  (or a middle click) closes it, a tab dragged onto a group's middle joins it and onto its edge
+  splits it, the lines between groups resize them (a group is never narrower than 200 px nor
+  shorter than 120), Split down moves the shown tab to a new group below, and the + after a
+  group's tabs opens any tool there. With its last tab closed the right panel goes. Its layout is this browser's, kept across projects (`DOCK_KEY`): it starts as
+  Inspect, Parts and Rule checks in one group (`defaultLayout`), and a closed tab opens in the
+  group it was in, else the first (`openTab`). Each tab is self-contained: its own actions are in
+  the panel (Parts' Import KiCad part is under its search bar), and the tab strip holds only the
+  tabs, the + and Split down; until November 2026 the import button sat at the right of the group's
+  tabs, through a slot the dock lent the panel. The top bar's **Tools** menu
+  (`panels/ToolsMenu.tsx`, a plain text button at the right, after the faces) lists Inspect,
+  Parts and Rule checks, checked while open, a click showing or hiding each, then Reset layout,
+  which puts the right panel back as it starts. After it are two icon buttons (`TopBar`): Version
+  history (a clock, lit while its tab shows, where storage keeps a history) and Export, which opens
+  the Export dialog; then a line, Undo and Redo, a line, and Share (`ShareButton` in
+  `ShareDialog.tsx`, cherry, where it shares) before Settings. `P` and `I` show or hide Parts and Inspect
+  (`panelForKey` in `ToolsMenu.tsx`): hidden behind another tab, one comes to the front first. A
+  double click on an object opens Inspect on it. Until November 2026 the tool panels were columns
+  of their own, two open at most, each with a header and an edge of its own to drag, Export was
+  the last row of the Tools menu, Version history came before Share, Share was an icon button
+  after Tools, Tools was an outlined button centred between the views and Undo, and the right
+  panel stood beside the canvas, which narrowed when it opened. Before that, Inspect
+  and Checks were one side panel with two tabs, the
+  parts library and version history were columns on the left, each closed panel
+  left a tab hanging off the canvas's edge to reopen it, and the top bar had a
+  back arrow to all projects, a clock button for the history, a checks count
+  ("2 errors", "Checks pass") that opened Checks, and an Export button; the
+  logo is the way back now, and the Tools menu replaced the rest. Closed, Sakura is a
+  round pill at the canvas's bottom-left drawn as its own composer
+  (`panels/SakuraPill.tsx`: a placeholder and a send button), so it reads as
+  the way into the chat; it opens only when asked (the pill, `⌃L`, a hand-off,
+  Clean up with AI), and then puts the focus in the composer; the x in its
+  header closes it. **Sakura and the right panel lie over the canvas**
+  rather than beside it, so opening or closing either moves nothing on the canvas,
+  the 3D board included (Sakura pushed the canvas aside until November 2026, and
+  the board jumped by its width each time; the right panel did until later that
+  month). The editor page sets `--canvas-inset` to Sakura's width and
+  `--canvas-inset-right` to the right panel's, and what floats on the canvas (the
+  toolbars, notices, hints, the status line, the 3D view cube, the sheet tabs)
+  anchors to the room between them through `ui/canvasInset.ts`; a fit (`F`, the
+  first view) and a jump to a finding frame that room too (`canvasInsets` in
+  `editor/viewport.tsx`). The 3D view's camera doesn't, so Fit board there
+  still centres on the whole canvas. The library's
+  categories fold away from their headings. Both side panels are as wide as their
+  inner edge is dragged (`ui/PanelResizer.tsx`, `edge`): Sakura's right edge,
+  280 to 800 px (`COPILOT_WIDTH`), and the right panel's left edge, 240 to 800
+  (`TOOLS_WIDTH` in `store/settings.ts`, and never narrower than its groups side by
+  side at their smallest), the canvas between them always keeping 360. The widths
+  are kept in this browser's settings (`copilotWidth`, `toolsWidth`); a double-click
+  on an edge puts the panel back to its first width, and the arrow keys move it
   when the edge has the focus.
 - **Project parts**: a part the copilot makes (`create_part`) is stored in the
   project, so it opens the same in any browser and from an exported file. It
@@ -745,7 +1010,7 @@ KiCad users read without thinking.
   pencil (or a double-click, or the Inspector's pencil on a placed one) opens
   the part editor, its details and the place to change them. See [Kept by the
   user](#kept-by-the-user-the-part-editor).
-- **Importing KiCad parts**: the library's import button (or files dropped on
+- **Importing KiCad parts**: the library's Import KiCad part, under its search bar (or files dropped on
   the panel) takes a part's own KiCad files, a vendor's zip of them
   included, and makes project parts of them, the 3D model too. It needs no
   backend, so this build has it. See [Imported from KiCad
@@ -875,11 +1140,11 @@ Conventions:
 | `W` | wire | `W` | route |
 | `L` / `Tab` | label: net label, global label or port / the next kind (`⇧Tab` the one before) | `V` | via tool / via while routing |
 | `R` | rotate | `R` / `F` | rotate / flip side |
-| `X` / `Y` | mirror top to bottom / left to right | | |
+| `X` / `Y` | mirror top to bottom / left to right | `D` `A` `C` `B` / `⇧P` | line, arc, circle, rectangle / polygon |
 | `/` | flip wire bend | `L` | switch layer |
 | | | `⇧S` | other layers: show, dim, hide |
 | `B` | block tool | `W` (routing) | next preferred trace width |
-| `⇧T` / `P` | text / line | | |
+| `⇧T` / `⇧P` | text / line | | |
 | `⇧R` | rectangle | | |
 | `⌘D` / `⌘C` `⌘V` | duplicate / copy, paste | `/` | flip trace bend |
 | `⌘G` / `⇧⌘G` | group as a block / ungroup | | |
@@ -888,7 +1153,22 @@ Conventions:
 
 The PCB toolbar also has autoroute and ground-pour buttons (the pour button also
 adds stitching vias); the Inspector sets the board, the design rules, pours and
-stitching.
+stitching. Autoroute is one button with nothing to pick: it routes for
+30 s at most, less when every connection is routed (`AUTOROUTE_LIMIT_MS`; 60 s
+routed the same share as 30 s on the boards measured, only later, and stopping
+once a few routings in a row did no better changed nothing on 14 boards, as the
+first passes take the whole limit; 30 s routed 81.5% of 15 open KiCad boards' signal
+connections where 10 s, Sakura's `route_pcb` time, routed 70.5%, November 24
+2026). It runs in a worker (`editor/pcb/routeAction.ts`,
+`route.worker.ts` over `routeWork.ts`, which imports model code only: a worker
+that imported the page's stores threw as it loaded, on `window`, and said nothing),
+so the page goes on while it routes. The worker sends each better routing on the
+way (`AutorouteOptions.onProgress`): the toolbar shows the count ("Routing: 412 of
+450 connections"), and the button, a spinner meanwhile, stops it, keeping the last
+of those as one undo step. The finished traces and vias come back as one undo step,
+or nothing does when the board was edited meanwhile. The worker says it is ready as
+it loads; one that errors or is silent for 30 s is dropped and the page routes
+itself, as it did before.
 
 The less used tools are grouped behind a chevron, as Figma keeps its shapes
 (`ui/ToolGroup.tsx`): on the schematic bus and bus entry, block, sheet and
@@ -898,9 +1178,22 @@ used tool and picks it again; a key still picks any tool, and the group then
 shows that one, lit.
 
 Both editors: `Del` deletes, `Esc` cancels, `⌘Z` / `⇧⌘Z` undo/redo, Space-drag
-or middle-drag pans, the wheel or a pinch zooms. `[` and `]` show or hide the
-parts library and the side panel, and `⌘L` opens or closes Sakura (from
-anywhere, its composer included, and it lands in the composer).
+or middle-drag pans, the wheel or a pinch zooms, and a trackpad's two fingers pan
+(`wheelAction` in `editor/wheel.ts`: a wheel is told by its `wheelDeltaY` of 120 a
+notch, not by its pixels, which Windows' lines-per-notch set; a notch zooms 1.2×
+with Ctrl or without, and no event more than 1.25×; `tests/wheel-zoom.test.ts`
+holds what real devices send). `P` and `I` show or hide the
+parts library and the Inspector (`[` and `]` until November 2026, which were awkward
+to reach; `P` was the schematic's Line and the board's Polygon, which
+moved to `⇧P`, as Text is `⇧T` and Rectangle `⇧R`), `?` lists every key
+(`panels/ShortcutsDialog.tsx`, also Settings, Keyboard shortcuts; the hosted
+app's docs list the same keys at `/docs/shortcuts`),
+and `⌃L` opens or closes Sakura (from
+anywhere, its composer included, and it lands in the composer). It is Control
+on a Mac too, never `⌘L`, which Safari keeps for its address bar.
+
+A key pressed in a field, or in one of the editor's dropdowns (`ui/select.tsx`: its button, or its list while it is open), is the control's: the canvases' keys and the dialogs that stop keys at their edge ask `isTyping` (`ui/keys.ts`) first. A dropdown's list sits in a portal at the end of the page, above the dialogs, so a dialog's Escape waits while one is open (`dropdownOpen`): Escape closes the list alone, not the dialog or the tool behind it. The editor has no native `<select>`.
+
 The schematic's sheets (the root is `Main`, never named after the project) are
 tabs docked under it (`panels/SheetTabs.tsx`), as Altium's document tabs: one
 per use of a sheet, in tree order, by name alone, the sheet shown raised;
@@ -1016,7 +1309,7 @@ viewer; its Sheet section is in the Inspector all the same.
   schematics and whole projects as projects (see
   [Reading KiCad boards](#reading-kicad-boards-built) and
   [Reading KiCad schematics](#reading-kicad-schematics-built)).
-- `src/kicadImport`: the dashboard's "Import KiCad": picking the files, the
+- `src/kicadImport`: the dashboard's Import menu (KiCad, Altium, EAGLE): picking the files, the
   import in a worker, and the report (see the end of
   [Reading KiCad boards](#reading-kicad-boards-built)).
 - `src/lib`: geometry, ids and values, and KiCad's text layout
@@ -1080,7 +1373,7 @@ applies changes to its JSON with `@cherryblossom/project-changes`
 browser and a downloaded file:
 
 ```json
-{ "format": "cherryblossom.project", "version": 6, "project": { "name": "…", "components": [], … } }
+{ "format": "cherryblossom.project", "version": 9, "project": { "name": "…", "components": [], … } }
 ```
 
 - `project` is `Project` without `id`, `createdAt` and `updatedAt`, which
@@ -1088,8 +1381,8 @@ browser and a downloaded file:
   gets a new id.
 - **Reading** (`parseProjectFile`) runs the file through `MIGRATIONS` from its
   version to `PROJECT_FILE_VERSION`, then through `normalizeProject`, which
-  fills what an older or hand-written file leaves out and drops project parts
-  that no longer build. Fields it doesn't know are kept, so they survive a save.
+  fills what an older or hand-written file leaves out and keeps project parts
+  that no longer build aside (`unbuiltParts`). Fields it doesn't know are kept, so they survive a save.
   A file **newer** than the reader is refused (`too_new`) rather than opened:
   it would drop what it can't read, and the next autosave would write that loss
   over the original.
@@ -1177,10 +1470,32 @@ browser and a downloaded file:
   an edit of the text is worked out on it with its layer, and applied to the
   stored one, which had none, it was lost on the next read (made bold, given
   a pen of its own, put on another layer).
+- **Version 8** takes the old locks off (`migrations/oldLocks.ts`), once.
+  Until November 2026 the editor locked copper drawn by hand (traces, arcs,
+  vias, `draw_trace`'s) and a KiCad board brought KiCad's locks on its
+  footprints, tracks and vias; when locks became Sakura's alone and the editor
+  stopped showing them, those still held parts and copper through every
+  Re-pack, `relayout_all` and route from scratch, and nobody could see or take
+  one off. So every trace's and via's lock comes off, and on a project from a
+  KiCad board (its `KiCad file version` property) every part's too; a part
+  locked in a project drawn here keeps its lock. The templates' locks stay (the
+  ESP32 robot's fan-out): a project made from an example keeps that copper
+  under the ids `withStableIds` numbered (`t_8a`, `v_8g`), and no other id has a
+  `_` after its letter. The first copy to open a version 7 project writes it
+  whole, so each is unlocked once and a lock Sakura sets after that stays.
+- **Version 9** writes ENIG on every board that names no finish
+  (`migrations/enigFinish.ts`), once. A board with none was ENIG until
+  November 2026, when the default became lead-free HASL (`DEFAULT_FINISH` in
+  `model/board.ts`): what PCBWay's order page starts on and a RoHS board gets,
+  at a fraction of ENIG's price (ten 10 cm boards from PCBWay: $49.32 in ENIG,
+  $19.22 in lead-free HASL). So a project saved before keeps the finish its
+  fabrication notes, prices and 3D view showed, and only a board made since
+  starts on lead-free HASL; the OSH Park profile still sets ENIG, its only
+  finish.
 - **Writing** (`serializeProject`) always writes the current version, so a
   project is upgraded the first time it is saved after a format change.
 
-**To change the format** (the next version is 8), bump `PROJECT_FILE_VERSION` and add the migration from
+**To change the format** (the next version is 10), bump `PROJECT_FILE_VERSION` and add the migration from
 the previous one — plain JSON in and out, importing nothing from the live
 model, since it describes a format as it was — with a document of the old
 version in `tests/project-file.test.ts`. A new optional field that
@@ -1412,7 +1727,7 @@ Storage refuses every write then; the editor never asks, as with any viewer.
 
 ### Version history (`panels/HistoryPanel.tsx`, `store/history.ts`, `store/historyActions.ts`)
 
-- **Where it opens**: the clock button in the top bar (only where storage has a `history` source; this browser's has none). A column on the left like the sheet tree: "Current version", then the copies the server kept, newest first, each with when, who edited in its span and what changed since the one before (parts, wires, traces, vias, zones, labels, other items: added, removed, changed). A named version carries a tag.
+- **Where it opens**: the clock beside Export in the top bar (only where storage has a `history` source; this browser's has none). A tab of the right panel, with the tools: "Current version", then the copies the server kept, newest first, each with when, who edited in its span and what changed since the one before (parts, wires, traces, vias, zones, labels, other items: added, removed, changed). A named version carries a tag.
 - **What is kept** is the host's to decide (`HistorySource` in `store/history.ts`: the list (`watch`), `open`, `name`, `unname`, `remove`, `restore` and `keep`); the editor draws what it is given. The hosted app keeps copies as a project is edited, one before each restore, and the ones an editor names, which are never pruned but can be deleted; the rest it thins as they age.
 - **Preview**: a click shows a version in place of the project, read-only (`projectStore.startPreview`). The store's `role` reads `viewer` while it is open, so every edit path refuses with no sync traffic; `preview.live` follows everyone's edits behind it, and "Back to current" shows it. The banner over the canvas (`PreviewBanner`) says so and carries the way back and the restore.
 - **Each version's ⋮ menu** (`VersionMenu`): **Rename** types over the title (Enter or leaving keeps it, Escape drops it; an empty name takes a name off, `unname`); **Fork to a new project** (`forkVersion` in `historyActions.ts`) reads the version and stores it as a new project of the user's own, named "<project> (<version name or date>)", as Duplicate on the projects page does: the open project and its history are untouched, and the panel links to the fork (a new tab, so nothing here closes). Viewers fork too, signed out no one (no menu). **Delete…** (editors and owners) asks once more inside the menu, then `history.remove` deletes the version and its document; what it said changed and who edited pass to the next newer version, as the thinning does, and a preview of it is left.
@@ -1483,8 +1798,10 @@ and a viewer's refused edit.
   is doing: at work on this project with its latest tool's phase
   (`toolPhase`), at work elsewhere, or when it was last used. "At work" is a
   call in the last minute (`WORKING_MS`), since the server never hears a turn
-  end. The host feeds it live through `ManagedAiHost.watchAssistant`
-  (`AssistantActivity`); without one there is no chip.
+  end. An hour without a call or a connection (`SHOWN_MS`) hides it: by then
+  it only covers the thread. The host feeds it live through
+  `ManagedAiHost.watchAssistant` (`AssistantActivity`); without one there is
+  no chip.
 - **Chats are kept, several per project**, as in Cursor. The
   panel's header starts a new chat and opens the history (a list of the
   project's chats, newest first, searched by title, deleted on a second
@@ -1553,13 +1870,14 @@ and a viewer's refused edit.
   asked about it later Sakura doesn't say "I haven't declined anything", as it
   did; a chat declined twice running is told to start a new chat.
 - **The system prompt's design rules are `ai/designGuide.ts`**: the design,
-  parts and good practice sections (and the KiCad, units and sheets notes),
-  which the hosted app's MCP server teaches too (see
-  [MCP](#mcp-sakuras-tools-for-the-users-own-ai)), so the two can't teach
-  different rules. Sakura's prompt is those sections joined in the order they
-  always were, so an edit to the guide is an edit to Sakura's prompt (and a new
-  prompt cache) as well; `copilot.ts` adds who Sakura is, when it looks and how
-  it replies.
+  parts and good practice sections (and the KiCad, units and sheets notes).
+  Sakura's prompt is those sections joined in the order they always were, so
+  an edit to the guide is an edit to Sakura's prompt (and a new prompt cache)
+  as well; `copilot.ts` adds who Sakura is, when it looks and how it replies.
+  An assistant connected through the hosted app's MCP server gets them from
+  the Cherry Blossom plugin's skills instead (see
+  [MCP](#mcp-sakuras-tools-for-the-users-own-ai)), so a rule changed here is a
+  rule to change there.
 - **It wires paths and names what travels.** The guide has Sakura connect a
   block's own path (a divider into a pin, an LED and its resistor, a driver to
   its connector) two pins at a time with no `net_name`, so Tidy draws it as
@@ -1569,6 +1887,24 @@ and a viewer's refused edit.
   piece of a named net, Sakura's sheets came out labels everywhere, an LED and
   its resistor included. `connect` and `tidy_schematic` say the
   same in their descriptions.
+- **It draws to a measured standard** (the guide's "Drawing a schematic to a
+  professional standard"): plan each net's blocks before the first `connect`,
+  a capacitor wired to the pin it serves, two pins of one part on a rail wired
+  together under one port, an output connector in a block of its own, blocks
+  in signal order in rows with repeated stages side by side, `fit_page` last
+  and A4 under about 40 parts, a review of the drawing within the request's
+  three looks (`look`'s problems count none of the drawing's defects), and the
+  generated names a label shows renamed last. It came from a schematic
+  benchmark (November 2026): Sonnet 5.5 under Sakura's own
+  prompt, held to its 32 rounds, medium reasoning and 3 looks, drew four
+  boards, and a blind Opus examiner ranked them. With it, 5.58 against 4.42
+  and 10 of 12 comparisons won. A first version said to rename every generated
+  name `get_design` lists: naming an unnamed net (`Net-(J1-A5)`, drawn as
+  wire) draws labels on it, and it did so 22 times in 5 runs, pushing a block
+  into the title block; the rule is now names a label shows. Told outright to
+  take a second look even when the first found nothing, Sonnet still took one
+  in most runs, and did no better. The plugin's `design-a-board` skill holds
+  the same standard for an assistant over MCP.
 - **Sakura can look at its own work** (`ai/lookTool.ts`, the `look` tool, with
   its drawing and measuring code in `ai/vision/`). It takes a picture of the
   schematic, the PCB (top, bottom or both, with layers named) or the 3D board,
@@ -1625,18 +1961,21 @@ and a viewer's refused edit.
     through it.
   - **When it looks** is in the system prompt in `copilot.ts`: after a big step
     only (building or extending a circuit, tidying, `layout_pcb`, `route_pcb`),
-    read the numbers first, fix with the normal tools, look once more at most,
-    and say in plain words what it saw and changed.
+    read the numbers first, fix with the normal tools, look once more, and say
+    in plain words what it saw and changed. A schematic it built or tidied gets
+    a review against the drawing standard within the three looks.
   - **It reads a sheet's layout too** (`ai/vision/measure.ts`): block frames
-    over each other, and a drawn text over a block's title or across its frame,
-    are problems, outlined in the picture (a text wholly inside a frame is a
-    note, and fine). A `Sheet use:` line says how much of the drawn area is
+    over each other, a drawn text over a block's title or across its frame,
+    and a wire or net label through a title that rising couldn't clear ("wire
+    of PHU through PHASE U's title"), are problems, outlined in the picture (a
+    text wholly inside a frame is a note, and fine). A `Sheet use:` line says how much of the drawn area is
     used (frames count whole), where the largest empty area is, and which
     frames sit nearer than Tidy's 0.5 gap; below 45% on a sheet with blocks, or
     12% on one without, it calls the sheet sparse. The thresholds were measured
     on the examples and the blog boards tidied, against the same sheets pushed
-    apart. An assistant had a sheet title over a block's title and nothing in
-    the numbers said so; `tests/look-sheet-layout.test.ts` holds the examples
+    apart. An assistant had a sheet title over a block's title, and another
+    "PHASE U" over the PHU line and its label, and nothing in the numbers said
+    so; `tests/look-sheet-layout.test.ts` holds the examples
     to none of it.
   - **Tests**: `tests/look-render.test.ts` (sizes, byte cap, framing, the
     numbers, the SVG), `tests/look-tool.test.ts` (the tool, its cap and its
@@ -1657,16 +1996,23 @@ and a viewer's refused edit.
   `get_wiring` is held to 30,000 the same way (see
   [Schematic edits by the copilot](#schematic-edits-by-the-copilot)).
 - **The prompt knows the editor around it** (`EDITOR_GUIDE` in
-  `designGuide.ts`, in Sakura's prompt and the hosted app's MCP server's
-  instructions alike): the views, the Export dialog's files, the imports, and
-  that the chat holds text only. Users asked "how do I get the Gerbers" and
-  "where is the PCB view" again and again and were told Sakura hadn't checked
-  what the editor offers. The guide also says that what the user fixed (the
-  board's size, a placed part) is fixed and to do only what was asked (Sakura
-  kept proposing to grow a board that "cannot change"), to name a module's
-  pins by name (an ESP32 wired to pad 19, its flash pin CMD, for GPIO19), and
-  the reply rules: each listed item marked done or not, never ending on a line
-  written while tools ran.
+  `designGuide.ts`, in Sakura's prompt): a map
+  of the whole product by the labels the user sees, so Sakura can walk someone
+  through it by hand. The top bar and its menus, both canvases' toolbars and
+  the 3D view's, the Inspector's sections, the Parts, Rule checks, Version
+  history and Share panels, the Export dialog's files with what it warns about
+  and each CSV's columns, ordering a board (the fabrication .zip uploaded to a
+  fab), the imports, the projects page and the account's pages, what isn't
+  there yet, the docs, and that the chat holds text only. Users asked "how do I
+  get the Gerbers" and "where is the PCB view" again and again and were told
+  Sakura hadn't checked what the editor offers. A button renamed in `panels/`
+  is a word to change there.
+  The guide also says that what the user fixed (the board's size, a placed
+  part) is fixed and to do only what was asked (Sakura kept proposing to grow
+  a board that "cannot change"), to name a module's pins by name (an ESP32
+  wired to pad 19, its flash pin CMD, for GPIO19), and the reply rules: each
+  listed item marked done or not, never ending on a line written while tools
+  ran.
 - **Tests stub `fetch`** (`tests/copilot.test.ts`), so they pin the request
   the proxy receives as well as the loop's behaviour. `tests/copilot-parts.test.ts`
   scripts the model turn by turn (find, read, build, place) against recorded
@@ -1710,7 +2056,15 @@ none, so these tools say the web isn't available) gives it:
   read a pasted link before answering about it.
 - **Not on the hosted app's MCP server**: an assistant the user brings has the
   web of its own, and these spend Sakura's credits (`WEB_TOOL_NAMES` names
-  them).
+  them). **`read_datasheet url` is read there, a PDF only** (since November
+  2026, when it was the call refused most often there): the server reads the
+  PDF with the assistant's sign-in and spends its part lookups as the
+  supplier's datasheet does; a web page is refused with "open it with your own
+  web tools". `set_3d_model` is the other exception: only its `url` needs the
+  web, and an assistant that saw a terminal block's model float over the board
+  (November 2026) had no way to read or fix it. There its `url` is refused with
+  a sentence saying the server has no web (`ctx.standalone`) and what works
+  instead; `lcsc`, `remove`, `rotate` and `offset_mm` run as in the editor.
 
 ## MCP: Sakura's tools for the user's own AI
 
@@ -1732,13 +2086,48 @@ the server gives it, and the model's per-project state is scoped (see
   The lookups that read nothing of the user's (`find_part`, `get_part_data`,
   `read_datasheet`, `search_parts`) take `project_id` optionally there and
   run on a blank project without one: assistants looking a part up before
-  making a project were refused for leaving it out. The server has one tool
-  of its own, `export_files`, which makes any file of the Export dialog with
-  the same writers and answers a link that downloads it for a day.
+  making a project were refused for leaving it out. The server has tools of
+  its own too: the account's `list_projects`, `create_project` (empty, or a
+  copy of another project, as it is or at a version, as Duplicate and Fork
+  make one) and `update_project` (its name, description and title block's
+  Revision, Company and Drawn by, through `setTitleField`), and
+  `export_files`, which makes any file of the Export dialog with the same
+  writers and answers a link that downloads it for a day. Assistants asked
+  for the copy and the rename (November 2026): one could not start a V2 from
+  its V1, and another translated a schematic into Romanian under its English
+  name.
+- **Four tools get a sentence of their own there**, after Sakura's
+  description: `tidy_schematic`, since a call there is a request of its own,
+  `look`, which draws no 3D board there, `read_datasheet`, whose `url` reads a
+  PDF only, and `set_3d_model`, whose `url` needs the web the server hasn't.
+  With no 3D picture, the models are read as numbers (`modelPlacement` in
+  `model/models3d.ts`): `get_design` with `refs` or `block` gives each part's
+  `model` (source, name, origin, `offset_mm`, `rotation_deg`, scale; `"none"`
+  for pads only), and `look` at the 3D board lists the models of the parts in
+  `refs`, or of every part on a board of 12 or fewer. How far a model placed
+  by its file's own origin reaches is in the file, which only the editor's 3D
+  view loads, and `look` says so; one placed by its centre (a supplier's) sits
+  with its bottom at its z offset.
 - **A description stays under 4096 characters**, where Claude Code cuts off
   one it loads up front. `create_part`'s ran past it, so an assistant never
   saw its last paragraph, the one on `land`, and found the field only through
   an error message.
+- **The server's instructions are short, and the guide is in the plugin's
+  skills.** Claude Code reads only the first 4,096 characters of a server's
+  instructions, so they say how a session goes (list or create a project,
+  pass its id, edits save at once and there is no undo tool), the part, net
+  and drawing rules that matter most, and point at the skills. Until November
+  2026 they were Sakura's whole design guide and editor map, 23,837
+  characters, and Claude Code's assistants read the session rules and half
+  the net rules. The guide for an assistant now lives in the Cherry Blossom
+  plugin (github.com/cherryblossomhq/skills): `design-a-board` carries the
+  drawing standard a schematic benchmark measured (with it, Sonnet in Claude
+  Code scored 5.9 against 4.25 for the old setup from a blind Opus examiner,
+  winning 10 of 12), `route-a-board` and `review-a-design` the rest. Each
+  tool's description holds that tool's own rules, as for Sakura, and the
+  server adds a design's notes (`designNotes` in `ai/designGuide.ts`) to
+  `get_design`'s result, since the instructions are the same for every
+  project.
 - **What assistants got wrong, and the fixes**: `draw_trace` failed most
   often, its refusals naming no place ("Short between GND, 5V"), so a
   refusal now lists what is in the way in order along the trace, with where
@@ -1751,26 +2140,95 @@ the server gives it, and the model's per-project state is scoped (see
   fields given that the tool ignored. `get_design` with `refs` reads the ones
   the design has and names the others, and a scoped answer leaves out the
   page, board, rules and drawings and counts other parts' pins on a net like
-  GND. `create_part` takes no
+  GND. It gives each placed part's pad per pin instead (board centre, size,
+  layer; `boardPadsByPin`): agents measured pad centres off `look`'s picture
+  and missed by 0.015 mm, and the whole design leaves them out to stay within
+  its budget. `create_part` takes no
   `category` when the record says what the part is (`categoryFor`), names a
   connector's contacts by number when the supplier's symbol names none, and
   takes a non-plated hole drawn with a pad's fields. `set_board` keeps the
   other side when given one, removes cutouts by the numbers the board had
   before a new outline, and says where the board is when a cutout misses it.
   `find_part` strips characters the parts search can't take.
+- **A second pass, November 21, 2026** (over 30 days of the MCP server's calls and Sakura's generations):
+  - `draw_trace`'s `via_at_end` via goes through every layer but was never checked, so nearly every short refusal that named
+    nothing, and nearly every trace-to-via clearance refusal, was a call ending on one. `obstaclesAtVia` runs `obstaclesAlong` on
+    the via for each copper layer, and the refusal names what it hits and a clear spot back along the last stretch
+    (`clearViaBack`). A short still naming nothing quotes the check's own message; a clearance shows the decimals that make it
+    short (`shortOf` in `model/pcb.ts`: "0.100 mm < 0.1 mm" was 0.0995).
+  - `place_parts near` looks out to 15 mm (`FAR_REACH`) after 6, and a spot short of `max_gap_mm` names what stands where it
+    would go with only the pin's own part in the way (`boardObstacles` and `exitCorridors` label each box, `Obstacle`), or says
+    the two parts' courtyards are the limit and no move helps. In a benchmark 13 of 15 agents met "no clear spot" and "move
+    what is in the way" and never learnt what was. A move by `x`/`y` or `dx`/`dy` that lands a part on another or off the
+    board says the nearest clear spot at the same rotation (`nearestClear`): half of those moves did.
+  - `tidy_schematic` on any sheet below the root was refused ("would have changed a connection", 17 of 19 calls): in a sheet's
+    view the wires and power ports it had just drawn were not yet tagged with the sheet, and `computeConnectivity` read them
+    as the root's. A view's wires, labels and parts are its own sheet's now (`scoped` in `model/connectivity.ts`).
+  - `clear_routing` takes `ids` and `at`, one trace or via (locked or not): Sakura said it couldn't delete one about 15 times.
+    Refusals name vias with their ids.
+  - `create_part` builds the first listed of a name sold in several packages and says the others, as the guide had the model
+    do in a second call (68 times); a choice between through-hole and surface-mount (`THROUGH_HOLE`) still asks. A switch, pot
+    or relay whose supplier symbol only numbers its pins is built with them by number, as a connector is.
+  - `route_pcb` leads its advice with `route_pcb nets` for the open nets (not the fine-pitch ones), which routed more 38 times
+    of 45, where clearing and routing the same layout again did 7 of 22; its description says route the whole board in one
+    call, then retry. The guide pours and stitches once, before routing (`routeAroundStitching` lays the stitching again; the
+    second `set_pour` changed nothing, over and over), and Sakura's reply rules take the steps an outcome plainly needs instead of
+    ending on "Do you want me to...?" (22% of final replies).
+  - `layout_pcb` names the parts it left past the board's edge and where; the repeat guard's advice is per tool (`ADVICE` in
+    `ai/repeatGuard.ts`; "a different lcsc, section or page" was said to `draw_trace`); inputs given in a shape they plainly
+    mean (`"true"`, `"1.5"`, corners as pairs or `{x, y}`) are taken (`coerce` in `ai/tools.ts`); `read_datasheet url` over
+    MCP said to use the assistant's own web tools (it reads a PDF there since, "Sakura's web" above).
+  - Not done: the repeat guard over MCP (each call is a request of its own, so a streak needs state on the server; 888 `draw_trace`
+    refusals came in runs of 4 or more), `connect` refusing a name a KiCad project already has as `/NAME`, `look` at inner
+    copper layers, and LCSC product pages linked as datasheets.
+- **A third pass, November 26, 2026, measured with agents** (since the second pass, `draw_trace` was still refused 51% of the
+  time, and refused again 78% of the time on the try after a refusal; 90% of `connect` and 88% of `add_component` calls came in
+  runs of five or more). Each change was measured before it was kept:
+  - **Lists of calls** (`ai/batch.ts`, `BATCHES` in `ai/tools.ts`): `connect connections`, `add_component parts`,
+    `update_component parts` and `remove_component refs` take a list, each item run in turn on the project the one before left,
+    with an answer for each; the items that work are made and the others named, and the call is an error only when none worked.
+    The list stands beside the tool's own fields, which are then checked item by item (`SINGLE_SCHEMAS`). Agents had reached for
+    `connections`, `components` and `refs` and been told those were no fields.
+  - **`draw_trace` goes round what is in the way** (`routeConnection` in `model/autoroute.ts`): from and to with no points, when
+    the straight way is refused, are routed by the router for that one connection (any layer, through vias, at the width), and
+    drawn; `route true` asks for that at once; a refusal of given points says when a clear way exists. The search starts and ends
+    at the copper the call names (the pad, the via, a trace's end), never anywhere on their pieces of the net, keeps new vias'
+    drills clear of the others' (the router's strict-via mode), goes narrower only where the width has no room and then as wide
+    as there is room for (the preferred widths, widest first), at ten times the router's own price for a narrower cell
+    (`narrowExtra`). A pin whose pad is narrower than the width is first left straight out along its pad, necked to its width
+    (`escapeOut` in `ai/pcbTools.ts`), as agents left a QFP pin by hand: the router alone took a 0.8 mm supply out of one at
+    0.25 mm for 1.8 mm. What the router still left narrower is made the width where that brings no error (`widened`: it joins a
+    point off its grid by a short narrow piece), and of two ways the one that cuts no other net's pad off its pour is taken; a
+    way that does is drawn and said, with `route_pcb nets` to join it again (agents found a GND pin cut off only in `run_checks`).
+  - `create_part`: the category words take plurals and holders ("Centronics Connectors", "Fuseholders" were no category, and
+    their numbered pins refused), passives with unnamed pins are built by number as connectors are, a part made from the
+    datasheet with no description is described by its name, and a land's pads take `width`, `height`, `size` and `name`.
+  - Names agents give fields and values (`ALIASES`: `set_no_connect pin`, `edit_net name`, `save_version label`, `place_parts
+    parts`, ...; `pcb_text` layer `top`; on the hosted app's server, `export_files` format `gerber`), `set_board remove_cutouts: []` on a board with no outline
+    (it threw), and a tool that throws (`ToolOutcome.thrown`) is answered as a fault of Cherry Blossom's, not a refusal to fix the
+    input for, and reported to the host's error tracking: `set_board`'s throw was retried ten times and
+    only an agent's feedback told anyone.
+  - The server's instructions say both: many edits of one kind go in one call, and a refused trace is not redrawn with its points moved a
+    little (they keep these two, short, among the few rules they still carry).
+  - **Measured** (agents in Claude Code on Sonnet 5.5 and Haiku 5.5, the tools before this pass against after it): drawing the 24-part LED driver
+    took 62 to 65 tool calls and 20 to 24 with lists (5 runs a model, p < 0.01), Sonnet's cost a third less; drawing the sensor
+    node's 5V by hand at 0.8 mm, Haiku succeeded 4 times in 10 and then 9 in 10 (p = 0.06), its refused calls fell from 19.1 a run
+    to 0.6, its cost by 90% and its time from 5 minutes to 70 s; Sonnet succeeded 5 in 5 both ways, with 13.2 refused calls a run
+    then 1.0, cost $1.12 then $0.32, 343 s then 59 s (p < 0.01). Drawing 5V by hand on a placed board with no other copper came
+    out the same.
 
 ## Schematic edits by the copilot
 
 Sakura's tools (`src/ai/tools.ts`) may not join nets nobody asked to join. Pins join through wire ends, labels and names (`model/connectivity.ts`), so a wire or label that lands on another net is a short, and none of the tools may draw one or leave one behind.
 
 - **`model/merges.ts`** compares the nets before and after an edit (`unrequestedMerges`): a net may join another only when the call named it (the pins it was given, the net it was told to name). Pins, wires and labels all count, so a stray label's name appearing on a net is reported, and so is a new name clash. `pinsUnderOtherNets` finds pins left under another net's wire, which look connected. `connectionsLost` finds pins an edit cut loose.
-- **`connect`** (`model/attach.ts`) judges each way of drawing against an index of the sheet instead of recomputing connectivity: a drawn wire for two pins, then labels. A label is tried as a straight stub (0.3, 0.5, 0.9), bent, and last on the pin itself. Nothing may touch the 0.3 in front of another pin (`PIN_CORRIDOR`), so no wire leaves a neighbour without a way out. The result is checked once more with the full connectivity. Pins that cannot be reached are left out and named with what is in the way; the rest are connected (`Partly connected: ...`). If fewer than two pins (one with `net_name`) can be connected nothing changes. The reply offers a spot for the blocked part only after trying it.
+- **`connect`** (`model/attach.ts`) judges each way of drawing against an index of the sheet instead of recomputing connectivity: a drawn wire for two pins, then labels. A label is tried as a straight stub (0.3, 0.5, 0.9), bent, and last on the pin itself. A name Tidy draws with ports (ground and supplies by name, pins and ports, or `Project.netStyles`: `connectRail` in `tidy/nets.ts`, the rules `netInfo` uses) gets a ground or power port instead, facing away from the pin as Tidy stands one (`portShape`), on a straight stub (0.2, 0.3, 0.5, 0.9) or on the pin itself, checked as a label is and, unlike a label, clear of every other symbol and pin, its stub included; where none fits, the label, and the reply says so. An agent asked for D2.A on GND, with GND drawn as ports, and got a GND label standing on end. A project named as KiCad names its nets keeps labels: a port there names the net on every sheet, where the label names it on its own. `remove_component` takes such a port with its part, as it takes a label, and refuses a removal that would leave a pin lying on another net's wire (a wire of its own net that ran over it, the pin held on that net by the port's stub). Nothing may touch the 0.3 in front of another pin (`PIN_CORRIDOR`), so no wire leaves a neighbour without a way out. The result is checked once more with the full connectivity. Pins that cannot be reached are left out and named with what is in the way; the rest are connected (`Partly connected: ...`). If fewer than two pins (one with `net_name`) can be connected nothing changes. The reply offers a spot for the blocked part only after trying it.
 - **`update_component`** checks every move, turn and power port rail against the same rules and refuses (changing nothing) with the pins and nets, and a spot or turn that was tried (`model/spots.ts`). What hangs off a part's pins and is nobody else's moves and turns with it (`partFollowers` in `model/ops.ts`): the drawing is cut into fragments of wires, labels and power symbols that touch, and a fragment that reaches the part's pins and no other part's goes whole (a stub to a net label, a symbol on a pin, a comb joining supply pins with a tee to a symbol). Wires that reach other parts stretch (moves) or follow the pin (turns), and wires that end on a wire that moves follow it. Whatever sat on a wire that was reshaped and is no longer on it (a net label in the middle of the wire, the end of a wire that tees into it) is put back on the net (`reseat` in `model/ops.ts`, inside `moveSchematicItems` and `rotateComponent`, so a canvas drag gets it too): on the same run of the wire when it can, only where it touches nothing of another net, never pulling a wire end off a pin that stays, and when it cannot move (it is still held by another wire it crossed, or sits on a pin) with a short wire from it to the wire it lost. A wire stretched into a hook or a doubled-back spur is simplified first, so a label on the spur is reseated rather than left floating. A pin that touched another part's pin directly, with no wire between them to stretch (a power symbol set right on a pin, as Tidy draws them, or two parts pin to pin), gets a short wire to the pin that stayed (`bridgePinContacts`, in the same two functions), as KiCad's drag does, so neither is stuck; a wire that would land on another net is refused like any other. Fragments, an index of the sheet and its connectivity are built once per sheet, so a drag frame is under a millisecond. A move or turn that would still cut a pin off its net, or take a name (a label, a power symbol) off it, is refused like a join is (`pinsCutOff` in `model/merges.ts`, one check with the joins in `moveProblems`), naming the pins, each pin once: a pin already named among the nets it would join is not named again as cut. Dragging a part on the canvas carries and reseats the same things (`dragPlan`, used by `SchematicEditor.tsx`), and is checked when it is dropped (below).
 - **The canvas has the same rules, by hand** (`model/schematicEdit.ts`). The R key, the Inspector's rotate button, a drag's drop, paste and duplicate, and placing a part (click or drag from the library) are built with the carrier above and checked with `moveProblems`, then returned or refused with a sentence that says what to do (`CanvasNotice`, `uiApi().showNotice`) and nothing changed. Drawing is not refused: only two nets that each already stand for something (they have a name, or hold 2+ pins) joined, a pin cut off its net, or a pin left lying on another net's wire (`lenient` in `unrequestedMerges`). A symbol dropped on a pin or a wire end, a label naming an unnamed wire, a pin meeting a loose wire, all go through; so does a two-pin part dropped with both pins on the middle of a wire, which cuts the wire at its pins and runs the net through it (`spliceInline`; with anything else touching that stretch it is refused with "cut the wire first"). A single part whose quarter turn is blocked goes to the next position that is not and says so. The check takes the store's memoised `getConnectivity` for the sheet it started from (`Guard.conn`) and computes the result once. `tests/net-rules.ts` writes the rules out for `tests/schematic-edit-fuzz.test.ts` and `tests/examples-turns.test.ts`; `tests/schematic-edit-speed.test.ts` holds a drop and a turn to a time on a 315 part sheet.
 - **`add_component`** with x/y, **`create_part`** with `replaces` and **`remove_component`** are checked too; removing a part says which pins it cut loose. A part `replaces` switches keeps its wiring on each pin by number (`switchPart` in `model/ops.ts`): what hangs off one pin alone moves with that pin, a label or power symbol right on a pin goes to it, and a wire ending on a pin is stretched to where the new symbol draws it, then `reseat` and `bridgePinContacts` as for a turn. It used to keep the wires where they were: pins of a symbol drawn anew fell off their nets without a word, or landed on another net's wire and the switch was refused, even for a part whose pin numbers and footprint had not changed (an assistant hit it rebuilding a bridge rectifier from supplier data). A switch that still joins nets is not made: the new part is still stored, beside the old one whose components stay as they were, and the result says why and to place it with `add_component` instead. It used to be refused whole while naming the new part_id to place, which no project held: `search_parts` couldn't find it and `replaces` said it "wasn't made in this project". Pins it still cuts off, and pin numbers the new part lacks, are said in the result. `create_part` again with a part the project already has and `replaces` is the switch to it.
 - **`remove_wiring`** (`model/unwire.ts`) is how a wire or a label is deleted, which no tool could do before (an assistant over MCP was left with the ports, labels and wire a tidy kept, and only `remove_component` for the ports). `pins` takes each pin off its net: from the pin, the wire as far as the first junction, label, port, sheet pin or other pin (on Tidy's wire graph, `wireGraph` in `tidy/cut.ts`), labels and ports right on the pin, and a label or port that leaves standing on nothing; a pin touching another pin directly stays on it, and the reply says so, as it names every other pin cut off. `loose` deletes each island of drawing that reaches no part (what Tidy keeps below the blocks and counts, so a tidy's result that kept some points to it), except one with a hierarchical label or at a sheet pin, and except one whose going would cut pins off: two names on one wire join their nets, so it is kept and said. It only deletes, so it never joins nets: a piece left of a wire cut short ends where the cut was, and where that end would join something the wire only passed over (a pin under its middle, another wire's end at its side), the wire goes whole instead. `tests/remove-wiring.test.ts` holds that on every example. `get_design` says when there is any (`loose_wiring`, counted once per sheet): it lists no plain wires or labels, so a sheet of two stray ports, two labels and a wire read as empty to the assistant that hit this, and Tidy then kept them below its blocks, as it should.
 - **`get_wiring` and `draw_wiring`** (`ai/wiringTools.ts`) are the schematic by its coordinates, for when where things go matters (an assistant matching one block's drawing to another's measured pins in `look`'s picture, and `connect` refused a wire for passing in front of a pin on its own net). `get_wiring` lists pin ends (with the way each faces and its net), wires, labels, ports, junctions and frames, for a block, an area or the sheet; `get_design` stays without coordinates, which would double it. An answer is at most 30,000 characters (`WIRING_BUDGET`, about 10k tokens, where Claude Code starts warning about a tool's output; see [Managed AI](#managed-ai-the-copilot)): a whole sheet past that (a dense 41-part board's is 32k) answers with its frames, to ask again by block or area, and every block of the examples and the blog boards fits. `draw_wiring` draws exactly the wires (horizontal and vertical segments) and labels (a point and the side the text runs to) it is given, and is refused whole, with nothing drawn, when it would join anything but what its wire ends and labels touch (`schematicEditProblems` with those nets allowed), join two named nets (a name clash), leave a pin under another net's wire, run a wire along one already drawn, or leave a label on nothing. It doesn't keep pins' corridors as `connect` does: the caller chose the geometry. Its reply says what each end touched, the net each wire is on, a wire end left on nothing, and a wire through a symbol. `connect` itself was left alone: letting it pass in front of a same-net pin drew a wire along that pin's stub and across its wire, worse than the labels it falls back to.
-- **`edit_net`** (`ai/wiringTools.ts`, `model/netEdit.ts`) renames a net keeping every wire: each label and power port carrying its name takes the new one, and what the board keeps by its name (pours, vias, widths, net classes, the copper's net, its style) follows (`renameNets`). Refused, with nothing changed, when another net has the new name (that is a join, which `connect` makes), when the name is one the editor makes up, or when the pins would not be on the same nets after (a hidden power pin or a hierarchical label joining by the old name would stay behind). A net with no name gets one from a label `connect` puts on one of its pins, checked the same way first (`renameTargetProblem`): `connect` with another net's name would join the two. `draw_as` sets `Project.netStyles` (below, under Tidy); `port` is refused for a net a local or hierarchical label names, which Tidy keeps as labels, and the Inspector doesn't offer it there. An assistant renamed a net with a temporary name, a tidy and rewiring by hand.
+- **`edit_net`** (`ai/wiringTools.ts`, `model/netEdit.ts`) renames a net keeping every wire: each label and power port carrying its name takes the new one, and what the board keeps by its name (pours, vias, widths, net classes, the copper's net, its style) follows (`renameNets`). Refused, with nothing changed, when another net has the new name (that is a join, which `connect` makes), when the name is one the editor makes up, or when the pins would not be on the same nets after (a hidden power pin or a hierarchical label joining by the old name would stay behind). A net with no name gets one from a label `connect` puts on one of its pins, checked the same way first (`renameTargetProblem`): `connect` with another net's name would join the two. `draw_as` sets `Project.netStyles` (below, under Tidy), which `connect` follows too; `port` is refused for a net a local or hierarchical label names, which Tidy keeps as labels, and the Inspector doesn't offer it there. An assistant renamed a net with a temporary name, a tidy and rewiring by hand.
 - **Names `connect` makes up** (`NETn`) never count as a name clash, and are renamed when their net is joined under another name: by `connect` for the joins it draws, and by the store for every other edit (`settleMadeUpNames` in `model/madeUpNames.ts`, in `settleEdit`), so a power port or a part moved onto such a net leaves no `NET3` label on `GND` for Checks to report.
 - **The tests**: `tests/connect-shorts.test.ts` and `tests/schematic-edits.test.ts` pin the cases. `tests/connect-fuzz.test.ts` runs random designs through every tool with an oracle (`tests/schematic-fuzz.ts`); set `FUZZ_DESIGNS=300` for the full run. `tests/sakura-move-drops-connections.test.ts` and `tests/sakura-session-fuzz.test.ts` replay a Sakura session in which a move cut a BME280's supply pins loose, and `tests/tidied-move-fuzz.test.ts` moves and turns random parts on sheets drawn the way Tidy draws them (`tests/tidy-shapes.ts`): each call keeps every pin on its net, or is refused and changes nothing (`FUZZ_SHEETS=200` for more). `tests/drag-keeps-nets.test.ts` pins drags that used to cut a net, and `tests/examples-moves.test.ts` drags every part of every example 18 ways (the shipped ones and the ones drawn before Tidy, `tests/frozen-examples.ts`; rates such as fewer than 5% refused are held on the latter only, since a tidied sheet packs parts closer and a big jump lands on a neighbour, which is refused as it should be), and none is left out of the count: each drop keeps the netlist, connects only by the lenient rule, or is refused with the sheet untouched (the drops an unchecked drag would have broken are the refused ones), and fewer than 5% of nudges by update_component are refused. `tests/reseat.test.ts` holds `reseat` to doing no harm of its own on hand-drawn sheets.
 
@@ -1878,7 +2336,12 @@ eight sat on the wrong land. So:
   WS2812B's stocked 5.0 x 5.0 mm part is listed first). The drawing narrows it
   first: its footprint's family and size (`led5050` is the 5.0 x 5.0 mm record,
   not the 3535 that is better stocked), its pin count, and the records its pins
-  don't contradict. `WS2812B-2020` is another size and another pin order, so it
+  don't contradict. A footprint whose name is no package the part is sold in
+  (a land drawn pad by pad, `land_mb6s-...`) narrows by its pads instead: the
+  packages its land fits are the choice, before stock drops any, so an MB6S on
+  its own MBS land is checked against the MBS record even with none in stock,
+  not called wrong against the stocked MBF (November 2026). A land that fits
+  no package is still compared with the best stocked one and refused. `WS2812B-2020` is another size and another pin order, so it
   never joins `WS2812B`'s group, and a name whose own records name no pins
   builds nothing from a variant, however well it is drawn (the variants in its
   package still refuse a wrong drawing, below).
@@ -1903,7 +2366,12 @@ eight sat on the wrong land. So:
   not another size) still refuse a wrong map, though they build nothing.
   `from_memory` is honoured only when no supplier part numbered
   like the name has the drawn pin count (`different`: those are other parts),
-  and a name with no supplier part at all needs no flag. "No record" is said
+  and a name with no supplier part at all needs no flag. The name's own
+  records count as well as its variants (a 2-pin fuse holder named after
+  `01000056Z`, a one-pad clip, was refused with `from_memory` until November
+  2026), except when the drawing contradicts them on a pin both have: that is
+  a wrong drawing of the part (`LFCN-1700+`, a four-pin filter drawn with six
+  pins and ground on its output), compared and refused as one. "No record" is said
   only when there is none, and a name with parts of another pin count is
   `different_part`. **A lookup that fails builds the part only as plainly
   unverified**, with `source.check.verdict: "pending"`: Checks warns that it
@@ -1936,6 +2404,15 @@ eight sat on the wrong land. So:
   on lands drawn for that. Both are right because the symbol finds `A` and `K`
   by name; a drawing numbered the other way from its supplier is reported as a
   convention, not refused.
+- **Pin names are the characters, never EasyEDA's escapes.** EasyEDA writes
+  `~` (its field separator) as `&#126;`, and parts built before the hosted
+  app's parts API decoded them (31 October 2026) kept them: an MB6S's AC pins read `&#126;`.
+  Reading a project decodes them (`withDecodedPinNames` in
+  `model/customParts.ts`, from `normalizeParts`): numeric entities and
+  `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, in one pass. A box is as wide
+  as its names, so one the decoding narrows keeps its width
+  (`CustomPartSpec.boxWidth`, which the part editor keeps too) and no pin moves
+  off its wire; a part whose pins would still move is left as it was.
 - **A part the supplier draws as two diodes back to back is drawn
   bidirectional** (`tvs_bidirectional`), whatever its pins are named: the parts
   API reads the symbol's triangles (`symbol: "bidirectional_diode"`), and
@@ -2140,8 +2617,24 @@ it in `panels/partActions.ts`.
   (`CUSTOM_SYMBOLS`), with polarized pins matched by name (A/K, +/-, B/C/E,
   G/D/S) rather than by number, since packages disagree about numbering.
   `tvs_bidirectional` has no polarity and takes two pins of any name.
-- A spec that no longer builds is dropped on load rather than breaking the
-  project; its components show as unknown parts. Pasting a project part into
+- **The value** is the property `valueProp` names: `value` when `create_part`
+  was given one, else `mpn`. A component's own `props.value` wins over a part
+  number standing in for one (`valueKey` in `symbolDrawing.ts`, read by
+  `valueText`, the fields, the BOM, the exports and variants): J6 placed with
+  the value "PHASE U LED" on a part made without one showed its part number,
+  1729128, on the schematic and in `get_design`.
+- A spec that no longer builds (its land or drawing gone, pins that no longer
+  fit its pads, a hand edit) is kept aside on load (`Project.unbuiltParts`,
+  as it was stored) rather than breaking the project or being lost to the
+  next save, and read again with the rest each time, so it is a part again
+  once it builds. Its components resolve to no part: no pins, no footprint,
+  left off the board. Checks and `run_checks` name every component whose
+  part nothing resolves, as an error, with why a kept spec doesn't build
+  (`missingPartFindings` in `partChecks.ts`; nothing else did, so such a
+  board passed every check), and `create_part replaces` takes that part's id
+  though the project has no such part: its components switch over, and a
+  pin of theirs joining the wiring it lands on is not a join it refuses
+  (`fresh` in `unrequestedMerges`), only nets it would join to each other. Pasting a project part into
   another project copies its spec along (`withPartsFrom`), and its land
   pattern if it has its own.
 - **Project land patterns** (`Project.footprints`) are pads, silkscreen and a
@@ -2208,6 +2701,29 @@ says so.
   grown for it and the message points at Fit to drawing. The page is stored
   on the view's sheet, so every use of it shares it. A one-block tidy leaves
   the page alone. `tests/tidy-page.test.ts` holds it.
+- **Sheet symbols stay where they are** (`tidy/entries.ts`), with what is
+  drawn on their entries alone (a label, a stub, a port): that drawing is
+  neither redrawn nor stowed below the blocks. An entry is a pin no tidy moves
+  (`Anchor` in `cut.ts`): wire from a tidied part to one is cut where it leaves
+  the part, as at a kept block, and an entry left with nothing gets a label of
+  its net, pointing out of the symbol, named by the entry (`SDA`, not the
+  `/SDA` a sheet's view calls a net only an entry names, `entryName` in
+  `nets.ts`; such a net is drawn with labels, never ports). A whole-sheet tidy
+  packs the blocks into the room the page has right of, below, above or left
+  of the symbols (`besideOnPage`), the one that holds them and makes the
+  smallest drawing; a one-block tidy's spot, and every label it adds, keep clear
+  of them too (`freeSpot`, `Room`). Each symbol covers its rectangle, its name
+  and room for its caption (`sheetSymbolReach`, `model/sheetSymbolShape.ts`).
+  The netlist check holds every entry to its net (`sheetPinNet` in
+  `computeConnectivity`), so a tidy that would cut a sheet off its parent is
+  refused. A label Tidy draws can rename the net in the whole project (a part
+  wired by hand to SENSOR's entry, on `/SENSOR/SDA`, labelled `SDA`, goes by
+  `/SDA`), which a sheet's view can't see: `followNetNames`, run where the
+  tool and the toolbar put the tidy back, has the board's pours, widths and
+  classes follow it. Until November 2026 Tidy read sheet symbols as nothing:
+  the labels on their entries reached "no part" and went in rows below the
+  drawing, which cut the sheets off their parent unnoticed, and a block could
+  be laid out over a symbol. `tests/tidy-sheet-symbols.test.ts` holds it.
 - **Between blocks** (`flow.ts`): reading order by signal flow, from the nets
   and the parts on them: the connector on the highest supply first, then
   regulation, the controller (the chip with the most pins), the chips it talks
@@ -2224,7 +2740,14 @@ says so.
   three small parts of its own path serve (`wiredSupplyPins`: a regulator's
   capacitors, a connector, diode and regulator in a line, a chip's one or two
   decoupling capacitors) is wired like a signal, and the chips it joins are one
-  cluster. Chips and connectors that meet point to point are one too
+  cluster. A small part whose other pins lead to a chip that isn't on the
+  supply counts as the supply's own path (a boost's output diode from its
+  switch pin, the top of its feedback divider), so a converter's output is
+  one wired piece with one port; one whose other pin is a line that leaves
+  the block (a reset or boot pull-up), or a part alone on the supply in the
+  block (an LED's anode), keeps a port of its own and stands upright under
+  it, where wired it lay on its side with its port turned aside at the end
+  (`tests/tidy-supplies.test.ts`). Chips and connectors that meet point to point are one too
   (`joinLinked`): a signal net whose pins in the block lie in the clusters of
   exactly two of them (a driver's output and its terminal, a USB connector and
   its ESD chip) is a link, and the two are drawn as one cluster, wired on it.
@@ -2239,10 +2762,15 @@ says so.
   to. One link that can't be wired leaves every link of the cluster labelled. The clusters of a block are packed like frames
   on the sheet, nets between them labelled.
 - **About a part** (`block.ts`): the main part first, then decoupling
-  capacitors in rows above it (upright, supply port on top, ground below),
+  capacitors in rows above it (upright, supply port on top, ground below; the
+  first row as low over the part as there is room, beside its own supply
+  ports, not above chains already fanned up from its side pins, which left a
+  charger's capacitor far above the pin it serves),
   chains on neighbouring pins (an LED and its resistor) fanned out into
   columns, then parts across two of its pins (a crystal), and then each other
-  part at the cheapest spot near what it connects to, a two-pin part on a port
+  part at the cheapest spot near what it connects to (on a supply the block
+  wires, its capacitors to ground first, so they sit at the node they hold
+  up), a two-pin part on a port
   upright where it can be, every spot tried for real: drawn, wired (`route.ts`, A* on the 0.1 grid
   with a cost per bend) and given room for its labels and ports, and refused if
   anything would touch anything else (`space.ts`). A small part is wired to
@@ -2305,11 +2833,25 @@ says so.
 - **Labels or ports, by choice** (`Project.netStyles`, by the name a net's
   labels and ports give it): `label` draws a net with labels even when its
   name or pins make it a supply, `port` with power or ground ports;
-  `styledRail` in `nets.ts` applies it over what Tidy would choose. Set by
+  `styledRail` in `nets.ts` applies it over what Tidy would choose, for
+  Tidy and for `connect` (`connectRail`). Set by
   `edit_net draw_as` and the Inspector's net list ("on the schematic"), kept
   through a rename, and travelling between copies as a value. Tidy drew any net
   named VBUS as ports, a 10 A path through a fuse included, and nothing could
   tell it otherwise.
+- **Supplies by what drives them** (`convertedNets` in `nets.ts`): a net past
+  an inductor or a diode (not an LED) from a switching regulator's switch pin
+  (SW, LX or PH, on a part with an input and a feedback or enable pin) is a
+  supply once someone has named it, whatever the name: a boost's output behind
+  its diode, a buck's behind its inductor. Before, a supply was one by its
+  ports, its name (VCC, 3V3, VBAT...) or its pins' kinds, and a boost's
+  `VOUT` (diode, capacitors, divider, header: no kinds) was drawn as wire
+  and labels, or split into a port per pin once an assistant set it to
+  ports. VOUT is not a supply by its name, which a sheet's output is often
+  called; VLOAD, VBOOST, VAUX, VCHG and VSOLAR are. Unnamed, it stays a
+  signal: a port would show a name Tidy made up. `netInfo` and
+  `connectRail` both read it, so Tidy, `connect`, the blocks' ports and
+  Clean up agree.
 - **Ports** (`model/blockPorts.ts`): each block's ports, the nets crossing its
   frame with a direction from pin kinds and flow (in, out, both, power,
   ground) and a bus (I2C, SPI, USB...) where the name says so. Computed, never
@@ -2926,6 +3468,70 @@ Like KiCad, Altium is an exit: what it must keep is the board and the circuit.
   examples' sheets as the editor does. **Nothing has been opened in Altium
   Designer yet**: do that by hand before relying on a release of it.
 
+### One part as a library (`export/partLibrary/`, `src/partLibrary.ts`)
+
+The hosted app's part pages offer each part as a library of another tool,
+zipped by `partLibraryZip` (`src/partLibrary.ts`, which makes each library in
+a scope of its own and touches no page and no store, so a server can run it).
+The part is the parts index's (`PartIndexPart`), with KiCad's own files where
+it is KiCad's, as the host read them. `onePartProject` makes it a
+project of its own: KiCad's own symbol drawing for a KiCad part (read by the
+schematic importer's `readLibSymbol` and `drawingFromLib`, falling back to the
+editor's drawing from the pins when it can't be drawn), the editor's drawing
+for a supplier's record, every unit placed, and **the record's own land**,
+never the library land it matches, on a board just big enough for it.
+
+- **KiCad**: `<name>.kicad_sym` and `<name>.pretty/<footprint>.kicad_mod`,
+  the symbol's Footprint field naming `<name>:<footprint>`. A KiCad part is
+  KiCad's files as shipped (KiCad 10's format), the symbol and the one it
+  `extends` in one library, only the Footprint field changed. Anything else is
+  the KiCad export of the one-part project cut down (`kicad.ts`): the library
+  symbol out of the schematic's `lib_symbols`, renamed (its units too) and given
+  the part's fields, with Reference and Value moved above and below it (the
+  converter writes them standing up over the middle), and the footprint out of
+  the board, with its placement, sheet path and nets taken off (KiCad 9's
+  format). Cut as text (`sexprText.ts`), so what is kept is kept exactly.
+- **Altium**: the Altium export of the one-part project; Altium's Design, Make
+  Schematic Library and Make PCB Library make the .SchLib and .PcbLib, which the
+  README says. No .SchLib or .PcbLib writer exists.
+- **EAGLE**: `eagle.ts`, the one EAGLE writer: a `.lbr` with the package (pads
+  as `pcbPads` places them, silkscreen on 21, courtyard on 39, which KiCad and
+  the importer read as the courtyard), a symbol per unit (units drawn alike
+  share one, as EAGLE's libraries do) and a device set joining every pin to its
+  pads. Pins are EAGLE's own (`short`, `middle`, `long`) when every pin of the
+  unit is one of those lengths, else points with the symbol's own lines and
+  texts; the editor's box keeps its own name texts (EAGLE would stand a top
+  pin's name up into the side pins' names) and EAGLE draws the numbers. Pins
+  KiCad stacks on one point under one name are one EAGLE pin on all their pads;
+  pins sharing a name are `@n`, an unnamed pin `P$n`, a second pad of one number
+  `2_2`. Through-hole pads are round, square or oblong (EAGLE has no other), a
+  polygon pad a small SMD under a copper polygon, a slot drilled as its width
+  and drawn on Milling; each such approximation is a note in the README.
+- **The README** (`readme.ts`) says what each file is, how to add it, and where
+  each piece came from under which licence with its credit. **A part whose
+  source is non-commercial, no-derivatives or all rights reserved, or states no
+  licence, is refused** (`policy.ts`: `DOWNLOAD_RESTRICTED_LICENCES`,
+  `DOWNLOAD_WITHOUT_LICENCE`, both false), and the page offers it no download.
+  3D models are links in the README (KiCad's STEP at its release), never files.
+  A symbol the editor draws from pins is "drawn by Cherry Blossom"
+  (`DRAWN_SYMBOL_WORDS`), with its pins' source's licence.
+- **Which sources** (`DownloadRules`, the caller's): a host may offer
+  EasyEDA's records or KiCad's or both; without rules (`ANY_SOURCE`) only
+  licences decide. **A pair from elsewhere** (`PartLibrarySource.origin`): a
+  symbol and KiCad footprint from another source for a part whose record has
+  no files, which the host checked pin for pad. The
+  part's pins and land are the pair's; `kicad` holds the pair's files where they
+  are KiCad text (KiCad's own, or a board schematic's symbol as a library file,
+  drawn as its author drew it); KiCad's own files go out as they are when both
+  are KiCad's (`originalsComplete`); each piece is credited to its own source and
+  checked under its own licence, and nothing says EasyEDA.
+- **Tests** (`tests/part-library.test.ts`): every output read back by the
+  editor's own readers (`parseSymbols`, `convertFootprint`, `convertAltium` and
+  the project import, `readEagleLibrary`) and held to the part pad for pad and
+  pin for pin; with `KICAD_CLI`, KiCad plots the KiCad files, reads the EAGLE
+  library (`kicad-cli fp upgrade x.lbr`) and imports the Altium board. Nothing
+  has been opened in Altium Designer or EAGLE itself yet.
+
 ### Reading Circuit JSON (`model/circuitJsonImport.ts`)
 
 Nothing in the UI calls the importer yet.
@@ -2952,7 +3558,7 @@ Nothing in the UI calls the importer yet.
 
 ### Reading KiCad boards (built)
 
-`src/model/kicad/board/` reads a `.kicad_pcb` of any release (stamps 3 to 11) and imports it exactly or not at all. The dashboard's "Import KiCad" runs it (`src/kicadImport/`, below);
+`src/model/kicad/board/` reads a `.kicad_pcb` of any release (stamps 3 to 11) and imports it exactly or not at all. The dashboard's Import menu runs it (`src/kicadImport/`, below; Altium and EAGLE designs reach it through their converters);
 `importKicadBoard(text or bytes, options)` is the entry and never throws for a file.
 
 - `sexpr.ts` (parser: skips a byte order mark, decodes UTF-16, names a truncated or unbalanced file and a nesting that is too deep), `read.ts` (24 numbered version switches, each tested in `tests/kicad-board-read.test.ts`, into the
@@ -3070,7 +3676,7 @@ has pads with X7 features or states a minimum mask web.
   `worldTexts` (owner `#dim`) hand it to the Gerber, SVG, 3D (silkscreen only), checks and Circuit JSON code; the KiCad export and the notes skip those derived entries (`!s.dim`,
   `isDimensionText`) and write the dimension itself (`export/kicadObjects.ts`, KiCad 9 format). A group's members are project ids (a part's own groups name `p<i>` pads, `s<i>` shapes, `t<i>` texts,
   `g<i>` groups); the store's `settleEdit` prunes dead members and empty groups (`pruneGroups`, identity without groups); selecting a member selects its group (`expandToGroups`; Ctrl or Cmd click
-  picks one); a locked group locks its leaf members. A reference image's bytes live in the model-file store, never the project JSON (`store/imageFiles.ts`, `lib/imageFacts.ts`); it is never plotted.
+  picks one); a group's KiCad lock is kept for the export and holds nothing (see **Locks**). A reference image's bytes live in the model-file store, never the project JSON (`store/imageFiles.ts`, `lib/imageFacts.ts`); it is never plotted.
   The importer reads them in `model/kicad/board/{dimensions,groups,images}.ts` (`BuildResult.files` are stored before the project is saved); a footprint's dimension is X27 and an image that is not
   PNG or JPEG is X28 (a refusal). The oracle is `tests/kicad-census/dimensions.mjs` and the check `tests/kicad-dimensions-check.ts`. Tests: `board-objects-model`, `kicad-board-x11`,
   `board-objects-outputs`, `board-objects-editor`. Sakura has no tool for these: `get_design` lists `dimensions`, `groups` and `images` only when a board has them.
@@ -3102,7 +3708,10 @@ has pads with X7 features or states a minimum mask web.
   `zoneConnect`, thermal gap, spoke width and spoke angle replace the zone's, and a pad's rounded corners, custom rings and hull are what is cleared (`zoneGeom.ts`); a class's clearance or members
   changing, and a pad's fields, are part of the key a fill is kept under, and the fill worker is sent the project file, which holds both. A group (X12) cannot hold a zone yet: the importer counts a
   zone a group lists as "not brought in". Tests: `tests/zones-*.test.ts`; the corpus compares every zone with the raw file (`tests/kicad-census/zones.mjs`, `tests/kicad-zones-check.ts`) and the
-  editor's fill.
+  editor's fill. Two traps found on real boards (November 2026, `tests/zones-hostile.test.ts`): a corner radius of half a side (a round board, or one with round ends) left
+  `boardArea` a rectangle of no area to grow, and Clipper's offset of that answers an empty path its next step can't read (`null 'pt'`), so the board is its circle or its middle line grown;
+  and a copper logo drawn as tens of thousands of little filled squares (49,134 on one EAGLE board) took three Clipper calls a square and a union of them all, so filled copper drawings of
+  one ring and no stroke are joined and grown once per gap (`shapeObstacles`).
 - **Copper layers, arc tracks and via kinds (X1, X4, X5; in project file version 3).** A layer is an id by position in the stack (`CopperLayer` in `model/types.ts`: `top`, `in1` to `in30`, `bottom`);
   `model/stack.ts` is the one place that knows the stack (`copperLayers(board)`, `layerAt`, `viaLayers`, `flipLayer`, `viaBetween`, KiCad's names both ways). A board with no `board.stack` is two plain
   layers and every consumer keeps its old two-layer behaviour, byte for byte (the golden test); never assume two layers, ask `copperLayers`. `BoardDef.stack` (`BoardStack`) holds the copper rows
@@ -3146,12 +3755,12 @@ has pads with X7 features or states a minimum mask web.
   (`symbol-footprint-flags-differ`) says where they disagreed (`joinFlags`).
 - **Drawings in the editor (X8).** `model/shapes.ts` is the geometry (exact pieces, flattening within 0.0002 mm, mapping onto another frame, KiCad's dash patterns, SVG and canvas paths),
   `shapeLayers.ts` the layers by KiCad's name, `shapeItems.ts` every drawing in the board's frame with its selection id (`g:<id>` on the board, `s:<component>:<index>` in a part's land), `shapeOps.ts`
-  the edits. A drawing has a layer, a stroke width, a dash, a fill (solid, also outlined by the width), a net and a lock. Behaviour by layer: copper drawings are copper (`CopperItem` kind `shape` in
+  the edits. A drawing has a layer, a stroke width, a dash, a fill (solid, also outlined by the width), a net and KiCad's lock (kept for the export, binding nothing). Behaviour by layer: copper drawings are copper (`CopperItem` kind `shape` in
   `pcb.ts`: they join their net's copper when they name one, and a drawing with no net connects nothing and keeps clear of nets; pours clear around them or take them in; the router keeps off them;
   edge clearance applies), mask and paste drawings go to those Gerber files, silkscreen drawings to the silkscreen Gerber (designators keep clear of a filled one and avoid the runs of an outline,
   `silk.ts`; a part with no pins has no designator), fab, courtyard, adhesive and user layers are drawn muted and plotted nowhere (KiCad's default). A net tie excuses only the tie's own copper
   (`tieExempt`). The PCB view draws them, selects, moves and deletes board drawings, and has line, arc, circle, rectangle and polygon tools (D, A, C, B, P) on a layer picked in the toolbar; the
-  Inspector edits a drawing's layer, width, dash, fill, lock and net, and lists a part's land drawings (a land is shared: every part with it changes). Exports: Gerber (arcs exact with G02 and G03,
+  Inspector edits a drawing's layer, width, dash, fill and net, and lists a part's land drawings (a land is shared: every part with it changes). Exports: Gerber (arcs exact with G02 and G03,
   circles, rounded rectangles, polygon holes bridged, curves and ellipses flattened, dashes), KiCad (`gr_*` and `fp_*`), Circuit JSON (silkscreen, fabrication, courtyard, copper), Sakura's picture,
   the 3D board (silk, copper and mask openings); STEP has no copper or silkscreen, so it does not change. `get_design` counts drawings per layer and lists the copper ones.
 - **Single-pad nets, pads with no net and pin types.** Every net keeps a label, so a net with one pad would show "goes only to a label no other pin has" in Checks: the import sets each of those
@@ -3170,9 +3779,28 @@ has pads with X7 features or states a minimum mask web.
   schematic alone (`sameSchematic`: wires, labels, and each part's id, part, reference, properties, place and no-connect pins); a drag ends through the same hooks. "Use the net it touches" clears every
   trace and via of the same connected copper that names the same net (`sameStoredNet`).
 
-**The dashboard's import (`src/kicadImport/`).** "Import KiCad" takes `.kicad_pcb`, `.kicad_sch`, `.kicad_pro`, `.kicad_dru`, KiCad 5's `.sch`, `.lib` and `.pro`, a legacy `.brd`, a `.zip`, several
-files at once, and a dropped folder.
+**The dashboard's import (`src/kicadImport/`).** One "Import" button opens a menu (since November 2026; it was "Import" for a project file beside "Import KiCad"): a Cherry Blossom project
+file, KiCad, Altium Designer or EAGLE (`IMPORT_FORMATS` in `formats.ts`, which the editor's dashboard and a host's projects page both draw). Each tool's item opens the file picker on that tool's files; KiCad's are `.kicad_pcb`,
+`.kicad_sch`, `.kicad_pro`, `.kicad_dru`, KiCad 5's `.sch`, `.lib` and `.pro`, a legacy `.brd` and a `.zip`, Altium's `.PrjPcb`, `.PcbDoc`, `.SchDoc` and a `.zip`, EAGLE's `.brd`, `.sch` and a `.zip`.
+Several files at once and a dropped folder work for all three.
 
+- **The files say which tool they are from, not the menu** (`detectFormat` in `foreign.ts`). EAGLE and KiCad 5 share `.brd` and `.sch`, so those are read: EAGLE's are XML with an `<eagle>` root
+  (`isEagleXml`), EAGLE 5's binary files start with 0x10 and are refused with how to save them as XML. The menu's choice wins only when the files hold that tool's design; otherwise KiCad's files win
+  over Altium's and Altium's over EAGLE's (a repository that moved tools keeps the old files beside the new). A drop has no choice, and the dialog says "Importing your design" until the worker
+  sends the tool with its progress (`progress.format`). Altium's documents and zips in a `History/` folder and EAGLE's `.b#1` backups are set aside as junk (a KiCad project kept in a folder named History is read).
+- **A design file that is a Git LFS pointer stops the import with how to get the file** (`lfsPointers` in `engine.ts`, `isLfsPointer` in `formats.ts`), for all three tools: a repository that keeps its
+  `.PcbDoc` files in Git LFS gives GitHub's Download ZIP a 130-byte pointer in their place, which the converter called "not an Altium document" and a `.brd` "not a KiCad board". Only the design's own pointers (or pointers alone) stop it: another tool's beside a
+  design whose files are there (a project moved from Altium that keeps its old documents in LFS) are set aside, and the design imports (`pointerOf`).
+- **Altium and EAGLE go through their converters** (`runForeign` in `engine.ts`). `pickAltium` takes the board, the `.PrjPcb` beside it (the one that lists it, else of its name, else the only
+  one) and the schematics the project lists (`DocumentPath=`, Windows separators and `..` worked out, a path on the author's drive found by name), else every `.SchDoc` in the board's folder;
+  `pickEagle` the board and the `.sch` of its name beside it. Several boards ask, as KiCad's do. The converter (`model/altium/`, `model/eagle/`, each a chunk of its own loaded only for its
+  tool) turns them into KiCad files (`ConvertedDesign`, `model/foreign/types.ts`), which go to the KiCad project importer as a KiCad project's would: the same pads, zones, rules, checks and
+  report. A converted schematic the importer refuses leaves the board, which comes in alone with a schematic drawn from its connections, and the report says why. **The KiCad files are an
+  intermediate and nothing else**: the project keeps none of `Project.kicad` and no `KiCad file version` property (`fromForeign`), its `Imported from` is the converter's `generator` ("EAGLE
+  9.6.2"), the report names the user's files and drops the KiCad file's counts (`accounted`, `notNeeded`, the stamp), and the converter's notes lead "What was not brought in". The importer's
+  lines about the KiCad files themselves are left out (`INTERMEDIATE`, hatching by KiCad's `zone_filler.cpp` among them, which the converters say in their tool's words) and the few that name
+  KiCad in passing are reworded (`REWORDED`: a footprint with no symbol, flags the schematic and board disagree on). Nothing is kept
+  of the user's files (the kept originals are for patching a KiCad export, which an Altium design has no use for).
 - `pick.ts` opens the zips and picks the board and what sits beside it (several boards: the user
   chooses); `engine.ts` is one job (pick, read, import, summarize) and `worker.ts` runs it off the
   main thread, `client.ts` starts a worker per job and cancel ends it. `protocol.ts` is the messages.
@@ -3197,16 +3825,17 @@ files at once, and a dropped folder.
   plain names; a test pins its keys to the importer's), and the text and JSON downloads.
   `ReportView.tsx` is the report screen and `KicadImportDialog.tsx` the dialog around it (choose, progress
   with cancel, report). **A saved import opens the project at once** (both hosts' dialogs mark it,
-  `justImported.ts`, and call `onOpen`), and the editor says so in one line that fades,
-  "Imported from KiCad. See the report." (`ImportedNote.tsx`): the report window is only for a refused
+  `justImported.ts`, with the tool), and the editor says so in one line that fades,
+  "Imported from Altium. See the report." (`ImportedNote.tsx`): the report window is only for a refused
   import or a save that failed. The report is kept in this browser and, as a zip of one `report.json`,
   in the host's file store, which the project names (`KicadCarry.report`, left out of `contentHash`), so
   it opens on any computer and for the people the project is shared with (`reportStore.ts`,
-  `ReportDialog.tsx`); the Inspector's KiCad import section shows it again.
+  `ReportDialog.tsx`); the Inspector's Import section shows it again. A summary says its tool (`ImportSummary.format`, absent for KiCad, so reports kept before Altium and EAGLE read
+  as KiCad's), which the titles ("Imported from EAGLE") and the text download's heading follow.
 - `controller.ts` is the flow as plain state (tested without React; `useKicadImport` puts it on a
   page); `save.ts` measures the stored text against the 32 MB limit before `createStoredProject` (how a host's storage keeps a big one is its own affair; the editor sends it as any other).
 - `analytics.ts`: the editor sends no events of its own. The import sends one `kicad_import` event
-  (outcome, KiCad stamp and release, missing extension ids, board KB, duration; never a name) to a
+  (outcome, the tool as `format`, KiCad stamp and release, missing extension ids, board KB, duration; never a name; the event's name is kept from when KiCad was the only tool, so its history stays one series) to a
   sink the host connects with `connectAnalytics` (exported by `src/projects.ts`); the hosted app's
   projects page connects its analytics. The editor's own dashboard, this build's home, connects none, so
   it sends nothing.
@@ -3220,10 +3849,98 @@ The census behind the import:
 
 `tests/kicad-census/` has the scripts (plain Node, no install) and `decisions.mjs` and `decisions-sch.mjs`, the tables the importer reads.
 
+### Importing EAGLE (`src/model/eagle/`)
+
+`convertEagle` turns EAGLE 6 to 9's XML `.brd` and `.sch` (Fusion Electronics' too, exported as EAGLE files) into a `.kicad_pcb`, `.kicad_sch` files and
+a `.kicad_pro` (`ConvertedDesign`, above), in under half a second for a 240-part board. No dependency: `xml.ts` is a small XML reader of its own, since a
+worker has no `DOMParser`; `read.ts` makes typed EAGLE objects, `board.ts`, `schematic.ts` and `project.ts` write the files.
+
+- **The board**: the outline from Dimension (closed Milling loops are cutouts, open Milling lines slots; a stub of the outline no longer than its line and
+  leading nowhere is left out, since it cuts nothing and left SparkFun's RTK Express with an open outline whose only closed shapes were its USB-C slots, so every pad read as off the board), each element's package as a footprint
+  (EAGLE turns first, then mirrors: `MR90` is on the bottom with its layers swapped; any angle; `S` spin), pads by EAGLE's own rules for their size
+  (the restring minimums win over a library diameter that is too small, as EAGLE plots it), mask, paste, roundness, octagons, long and offset pads,
+  `first`, `thermals`, `stop` and `cream`, holes, tracks and arcs, through, blind and buried vias (open over the mask past the via stop limit or with `alwaysstop`, as EAGLE plots them), polygons as zones (grown by half the pen width, as
+  EAGLE pours them, with isolate, rank, orphans, thermals and hatching), the restrict layers as keepouts (inside packages too; a restrict circle with a width keeps out its ring, one of width 0 its disc), silkscreen, mask, paste
+  and documentation drawings, texts placed as EAGLE places them, `>NAME` and `>VALUE` (smashed or not) and attributes such as MPN as properties,
+  `populate="no"` as do not populate.
+- **The rules** (`project.ts`): the board's least clearance is the smallest of EAGLE's copper distances (wire, pad, via, SMD), with its least width,
+  drill, via ring, hole to hole and copper to edge, and every net class with its width, drill and clearance and the nets in it. EAGLE gives a
+  clearance per pair of classes and KiCad's file one per class, so each class takes the largest it was given, and a note says so; the default class takes its clearance to itself only, since one a class sets to it is that class's (the larger of two classes' clearances holds between them). Across 21 open
+  designs the clearances run from 0.1016 to 0.2032 mm, which is why they are carried: against the editor's 0.2 mm default a fine-pitch board is
+  thousands of false errors.
+- **The schematic**: symbols from EAGLE's own drawings (two libraries of one name, a managed one with its URN and a local copy, kept apart), gates as units, a pin with several pads as stacked pins, pin lengths, directions, dots and
+  clocks, every sheet a sheet. A net's overbar over nothing is kept (`CLK_!` is `CLK_~{}`, as KiCad has it), so it is never one net with `CLK_`. Every net name is a global label, since EAGLE's nets are one namespace across sheets, so names match the board's
+  exactly; supply parts are power symbols of their net, and a supply gate EAGLE never placed is placed under the drawing. Footprints link to their
+  symbols by path. **EAGLE joins by the segment a wire or label is written in, never by where it lies**, and the editor by where things touch, so: a label drawn beside a slanted wire goes
+  on the wire's nearer end (a point inside a slanted wire is off the grid and joined nothing: 20 pins of an FPGA lost their nets on one board), a loose end of one net's wire that lies on
+  another net's wire is pulled back a grid step (the two were joined), and a wire ending on the side of another of its net gets a junction (the sheet was read by KiCad's rules for want of one,
+  on 14 of 55 designs); two nets' wires that both end at one point (a corner of each) are joined, and a note says where. The schematic is the assembly variant that was current, as the board's
+  elements are: a part it does not fit is do not populate, with its value. Two devices whose names run together alike (`AB` with `C`, `A` with `BC`) get a symbol each. In text, a `!` before a
+  space, a closing bracket or a quote, or at the end, is a plain `!` and a comma ends an overbar (as EAGLE draws it; net names keep KiCad's reading of them). On the board, `>DRAWING_NAME` is the
+  board file's name, and `>LAST_DATE_TIME` and `>PLOT_DATE_TIME` are left out with a note.
+- **Notes** (in Cherry Blossom's terms, never KiCad's; `tests/eagle-import.test.ts` fails on one that says KiCad): hatched polygons, dimensions, frames, layers with no
+  counterpart (tDocu text on Milling...), buses (drawn as lines), curved net wires, EAGLE 9 modules (their parts come in as footprints with no
+  symbol), assembly variants, and a pin with several pads that nothing is wired to, which EAGLE leaves on no net and Cherry Blossom joins (the board
+  and schematic then differ on it, and the report lists each pad). EAGLE 5's binary files are refused with how to save them as XML; KiCad's own
+  legacy `.brd` never reaches the converter (`detectFormat`).
+- **Tests**: `tests/eagle-import.test.ts` and `tests/eagle-xml.test.ts` on hand-written fixtures (`tests/eagle/blinky.*`: SMD and through-hole
+  parts, mirrored and turned, arcs, vias, a clockwise GND pour, two sheets, supplies, a net class). Local only: `EAGLE_CORPUS=<dir> npx vitest run
+  tests/eagle-corpus.test.ts tests/eagle-kicad-cli.test.ts` imports a folder of real designs and compares each board with `kicad-cli pcb import`
+  (every pad where KiCad puts it, with its drill and net; zones the same per net and layer). Third-party designs are never committed.
+
+### Importing Altium (`src/model/altium/`)
+
+`convertAltium` turns an Altium Designer `.PcbDoc`, its `.SchDoc` sheets and its `.PrjPcb` into a `.kicad_pcb`, `.kicad_sch` files and a `.kicad_pro`
+(`ConvertedDesign`, above): about two seconds for an eight-layer, 732-part board. No dependency: `cfb.ts` is a Compound File Binary reader of its
+own, the inverse of the export's writer (`export/altium/cfb.ts`); `records.ts` reads the property lists and binary records, `pcbDoc.ts` and
+`schDoc.ts` make typed objects, and `board.ts`, `schematic.ts` and `prjPcb.ts` write the files. The record layouts are the same sources the export
+used (KiCad's Altium importer and AltiumSharp), learned and not copied.
+
+- **The board**: the copper stack from the top layer down (inner planes included; an odd count gets an unused layer), mechanical layers as user,
+  courtyard or fab layers. Every component a footprint with its pads, drawings and texts; pads of every record length Altium has written (110, 120,
+  171, 186, 194, 202 and 236 bytes), with their shape, size, corner radius, octagons, slots, hole offsets, tenting, mask and paste margins and
+  per-layer stacks; vias with their span (blind and buried) and tenting; tracks and arcs on their nets; fills and shape-based regions (with their
+  holes); pours as zones with net, priority, clearance (the rule between pours and all nets: a rule between pours and some nets, such as `InNet('DDR3*')`, is that pair's, and taken for
+  every pour it set a board's pours 0.2 mm from everything where its rule for all said 0.1), thermals and hatching, and their names, which Altium keeps as character codes (`71,78,68` is `GND`); planes as whole-board zones of their net, a plane's voids as copper
+  keepouts on its layer; keep-out regions and tracks as rule areas, **joined where they touch with the same layers and restrictions** (Zotino draws
+  8,319 keep-out tracks, which were 8,390 rule areas and a 10 MB project, and are 27); cutouts on the outline. References are the designator
+  texts (multi-channel names such as `3H2`); a pad of no component is a footprint named `PAD1`, `PAD2`..., never a reference a symbol has.
+- **The rules** (`prjPcb.ts`, from `Rules6` and `Classes6`): clearance, track width and via sizes for all nets (the all-nets rule, or the lowest
+  priority one of its kind), the least clearance, track, drill and via, hole to hole and copper to edge, and every net class with its values and
+  nets. Rules of other kinds or scopes are named in a note.
+- **The schematic**: each designator is one symbol, a unit per placed part, drawn as Altium placed it; pins, graphics, wires, junctions, buses and
+  entries, net labels, power ports (power symbols), ports, sheet symbols and their entries, No ERC on pins. A label, port or power port within 5
+  mils of a wire is put on it, since Altium joins whatever touches a wire's width, and names match without regard to case, as Altium's do. A hidden
+  pin joins its hidden net name, else the net of its own name (a hidden power pin), else, when its pad's net on the board has a power port and
+  other pads, that net. `Repeat(...)` sheet symbols are a sheet per channel, joined by labels; a sheet symbol naming several files is several sheets;
+  a missing sheet or a loop is cut with a note (before the top sheets are chosen, so a loop through the top sheet, Top naming Sub and Sub naming Top,
+  is cut below Top and both come in). Texts keep Altium's turn as KiCad keeps a text readable, at 0 or 90 degrees, with a text turned a
+  half turn more anchored at its other corner, as KiCad's own Altium importer does; Altium's overbar (`R\E\S\E\T\`) is read in names and
+  designators, never in free text, notes, parameters or a sheet symbol's file name (`Sheets\Power.SchDoc`). Local nets take the name of the label, port or sheet pin on the highest sheet, so the board's names
+  match (Altium's own board names some nets differently, `NetR19_1` against `TEMP` on ODrive, and those are reported). The project's net
+  identifier scope (`HierarchyMode`) 0, 1 and 4 are read from real boards; 2 and 3 are assumed. **Local nets of one name on two sheets are one net**: Altium's board keys
+  nets by name, so it joins them (ERC calls them Duplicate Nets), and the converter writes their labels global (`sharedLocal`) when the board has pads of parts on two of those sheets on that
+  net, or always with no board, unless the project appends sheet numbers to local nets (`AppendSheetNumberToLocalNets`); a name a port, sheet entry or power port gives, and a sheet used twice,
+  are left as they were. Two open projects (a 6-layer FPGA board and an AVR controller) had 280 and 24 pads off their pin's net for it. A wire or bus that ends on another's side gets a
+  junction, which a file need not hold (Altium joins a T without one). The root sheet always takes the project's name, since the importer finds the root by it: a sheet of that name (a flat
+  project's `ATTiny85.SchDoc`) takes another file name, and was read as the root before, which left the other sheets out. A component's kind (`COMPONENTKIND`: graphical, net tie or standard
+  not in the BOM) and a footprint with no pads keep it out of the bill of materials on both sides (`outOfBom`), and a graphical part names no footprint and is not on the board.
+- **Not brought** (each a note in Cherry Blossom's terms): the parts' 3D bodies (embedded STEP models are not extracted yet), dimensions, barcodes,
+  knockout text, cavities, differential pairs, harnesses (a port or sheet entry of a harness type is counted in a note: the nets it carries are not joined) and pictures on sheets; TrueType text comes in the stroke font at the same capital height;
+  Altium's poured copper is not kept, since the editor fills each pour from its outline. A copper item of a footprint that carries a net comes in as
+  board copper and no longer moves with the part. A `.PcbDoc` in Altium's ASCII format, or in the older PCB 5.0 binary format (a compound file with `Board/Data` where a PCB document has `Board6/Data`), is refused with how to save it as binary, and a damaged compound file (a loop in its tables, a stream larger
+  than the file) is said as damage before anything is made room for.
+- **Tests**: `tests/altium-import.test.ts` exports each shipped example with the Altium writer, converts it back and imports it: parts and sides,
+  every pad in place and on its net with names kept, every schematic pin on its net, rules and classes, no renamed or unlinked parts, the same
+  output twice; with the CFB reader against the writer and SheetJS, damaged files, a hand-built 202-byte pad, hand-built sheets for texts and sheet files, and the
+  refusals. Local only: `ALTIUM_CORPUS=<dir>
+  npx vitest run tests/altium-import-corpus` imports a folder of real projects (13 open designs, 2 to 10 copper layers, Altium Summer 09 to 24; 18 more in November 2026) and
+  compares each board with `kicad-cli pcb import --format altium` (every pad within 2 um, on the same net, with the same size and drill).
+
 ### Reading KiCad schematics (built)
 
 `src/model/kicad/schematic/` reads a `.kicad_sch` (KiCad 6 on, or a KiCad 4 or 5 `.sch`: see "KiCad 4 and 5 schematics" below) and the sheets below it, and `src/model/kicad/project/` imports a board,
-its schematic and its project file as one project. The dashboard's "Import KiCad" runs them (`src/kicadImport/`). `importKicadSchematic(text, bytes or { files, root }, options)` and
+its schematic and its project file as one project. The dashboard's Import menu runs them (`src/kicadImport/`). `importKicadSchematic(text, bytes or { files, root }, options)` and
 `importKicadProject(files, options)` never throw for a file: what cannot be imported is a refusal with its report. The model types of S5, S6 and S10 and the optional fields of S2, S4 and S7 are in the
 project file, version 3 (see "Symbols with units, mirrors, fields and drawings" and "KiCad net names, sheet items and symbol flags" below).
 
@@ -3320,7 +4037,7 @@ project file, version 3 (see "Symbols with units, mirrors, fields and drawings" 
   local label 4, pin 1; a name with `-Pad` last, then the name that sorts first. Local label or local power nets are `/NAME`, global ones `NAME`. Unnamed nets take a pin's name (`Net-(R1-Pad2)`,
   `Net-(U1A-VCC)`, `unconnected-(...)`); `kicad6` always adds `-PadN`; an empty power Value is `<NO NET>`. `bareName(net)` is the text to type to get a net's name; `labelTextFor` maps a name back to
   label text (`connect` uses it). A project with no `netNames` is named exactly as before.
-- `NetLabel` has `kind`, `shape`, `look`, `fields`, `fieldsAutoplaced`; `labelShapes.ts` draws them. `Wire.look` holds a wire's stroke; `SchematicBlock.locked` locks a group. All optional, read only
+- `NetLabel` has `kind`, `shape`, `look`, `fields`, `fieldsAutoplaced`; `labelShapes.ts` draws them. `Wire.look` holds a wire's stroke; `SchematicBlock.locked` is a group's KiCad lock, kept for the export and binding nothing. All optional, read only
   when they say something, a malformed one is dropped.
 - **One model of the sheet's drawings** (`Project.drawings`, `SchematicDrawing`, `model/types.ts`). The drawing tools' lines, boxes and text and everything a KiCad sheet draws are one list, in one
   order, selected as `d:<id>`. A KiCad polyline is a `line` and a rectangle a `rect` (by its lower-left corner and size); they say what the file said in `stroke` (width, dash, colour; an empty one says
@@ -3353,11 +4070,22 @@ a **use** of a sheet is a path of sheet symbol ids (`` for the root, `/h1/h4`); 
 every use of a reused sheet stays alike); for a project of one sheet the view is the project and nothing changes. In the editor `store/sheetScope.ts`
 (`commitHere`, `dragHere`, `dropHere`, `commitFor`, `shownProject`) is how a schematic edit is made: use it, not `projectApi().commit`, for anything
 that edits parts, wires, labels or drawings. `computeConnectivity` works per use (a name joins by use, a sheet pin joins the labels of its name on the
-sheet below its symbol, a global name joins everywhere; `byUse` has what a reused sheet's wire ids mean per use); `sameSchematic` must say a sheet symbol
-changed, or the connectivity cache would be stale. Sakura's `get_design`, `get_wiring`, `connect`, `draw_wiring`, `tidy_schematic`, `add_component`, `group_parts`, `edit_block`, `arrange_blocks` and `draw` take `sheet` (`ai/sheetTools.ts`; the sheet shown when none is named), and builds sheets with `add_sheet` (new, or `reuse` for another use), `edit_sheet` (rename, move, resize, pins, delete, and any sheet's page, the root's included: `page_size`, `orientation`, `page_width_mm` and `page_height_mm` for a custom page, `fit_page`), `add_hier_label`, `wire_sheet_pin` and `show_sheet`, all through the `sheetOps` functions the editor uses. `get_design` lists each sheet with its box and pins, and every sheet's `page` (its size, orientation, the area inside its border and its title block, in sheet units; top-level for a project of one sheet). A sheet's page is `SchematicSheet.paper`, shared by every use of the sheet. Copper layers have a colour each, up to 32 (`copperColor` and `pourColor` in `editor/theme.ts`, the only place that decides one; `panels/CopperLayerList.tsx` is the list with swatches and eyes). Circuit JSON
+sheet below its symbol, a global name joins everywhere; `byUse` has what a reused sheet's wire ids mean per use, and `sheetPinNet` each sheet pin's net, by `sheetPinKey`); `sameSchematic` must say a sheet symbol
+changed, or the connectivity cache would be stale. Sakura's `get_design`, `get_wiring`, `connect`, `draw_wiring`, `tidy_schematic`, `add_component`, `group_parts`, `edit_block`, `arrange_blocks` and `draw` take `sheet` (`ai/sheetTools.ts`; the sheet shown when none is named), and builds sheets with `add_sheet` (new, or `reuse` for another use), `edit_sheet` (rename, move, resize, pins, delete, and any sheet's page, the root's included: `page_size`, `orientation`, `page_width_mm` and `page_height_mm` for a custom page, `fit_page`; and `move_all`, everything drawn on a sheet moved together by a step on the grid, checked as a drag of all of it, with the reply saying whether the drawing is now on its page: an assistant centring a drawing on a smaller page had grouped the whole sheet into a block to move it), `add_hier_label`, `wire_sheet_pin` and `show_sheet`, all through the `sheetOps` functions the editor uses. `get_design` lists each sheet with its box and pins, and every sheet's `page` (its size, orientation, the area inside its border and its title block, in sheet units; top-level for a project of one sheet). A sheet's page is `SchematicSheet.paper`, shared by every use of the sheet. Copper layers have a colour each, up to 32 (`copperColor` and `pourColor` in `editor/theme.ts`, the only place that decides one; `panels/CopperLayerList.tsx` is the list with swatches and eyes). Circuit JSON
 and the board are flattened (`export/flatten.ts`); the KiCad export writes a file for each sheet, named after it (`export/kicadSheets.ts`).
 A flag on a sheet symbol reaches the parts through `withSheetFlags`
 (BOM, position file, exports), not the PCB view. Several top level sheets (KiCad 10) are refused by name (`S1T`).
+
+**How a sheet symbol is drawn** (`editor/schematic/sheetSymbolPaint.ts`, chosen in November 2026 over a KiCad-style outline and a card with a
+miniature of the sheet): as Altium draws one, a solid rectangle in a part's colours (`body` inside, `outline` round it, so it never reads as a
+block's thin blue frame, which it used to be drawn like), its name in bold above it (picked as the symbol is, `sheetNameBox` in `model/sheetSymbolShape.ts`, which Tidy reads too), and a caption under
+it from `sheetSymbolInfo` (`Sheet 2 · 9 parts · used ×2`: the use's page as the title block numbers it, its parts counted as the BOM counts them (by reference, without power ports or virtual symbols), and the
+sheet's uses). Each entry is a small arrow against the inside of the edge, as high as its text, with its name beyond it inside the sheet
+(`sheetPinGeometry` in `model/labelShapes.ts`), as both Altium and KiCad draw them: an input points into the sheet, an output out of it, a
+bidirectional or tri-state entry both ways, a passive one is a box (KiCad's `SCH_SHEET_PIN` shapes, which swap a hierarchical label's input and
+output). Until then each entry was a port's flag round its name, which neither tool draws. A KiCad sheet keeps the border and fill colours its
+file gave it. The function returns paint nodes, so the canvas (`SheetSymbolView`) and Sakura's `look` picture draw the same thing, and the
+picture's framing counts the symbols (a top sheet of sheet symbols alone used to frame as empty).
 
 **Drawing the hierarchy by hand**, as in Altium, in its words: a **port** is a hierarchical label and a **sheet entry** a sheet pin (`SheetPin`). The label tool
 (`L`) places a net label, a global label or a port (`uiStore.labelKind`, kept for the session, picked in the `LabelOptions` bar under the toolbar or with `Tab`
