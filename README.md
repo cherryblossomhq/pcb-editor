@@ -7,6 +7,10 @@
 <h1 align="center">Cherry Blossom</h1>
 
 <p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
+</p>
+
+<p align="center">
   <b>Build PCBs with AI, in an open-source editor that runs in your browser.</b><br>
   Describe a board to Claude, ChatGPT, Cursor, Codex or Sakura, our copilot: it picks real parts,<br>
   draws the schematic, lays out and routes the board, and checks its own work.<br>
