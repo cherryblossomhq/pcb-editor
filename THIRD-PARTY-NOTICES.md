@@ -10,6 +10,7 @@ notice, not an endorsement or a statement of affiliation.
 | Package | Used for | License |
 |---|---|---|
 | [React](https://github.com/facebook/react) | The UI | MIT |
+| [Base UI](https://github.com/mui/base-ui) | Dropdowns | MIT |
 | [three.js](https://github.com/mrdoob/three.js) | The 3D view | MIT |
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) (OpenCascade) | Reading STEP models | LGPL-2.1 |
 | [Clipper2](https://github.com/AngusJohnson/Clipper2), as [`@countertype/clipper2-ts`](https://www.npmjs.com/package/@countertype/clipper2-ts) and, compiled to WebAssembly, [`clipper2-wasm`](https://github.com/ErikSom/Clipper2-WASM) | Copper pours (the WebAssembly build fills big ones) | BSL-1.0 |
