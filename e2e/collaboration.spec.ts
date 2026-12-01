@@ -143,7 +143,27 @@ test.describe("working on one project together", () => {
 
 // The Share dialog and a signed-out visitor need an account, which this build has none of: the
 // hosted app's own suite covers them.
-test.describe("viewers", () => {
+test.describe("addresses and viewers", () => {
+  test("a project's address opens on the view it names, and follows the view shown", async ({ page }) => {
+    // Several loads of the editor and the 3D view, which is slow on software WebGL.
+    test.slow();
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "New project" }).click();
+    await expect(page.getByRole("textbox", { name: "Project name" })).toBeVisible();
+    const address = page.url();
+    await page.goto(`${address}?view=pcb`);
+    await expect(page.getByRole("tab", { name: "PCB", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Schematic", exact: true }).click();
+    await expect(page).toHaveURL(address);
+    await page.getByRole("tab", { name: "PCB", exact: true }).click();
+    await expect(page).toHaveURL(`${address}?view=pcb`);
+    // 3D last: on software WebGL, navigating away from the 3D view can stall past the test's timeout.
+    await page.goto(`${address}?view=sch`);
+    await expect(page.getByRole("tab", { name: "Schematic", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "3D", exact: true }).click();
+    await expect(page).toHaveURL(`${address}?view=3d`);
+  });
+
   test("a viewer looks, and is told when they try to change something", async ({ page }) => {
     await page.goto(HOME);
     await page.getByRole("button", { name: "New project" }).click();
