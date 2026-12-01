@@ -12,7 +12,11 @@ import { explodeLayers, type ExplodeLayerId, type ExplodeLayerInfo } from "./exp
 
 const ALL_NETS = "*"
 
-const shell = "pointer-events-auto flex w-[300px] flex-col gap-3 rounded-[10px] border border-line bg-surface/95 p-3 text-[12.5px] shadow-float backdrop-blur"
+// As tall as its content, but never taller than the room Board3D gives it (`max-h-full`): the layer list is what gives way
+// and scrolls, so the slider and the net picker stay in view however many layers the board has. Only on a canvas too short
+// even for those does the panel itself scroll.
+const shell =
+  "pointer-events-auto flex max-h-full w-[300px] flex-col gap-3 overflow-y-auto rounded-[10px] border border-line bg-surface/95 p-3 text-[12.5px] shadow-float backdrop-blur"
 
 /** A swatch bar's height, mm scaled to pixels, floored so a layer with no thickness of its own (silk, paste) still reads as a
  * row: real board layers span a thousandfold in thickness (35 µm copper foil to a 1.5 mm core), so the scale is square-root,
@@ -130,7 +134,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
 
   return (
     <div className={shell} role="region" aria-label="Exploded layer view">
-      <div className="flex flex-col gap-1.5">
+      <div className="flex shrink-0 flex-col gap-1.5">
         <span className="font-[600] text-ink">Explode</span>
         <div className="flex items-center gap-2">
           <Button variant="ghost" className="shrink-0 px-2 text-[12px]" onClick={() => applyExplode(0, true, true)}>
@@ -143,7 +147,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
         </div>
       </div>
 
-      <ul className="flex max-h-[360px] flex-col gap-0.5 overflow-y-auto" aria-label="Layers">
+      <ul className="flex min-h-[4.5rem] flex-col gap-0.5 overflow-y-auto overscroll-contain" aria-label="Layers">
         {layers.map((layer) => {
           const isHidden = hidden.has(layer.meshName)
           const isIsolated = isolated.has(layer.meshName)
@@ -179,7 +183,7 @@ export function ExplodePanel({ project, scene }: { project: Project; scene: Boar
         })}
       </ul>
 
-      <div className="flex flex-col gap-1">
+      <div className="flex shrink-0 flex-col gap-1">
         <span className="font-[600] text-ink">Routing</span>
         <Select
           aria-label="Highlight a net"

@@ -107,6 +107,7 @@ export function Board3D() {
   const view = (preset: CameraPreset) => sceneRef.current?.view(preset)
   const colors = project ? boardColors(project.board) : null
   const finish = project ? boardFinish(project.board) : DEFAULT_FINISH
+  const statusShown = !!(showParts && modelStatus && (modelStatus.loading > 0 || modelStatus.failed.length > 0 || modelStatus.missing.length > 0))
 
   const setBoard = (patch: Partial<NonNullable<typeof project>["board"]>) =>
     projectApi().commit((p) => ({ ...p, updatedAt: Date.now(), board: { ...p.board, ...patch } }))
@@ -220,8 +221,11 @@ export function Board3D() {
             )}
           </div>
 
+          {/* Under the view cube and down to the canvas's bottom, above the model status when it shows: the panel is never
+              taller than that room, so on a short window or a board of many layers its layer list scrolls instead of the
+              panel running off the canvas with its last rows and the net picker out of reach. */}
           {explodeOpen && project && (
-            <div className={`pointer-events-none absolute ${AT_RIGHT} top-[132px] z-10`}>
+            <div className={`pointer-events-none absolute ${AT_RIGHT} top-[132px] ${statusShown ? "bottom-14" : "bottom-3"} z-10`}>
               <ExplodePanel project={project} scene={sceneRef.current} />
             </div>
           )}
@@ -255,7 +259,7 @@ export function Board3D() {
             </div>
           )}
 
-          {showParts && modelStatus && (modelStatus.loading > 0 || modelStatus.failed.length > 0 || modelStatus.missing.length > 0) && (
+          {statusShown && modelStatus && (
             <div className={`absolute bottom-3 ${AT_RIGHT} z-10 flex ${pillShown ? "max-w-[calc(100%_-_13rem_-_var(--canvas-inset-right,0px))]" : "max-w-[calc(100%_-_1.5rem_-_var(--canvas-inset,0px)_-_var(--canvas-inset-right,0px))]"} items-center gap-2 rounded-full border border-white/10 bg-black/45 px-3 py-1 text-[12px] text-[#d9d4e6] backdrop-blur`}>
               {modelStatus.loading > 0 ? (
                 <>
