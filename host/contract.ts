@@ -505,6 +505,72 @@ export interface WebPageResponse extends Omit<DatasheetResponse, "lcsc" | "mpn">
   kind: "pdf" | "html" | "text";
 }
 
+// ─── Board prices from a fab: `POST /api/v1/quotes` ───
+//
+// The Export dialog's prices for the bare boards, asked of each fab whose API
+// gives one to a third party. The server holds the keys; a fab with no key on
+// this deployment is left out of the answer, not refused.
+
+/** The board as a fab prices it, read from the project in the browser. Nothing here is typed by the user. */
+export interface FabQuoteBoard {
+  /** Copper layers. */
+  layers: number;
+  /** The outline's bounding box, in millimetres. */
+  widthMm: number;
+  heightMm: number;
+  thicknessMm: number;
+  /** Outer copper, in ounces. */
+  copperOz: 1 | 2;
+  finish: "hasl" | "lf-hasl" | "enig" | "osp";
+  /** The fab colour nearest the board's (`green`, `red`, `yellow`, `blue`, `white`, `black`, `purple`). */
+  maskColor: string;
+  silkColor: string;
+  /** The narrowest trace and the smallest gap between nets the board is drawn to. */
+  minTraceMm: number;
+  minSpaceMm: number;
+  /** The smallest drilled hole, or null for a board with none. */
+  minHoleMm: number | null;
+}
+
+export interface FabQuoteRequest {
+  board: FabQuoteBoard;
+  /** How many boards. A fab that sells only some quantities is asked for the next it sells, and says so (`quantity`). */
+  quantity: number;
+}
+
+/** One fab's price for the bare boards. */
+export interface FabQuote {
+  /** The fab, as the editor's profiles name it (`pcbway`). */
+  fab: string;
+  /** The quantity priced, which may be more than asked. */
+  quantity: number;
+  currency: "USD";
+  /** The boards, before shipping. */
+  price: number;
+  /** Days to make them, as the fab says it. */
+  buildDays: number | null;
+  /** Shipping to the caller's country, when the fab priced it. */
+  shipping: { cost: number; days: string | null; method: string; country: string } | null;
+  /** What the fab was asked differently from the board, a sentence each ("Priced at 0.2 mm holes, its nearest option"). */
+  adjusted: string[];
+}
+
+export type FabQuoteResult = { fab: string; ok: true; quote: FabQuote } | { fab: string; ok: false; message: string };
+
+/** `POST /api/v1/quotes`: one result per fab this deployment can ask, in the order asked. */
+export interface FabQuotesResponse {
+  quotes: FabQuoteResult[];
+}
+
+/**
+ * `POST /api/v1/carts/pcbway`: the board's fabrication files sent to PCBWay as its KiCad plugin sends them, as multipart
+ * (`file`, the zip, with `widthMm`, `heightMm` and `layers`). The answer is the page on PCBWay's site that has the board in
+ * a cart, for the user's browser to open; the user orders there, on their own PCBWay account.
+ */
+export interface FabCartResponse {
+  url: string;
+}
+
 /**
  * Every error body the proxy produces has this shape.
  *
