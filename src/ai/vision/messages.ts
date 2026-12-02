@@ -53,18 +53,31 @@ export const countImages = (history: ChatMessage[]) =>
  * left holding a history the proxy refuses. A picture rides along in every later request, so
  * left alone each would cost its tokens again each round.
  *
+ * `pinned` is the message carrying the pictures the user attached to the request under way: they
+ * are kept first, outside `keep` (which counts `look`'s), so the picture a request works from isn't
+ * taken away by the first look; they still count toward the proxy's budget.
+ *
  * Only the oldest pictures change, and a message is replaced only when one of its pictures goes,
  * so everything before the first dropped picture is sent exactly as it was before and the
  * provider's prompt cache on that part holds. What follows a dropped picture is re-read once at
  * full price: the price of not paying for a stale picture on every round.
  */
-export function pruneImages(history: ChatMessage[], keep: number, budget: ImageBudget = PROXY_IMAGE_BUDGET): void {
+export function pruneImages(history: ChatMessage[], keep: number, budget: ImageBudget = PROXY_IMAGE_BUDGET, pinned?: ChatMessage): void {
   let kept = 0
   let chars = 0
-  const allowed = Math.min(keep, budget.maxCount)
+  let count = 0
+  const at = pinned ? history.indexOf(pinned) : -1
+  if (at >= 0 && Array.isArray(pinned!.content)) {
+    for (const part of pinned!.content) {
+      if (part.type !== "image_url") continue
+      count++
+      chars += part.image_url.url.length
+    }
+  }
+  const allowed = Math.min(keep, budget.maxCount - count)
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i]
-    if (m.role !== "user" || !Array.isArray(m.content) || !m.content.some(isImage)) continue
+    if (i === at || m.role !== "user" || !Array.isArray(m.content) || !m.content.some(isImage)) continue
     let dropped = false
     const parts: UserContentPart[] = []
     // Newest first inside the message too: the last picture of a batch is the newest.

@@ -41,7 +41,6 @@ export function CopilotSkeleton() {
       <span className="sr-only">Opening Sakura…</span>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-2.5">
         <Bone className="h-3 w-14" />
-        <Bone className="h-6 w-24" round="rounded-[6px]" />
         <div className="ml-auto flex items-center gap-2">
           <Bone className="size-6" round="rounded-[6px]" />
           <Bone className="size-6" round="rounded-[6px]" />
@@ -49,12 +48,17 @@ export function CopilotSkeleton() {
         </div>
       </div>
       <div className="flex-1" />
-      <div className="shrink-0 border-t border-line p-3">
-        <div className="flex items-end gap-2">
-          <Bone className="h-8 min-w-0 flex-1" round="rounded-[var(--radius-ctl)]" />
-          <Bone className="size-8 shrink-0" round="rounded-[var(--radius-ctl)]" />
+      {/* The composer: the message box, and under it the mode, the paperclip, the model and Send. */}
+      <div className="shrink-0 px-3 pb-2.5 pt-2">
+        <div className="rounded-[12px] border border-line px-2 pb-1.5 pt-2">
+          <Bone className="ml-1 h-2.5 w-40 max-w-full" />
+          <div className="mt-[30px] flex items-center gap-1.5">
+            <Bone className="h-[26px] w-[68px]" round="rounded-[7px]" />
+            <Bone className="size-[26px]" round="rounded-[6px]" />
+            <Bone className="ml-auto h-[26px] w-[72px]" round="rounded-[6px]" />
+            <Bone className="size-7" round="rounded-[8px]" />
+          </div>
         </div>
-        <Bone className="mt-2.5 h-2.5 w-56 max-w-full" />
       </div>
     </div>
   )

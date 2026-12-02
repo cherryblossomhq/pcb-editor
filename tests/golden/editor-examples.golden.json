@@ -332,7 +332,7 @@
     "esp32-robot/unplaced/sakura.look-pcb-top": "978e8b8c3f1c080e4dadef98100884fcbcf139e487c015fa6f9891dead537625",
     "esp32-robot/unplaced/sakura.look-schematic": "8e1c25021e519d67e3435a2b7aa36b6a4ae228591f50e24fbb04a27688fcdf65",
     "esp32-robot/unplaced/step.board-solid": "f93bcc2659498dc9169c2319db9fdeab83182876aa2763665c085be15af3633a",
-    "global/sakura.request-settings": "01d9ed903bf7e9cdd8888fed9b70fe020d47a98a4353e528cfeb4c0ec46fc215",
+    "global/sakura.request-settings": "888b08d9f91a9f14b677b78ed824b0c0a2665d8df8f7628f4054f0524c85c529",
     "global/sakura.system-prompt": "57f8de8016eeb7ed15e1f31f9c4b25a1ae2e7f61548feaabe0ae0d3c7a40390b",
     "global/sakura.tool-definitions": "e6424e55dd95b85649cdae18cf80cfb3a10a0473d7d45bf3075e4258627b8914",
     "mcu/flipped/3d.board-texture-drawing": "8f12b32f7a84264c132667b4286f4e3d95604a27cc3b96ceb5af18bd8ebd0e11",

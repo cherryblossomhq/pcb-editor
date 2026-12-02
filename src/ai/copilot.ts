@@ -1,4 +1,4 @@
-import { copilotAccess, copilotModel, limitOffer, useAccount, type LimitOffer } from "../store/accountStore"
+import { copilotAccess, limitOffer, useAccount, type LimitOffer } from "../store/accountStore"
 import { copilotVersions } from "../store/historyActions"
 import { editingPaused, editingResumes, useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
@@ -16,15 +16,17 @@ import { KEEP_IMAGES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "./vision/limi
 import { LOOK_LIMIT_SUMMARY } from "./lookTool"
 import { pictureMessage, pruneImages } from "./vision/messages"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE, WEB_GUIDE } from "./designGuide"
+import { CACHE_COLD_MS } from "./compact"
+import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_DEFINITIONS, ASK_TOOL_NAMES } from "./askMode"
+import { attachedOnlyPrompt, attachmentMessage, type Attachment } from "./attachments"
+import { chooseModel, maxTokensFor, type ModelChoice } from "./modelChoice"
+import type { CopilotMode } from "../store/settings"
 
 export { hasKicadSymbols, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "./designGuide"
 
 // A lookup is three or four rounds on its own (find_part, get_part_data, create_part, add_component),
 // so a board with a few specific parts spends a dozen before it is wired, placed and checked.
 export const MAX_ITERATIONS = 32
-const MAX_TOKENS = 32000
-/** Thinking before acting pays off on circuits; medium keeps a tool round quick. */
-const REASONING_EFFORT = "medium"
 /**
  * How long a change refused because editing is paused (`editingPaused`) waits for it to resume before Sakura gives up. Most
  * pauses are over by then (the session back, the connection back), and the change lands as if nothing happened.
@@ -55,10 +57,10 @@ const SYSTEM_MESSAGE: Extract<ChatMessage, { role: "system" }> = {
 /**
  * The system message for a design: the static prompt as it always was (the same bytes, so its cache
  * holds), and after it a note about units when the design has parts that need it, and a note about KiCad's net names
- * when the design came from KiCad.
+ * when the design came from KiCad; in Ask, the note that says it only reads.
  */
-export function systemMessageFor(project: Project): Extract<ChatMessage, { role: "system" }> {
-  const notes = designNotes(project)
+export function systemMessageFor(project: Project, mode: CopilotMode = "agent"): Extract<ChatMessage, { role: "system" }> {
+  const notes = [...designNotes(project), ...(mode === "ask" ? [ASK_NOTE] : [])]
   if (!notes.length) return SYSTEM_MESSAGE
   return {
     role: "system",
@@ -67,6 +69,8 @@ export function systemMessageFor(project: Project): Extract<ChatMessage, { role:
 }
 
 export type CopilotEvent =
+  /** The model and effort the request runs on, before anything else. */
+  | { type: "model"; choice: ModelChoice }
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string; input: unknown }
   | { type: "tool_end"; id: string; name: string; summary: string; isError: boolean; changed: boolean }
@@ -86,12 +90,16 @@ const DECLINED_NOTE =
 /** When each chat's last request ended, so the next knows whether the provider's cache of it is still warm. */
 const lastEnded = new Map<string, number>()
 
+/** What Auto picked for each chat's last request, which a lighter next one keeps while the cache is warm (`autoChoice`). */
+const lastChoice = new Map<string, ModelChoice>()
+
 /** Declined requests in a row, by chat: a chat declined twice running is told to start again. */
 const declinedInARow = new Map<string, number>()
 
 /** Forget a chat's conversation: its next request starts a new one. */
 export function clearHistory(chat: string) {
   conversations.delete(chat)
+  lastChoice.delete(chat)
 }
 
 /** A chat's conversation as it is now, to store; null when it has none. */
@@ -142,10 +150,14 @@ export interface RunOptions {
   tools?: ToolSet
   /** The chat this request belongs to (`store/chats.ts`), whose conversation it continues; the open project's id when absent. */
   chat?: string
+  /** Agent (the default) edits the project; Ask only reads it (`askMode.ts`). A request's own tool set is always Agent. */
+  mode?: CopilotMode
+  /** Files the user attached to the message (`attachments.ts`). */
+  attachments?: Attachment[]
 }
 
 /** Send one user message and run the tool loop until the model finishes, errors or is stopped. */
-export async function runCopilot(prompt: string, { signal, onEvent, tools, chat }: RunOptions): Promise<void> {
+export async function runCopilot(prompt: string, { signal, onEvent, tools, chat, mode: asked, attachments = [] }: RunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const project = useProjectStore.getState().project
   if (!project) {
@@ -162,8 +174,28 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
     return finish(null)
   }
   const access = copilotAccess(account)
-  const model = copilotModel(account, useUi.getState().settings.model)
-  if (access !== "ready" || !model) {
+  const mode: CopilotMode = tools ? "agent" : (asked ?? "agent")
+  const key = chat ?? project.id
+  const ended = lastEnded.get(key)
+  const warm = ended !== undefined && Date.now() - ended <= CACHE_COLD_MS ? (lastChoice.get(key) ?? null) : null
+  const choice =
+    access === "ready"
+      ? chooseModel(
+          account.plan.allowedModels,
+          useUi.getState().settings,
+          tools
+            ? null
+            : {
+                mode,
+                prompt,
+                pictures: attachments.filter((a) => a.image).length,
+                files: attachments.filter((a) => !a.image).length,
+                parts: project.components.length,
+                warm,
+              },
+        )
+      : null
+  if (access !== "ready" || !choice) {
     onEvent({
       type: "error",
       message: access === "upgrade" ? "Sakura is included from the Pro plan up." : "Managed AI isn't enabled for your account yet.",
@@ -173,7 +205,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
   }
 
   const projectId = project.id
-  const key = chat ?? projectId
+  onEvent({ type: "model", choice })
   // A chat's conversation is known by the chat's id (a UUID) from its first save, before the model is first asked.
   const conversation = conversations.get(key) ?? { messages: [], id: chat ?? crypto.randomUUID() }
   conversations.set(key, conversation)
@@ -184,7 +216,11 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
     if (compacted !== history) history.splice(0, history.length, ...compacted)
   }
   const startLength = history.length
-  history.push({ role: "user", content: prompt })
+  history.push({ role: "user", content: prompt.trim() ? prompt : attachedOnlyPrompt(attachments.length) })
+  // The files go right after, in a message of their own; their pictures stay for the whole request.
+  const attached = attachments.length ? attachmentMessage(attachments) : undefined
+  if (attached) history.push(attached)
+  const added = history.length - startLength
   // The pictures this request may take; a new request starts with a full allowance.
   const looks = newLookBudget()
 
@@ -215,15 +251,15 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
       }
       // The conversation keeps its pictures between requests. Whatever the history holds, a
       // request the proxy would refuse for its pictures is never sent: the oldest are left out.
-      pruneImages(history, MAX_LOOKS_PER_REQUEST)
+      pruneImages(history, MAX_LOOKS_PER_REQUEST, undefined, attached)
       const turn = await streamChat(
         {
-          model,
-          messages: [systemMessageFor(working), ...history],
-          tools: tools?.definitions ?? TOOL_DEFINITIONS,
+          model: choice.model,
+          messages: [systemMessageFor(working, mode), ...history],
+          tools: tools?.definitions ?? (mode === "ask" ? ASK_TOOL_DEFINITIONS : TOOL_DEFINITIONS),
           tool_choice: "auto",
-          max_tokens: MAX_TOKENS,
-          reasoning: { effort: REASONING_EFFORT },
+          max_tokens: maxTokensFor(choice.effort),
+          reasoning: { effort: choice.effort },
           // Caches the conversation so far on every round of the tool loop.
           cache_control: { type: "ephemeral" },
           session_id: conversation.id,
@@ -277,6 +313,8 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
           reason = "The sheet was edited while Sakura worked, so this change was not applied."
           failed = true
         } else if ("error" in parsed) reason = parsed.error
+        // Ask reads only: a tool it wasn't offered is refused before it runs.
+        else if (mode === "ask" && !ASK_TOOL_NAMES.has(name)) reason = ASK_REFUSAL
         // A request's own tool set has its own way to stop (`halt`), which counts every call that
         // fails; refusing a repeat before it runs would hide it from that count.
         else if (!tools) reason = repeats.refusal(name, input)
@@ -312,7 +350,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
           start: project,
           sheet: { shown: () => useUi.getState().sheet, show: (path) => useUi.getState().setSheet(path) },
           versions: copilotVersions(projectId),
-          undo: (steps) => useProjectStore.getState().undoOwn("sakura", steps),
+          undo: mode === "ask" ? undefined : (steps) => useProjectStore.getState().undoOwn("sakura", steps),
         }
         // A request's own tool set works on the project alone and runs at once; the whole kit's tools
         // with lookups await them first, then make their change to the project as it is then: an
@@ -329,7 +367,13 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
         if (!tools && !(name === "look" && outcome.summary === LOOK_LIMIT_SUMMARY)) repeats.record(name, input, outcome.isError, outcome.empty === true)
         if (outcome.images?.length && !outcome.isError) pictures.push(...outcome.images)
         let changed = outcome.base !== null && outcome.project !== outcome.base
-        if (changed && together) working = outcome.project
+        if (changed && mode === "ask") {
+          // A tool that reads changed something after all: in Ask nothing is kept.
+          changed = false
+          outcome.result = `Error: ${ASK_REFUSAL}`
+          outcome.summary = "Not applied: Sakura is in Ask mode"
+          outcome.isError = true
+        } else if (changed && together) working = outcome.project
         else if (changed) {
           const base = outcome.base
           // Commit only onto the project the change was made to; a newer edit can't be overwritten. Marked as Sakura's, so its `undo` may take it back.
@@ -356,7 +400,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
       if (pictures.length) {
         history.push(pictureMessage(pictures))
         // The newest two stay, or all of this turn's if it made more: the model just asked for them.
-        pruneImages(history, Math.max(KEEP_IMAGES, pictures.length))
+        pruneImages(history, Math.max(KEEP_IMAGES, pictures.length), undefined, attached)
       }
 
       if (useProjectStore.getState().project?.id !== projectId) {
@@ -420,7 +464,8 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat 
   if (outOfSteps && !(together && !failed)) stopped()
   // A prompt nothing answered (stopped, or the request failed) is dropped, or the next message
   // would carry it along and the copilot would act on both.
-  if (history.length === startLength + 1 && !declinedNow) history.length = startLength
+  if (history.length === startLength + added && !declinedNow) history.length = startLength
   lastEnded.set(key, Date.now())
+  lastChoice.set(key, choice)
   finish(stopReason)
 }

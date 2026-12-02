@@ -52,13 +52,6 @@ export function copilotAccess(account: MeResponse): CopilotAccess {
   return account.plan.tier === "free" ? "upgrade" : "unavailable"
 }
 
-/** The model to call: the user's pick while the plan still allows it, else the plan's strongest (listed last). */
-export function copilotModel(account: MeResponse, preferred: string | null): string | null {
-  const models = account.plan.allowedModels
-  if (preferred && models.includes(preferred)) return preferred
-  return models[models.length - 1] ?? null
-}
-
 /**
  * The plan one step up from each paid plan, by the name the pricing page sells it under: a
  * larger allowance for a user who ran out. Max is the top; Enterprise is a conversation.

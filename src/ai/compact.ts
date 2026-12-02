@@ -1,4 +1,5 @@
-import type { ChatMessage } from "./managedAi"
+import { isAttachmentMessage } from "./attachments"
+import type { ChatMessage, UserContentPart } from "./managedAi"
 
 // Keeping a long chat affordable. Every round of the tool loop sends the whole conversation, and
 // nothing ever left it but pictures: in production (October to November 2026) Sakura's prompts
@@ -41,6 +42,9 @@ export const CACHE_COLD_MS = 4.5 * 60_000
 /** Past this many characters of history (about 140k tokens) the chat is compacted however warm its cache. */
 export const COMPACT_ABOVE_CHARS = 480_000
 
+/** What an older request's attached file says once its text is left out. */
+const fileLeftOut = (title: string) => `[The file ${title} the user attached earlier, left out to keep the chat small. Ask the user to attach it again if you need it.]`
+
 const leftOut = (name: string) => `[An earlier ${name} result, left out to keep the chat small. Call ${name} again if you need what it said now.]`
 
 /** Characters a message costs, roughly: its text, its tool calls' arguments, and a picture as its data. */
@@ -82,6 +86,19 @@ export function compactHistory(messages: ChatMessage[], keep = KEEP_REQUESTS): {
   for (const m of messages) if (m.role === "assistant") for (const c of m.tool_calls ?? []) names.set(c.id, c.function.name)
   let saved = 0
   const out = messages.map((m, i) => {
+    if (i < boundary && isAttachmentMessage(m) && Array.isArray(m.content)) {
+      // An older request's files: their text is left out as a read's is. Pictures are `pruneImages`' to drop.
+      let changed = false
+      const content = m.content.map((part): UserContentPart => {
+        const head = part.type === "text" ? /^\[file text begins: (.*)\]\n/.exec(part.text) : null
+        if (!head || part.type !== "text" || part.text.length <= SMALL_READ) return part
+        changed = true
+        const text = fileLeftOut(head[1])
+        saved += part.text.length - text.length
+        return { type: "text", text }
+      })
+      return changed ? { role: "user" as const, content } : m
+    }
     if (i >= boundary || m.role !== "tool" || m.content.startsWith("[An earlier ")) return m
     const name = names.get(m.tool_call_id) ?? "tool"
     if (READS.has(name) && m.content.length > SMALL_READ) {

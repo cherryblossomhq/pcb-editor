@@ -3,6 +3,8 @@ import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, ch
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
 import type { FailureKind } from "../ai/managedAi"
+import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
+import type { ModelChoice } from "../ai/modelChoice"
 import type { LimitOffer } from "./accountStore"
 import { openCleanup } from "../editor/schematic/cleanupAction"
 import { hasParts } from "../model/cleanup"
@@ -11,10 +13,12 @@ import { toolActivityLabel, toolPhase } from "../ai/tools"
 import { acquireBoard, type BoardLease } from "./boardLease"
 import { memoryChats, type ChatSource, type ChatSummary } from "./chats"
 import { projectStorage, useProjectStore } from "./projectStore"
+import type { CopilotMode } from "./settings"
 import { useUi } from "./uiStore"
 
 export type Entry =
-  | { kind: "user"; id: number; text: string }
+  /** `attachments`: the files sent with it, by name (their pictures' thumbnails for this tab only). */
+  | { kind: "user"; id: number; text: string; attachments?: AttachmentInfo[] }
   | { kind: "assistant"; id: number; text: string }
   | { kind: "tool"; id: number; toolId: string; label: string; status: "running" | "ok" | "error"; changed: boolean }
   /** `offer`: what a plan limit's refusal offered when it happened (the next plan up, credits). */
@@ -58,7 +62,10 @@ interface CopilotState {
   takeSeed: (projectId: string) => void
   /** Which step of Clean up with AI is running, if one is. */
   cleanup: "planning" | "applying" | null
-  send: (projectId: string, text: string) => void
+  /** The model and effort each chat's latest request ran on, by chat id: what Auto picked, for the model button to say. */
+  choices: Record<string, ModelChoice>
+  /** Send a message, with the files attached to it, in the mode the composer is set to unless another is given. */
+  send: (projectId: string, text: string, attachments?: Attachment[], mode?: CopilotMode) => void
   /** Clean up with AI: Sakura proposes blocks and the panel asks for the user's word (`applyPlan`). */
   startCleanup: (projectId: string) => void
   /** The user confirmed a plan: group, tidy the whole sheet, report. */
@@ -175,6 +182,9 @@ export const useCopilot = create<CopilotState>((set, get) => {
 
   const apply = (chatId: string, e: CopilotEvent) => {
     switch (e.type) {
+      case "model":
+        set((s) => ({ choices: { ...s.choices, [chatId]: e.choice } }))
+        break
       case "text":
         update(chatId, (entries) => {
           const last = entries[entries.length - 1]
@@ -221,20 +231,22 @@ export const useCopilot = create<CopilotState>((set, get) => {
     controller: null,
     seeds: {},
     cleanup: null,
+    choices: {},
     seed: (projectId, text) => set((s) => ({ seeds: { ...s.seeds, [projectId]: text } })),
     takeSeed: (projectId) => {
       if (!(projectId in get().seeds)) return
       set((s) => ({ seeds: Object.fromEntries(Object.entries(s.seeds).filter(([id]) => id !== projectId)) }))
     },
-    send: (projectId, text) => {
+    send: (projectId, text, attachments = [], mode = useUi.getState().settings.mode) => {
       if (get().runningProject || openingShown(projectId)) return
       const chatId = ensureChat(projectId)
       const controller = new AbortController()
-      update(chatId, (entries) => [...staleAll(entries), { kind: "user", id: nextEntryId++, text }])
+      const user: Entry = { kind: "user", id: nextEntryId++, text, ...(attachments.length && { attachments: attachments.map(attachmentInfo) }) }
+      update(chatId, (entries) => [...staleAll(entries), user])
       set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
       // Listed at once, under its first request, and kept should the tab close before Sakura is done.
       void persist(chatId)
-      void runCopilot(text, { signal: controller.signal, onEvent: (e) => apply(chatId, e), chat: chatId })
+      void runCopilot(text, { signal: controller.signal, onEvent: (e) => apply(chatId, e), chat: chatId, mode, attachments })
     },
     startCleanup: (projectId) => {
       if (get().runningProject || openingShown(projectId)) return
@@ -405,12 +417,12 @@ export const useCopilot = create<CopilotState>((set, get) => {
   }
 })
 
-/** Show the copilot and send it a request for the open project. False when it is busy. */
+/** Show the copilot and send it a request for the open project, to act on (Agent, whatever the composer is set to). False when it is busy. */
 export function askCopilot(text: string): boolean {
   const projectId = useProjectStore.getState().project?.id
   const { runningProject, opening, active } = useCopilot.getState()
   if (!projectId || runningProject || (opening !== null && active[projectId] === opening)) return false
   useUi.getState().setCopilotOpen(true)
-  useCopilot.getState().send(projectId, text)
+  useCopilot.getState().send(projectId, text, [], "agent")
   return true
 }

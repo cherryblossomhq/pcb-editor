@@ -67,10 +67,10 @@ interface Request {
 const encoder = new TextEncoder()
 const bytes = (text: string) => encoder.encode(text).byteLength
 
-/** What a chat is listed as: its first request, on one line. */
+/** What a chat is listed as: its first request, on one line; the first file sent with it when nothing was typed. */
 export function chatTitle(entries: Entry[]): string {
   const first = entries.find((e) => e.kind === "user")
-  const line = first?.kind === "user" ? first.text.replace(/\s+/g, " ").trim() : ""
+  const line = first?.kind === "user" ? first.text.replace(/\s+/g, " ").trim() || (first.attachments?.[0]?.name ?? "") : ""
   if (!line) return "New chat"
   return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1).trimEnd()}…` : line
 }
@@ -135,7 +135,10 @@ function storedMessages(messages: ChatMessage[]): ChatMessage[] {
 /** A chat as its file's parts, fitted to `max` bytes in all as the module's comment says. */
 export function serializeChat(entries: Entry[], conversation: ChatConversation, max = MAX_CHAT_FILE_BYTES): string[] {
   const shown = byRequest(
-    entries.map(({ id: _, ...entry }): StoredEntry => entry),
+    entries.map(({ id: _, ...entry }): StoredEntry =>
+      // A file's thumbnail is this tab's: the file isn't kept, nor its picture.
+      entry.kind === "user" && entry.attachments ? { ...entry, attachments: entry.attachments.map(({ preview: _p, ...a }) => a) } : entry,
+    ),
     (e) => e.kind === "user",
   )
   const told = byRequest(conversation.messages, typed).map(storedMessages)
@@ -201,6 +204,12 @@ export function parseChat(parts: string[]): ChatContents | null {
     .map((stored, i): Entry => {
       const e = { ...stored, id: i + 1 } as Entry
       if (e.kind === "tool" && e.status === "running") return { ...e, status: "error" }
+      // The files sent with a message, by name: anything else in their place is left out.
+      if (e.kind === "user" && e.attachments !== undefined) {
+        const files = Array.isArray(e.attachments) ? e.attachments.filter((a) => isRecord(a) && typeof a.name === "string" && typeof a.kind === "string") : []
+        const { attachments: _, ...rest } = e
+        return files.length ? { ...rest, attachments: files } : rest
+      }
       if (e.kind === "plan" && e.status === "applying") return { ...e, status: "cancelled" }
       // A limit notice saved before the offer named its plan stored `upgrade: true`, which meant Ultra.
       if (e.kind === "error" && e.offer && typeof e.offer.upgrade !== "string") {

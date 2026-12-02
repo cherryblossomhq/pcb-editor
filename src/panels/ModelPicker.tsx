@@ -1,28 +1,59 @@
-import { creditWeightLabel, describeManagedModel, firstPlanWith, MANAGED_MODELS } from "@cherryblossom/ai-models"
-import { Check, ChevronDown, Lock } from "lucide-react"
+import {
+  creditWeightLabel,
+  describeManagedModel,
+  effortLabel,
+  firstPlanWith,
+  MANAGED_MODELS,
+  plansWithModel,
+  REASONING_EFFORTS,
+  type ReasoningEffort,
+} from "@cherryblossom/ai-models"
+import { Brain, Check, ChevronDown, Lock, Sparkles } from "lucide-react"
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { managedAiHost } from "../ai/managedAi"
+import { effortFor, type ModelChoice } from "../ai/modelChoice"
+import { AUTO_MODEL } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { useDismiss } from "../ui/controls"
+import { onMenuKeyDown } from "../ui/menuKeys"
+
+/** What each effort does, under the effort control. */
+const EFFORT_HINTS: Record<ReasoningEffort, string> = {
+  low: "Low thinks briefly before each step. Quickest, for questions and small edits.",
+  medium: "Medium thinks before each step. Right for most edits.",
+  high: "High thinks longest before each step. Best for building circuits, layout and routing.",
+}
+
+const titleCase = (plan: string) => plan[0].toUpperCase() + plan.slice(1)
 
 /**
- * The model Sakura runs on, beside its name in the header: the plan's models by their product
- * names, each with its tagline and, for a weighted one, what it costs in credits, so what each is
- * for reads in the list rather than in a tooltip. Under them, locked, the roster's models the plan
- * doesn't have, each named with the first plan that does (`firstPlanWith`) and linking to the
- * host's plans; choosing one is still the server's to refuse. The button holds the name alone, so
- * it fits beside the header's buttons. With one model it still opens, to say what it is.
+ * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default, picks both for each
+ * message (`ai/modelChoice.ts`); under it the plan's models by their own names, each with the effort it runs at, and,
+ * locked, the roster's models the plan doesn't have, each with the first plan that does (`firstPlanWith`) and linking to
+ * the host's plans. Beside the list, a card for the model under the pointer: what it is for, its effort to pick, how it
+ * compares, what it costs and which plans have it. ← and → change a model's effort from the keyboard.
  */
-export function ModelPicker({ models, value, disabled }: { models: string[]; value: string; disabled: boolean }) {
+export function ModelPicker({ models, disabled, last }: { models: string[]; disabled: boolean; last: ModelChoice | null }) {
+  const setting = useUi((s) => s.settings.model)
+  const efforts = useUi((s) => s.settings.efforts)
   const [open, setOpen] = useState(false)
+  /** The model the card describes: the one under the pointer or the focus, or Auto's. */
+  const [shown, setShown] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
 
-  // Opened, the chosen model has the focus, so the arrow keys start from it.
+  const auto = setting === AUTO_MODEL || !models.includes(setting)
+  const current = auto ? null : setting
+
+  // Opened, the chosen row has the focus, so the arrow keys start from it, and the card shows it.
   useEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus()
+    if (!open) return
+    setShown(current ?? AUTO_MODEL)
+    menu.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus()
+    // Only on opening: what is chosen while it is open moves the focus itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   // A request running closes it: the model can't change mid-request.
   useEffect(() => {
@@ -33,32 +64,30 @@ export function ModelPicker({ models, value, disabled }: { models: string[]; val
     setOpen(false)
     trigger.current?.focus()
   }
+  const update = useUi.getState().updateSettings
   const pick = (id: string) => {
-    if (id !== value) useUi.getState().updateSettings({ model: id })
+    if (id !== setting) update({ model: id })
     close()
   }
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>("[role^='menuitem']:not([aria-disabled='true'])") ?? [])]
-    const at = items.indexOf(document.activeElement as HTMLElement)
-    const to =
-      e.key === "ArrowDown" ? (at + 1) % items.length : e.key === "ArrowUp" ? (at - 1 + items.length) % items.length : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null
-    if (to !== null) {
-      e.preventDefault()
-      items[to]?.focus()
-    } else if (e.key === "Escape" || e.key === "Tab") {
-      if (e.key === "Escape") e.preventDefault()
-      close()
-    }
+  const setEffort = (id: string, effort: ReasoningEffort) => update({ model: id, efforts: { ...efforts, [id]: effort } })
+  const toggleAuto = () => update({ model: auto ? models[models.length - 1] : AUTO_MODEL })
+  const onRowKeyDown = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+    e.preventDefault()
+    const at = REASONING_EFFORTS.indexOf(effortFor({ efforts }, id))
+    const to = Math.max(0, Math.min(REASONING_EFFORTS.length - 1, at + (e.key === "ArrowRight" ? 1 : -1)))
+    setEffort(id, REASONING_EFFORTS[to])
   }
 
-  const { label } = describeManagedModel(value)
   const locked = MANAGED_MODELS.flatMap((m) => {
     const plan = models.includes(m.id) ? null : firstPlanWith(m.id)
-    return plan ? [{ id: m.id, plan: plan[0].toUpperCase() + plan.slice(1) }] : []
+    return plan ? [{ id: m.id, plan: titleCase(plan) }] : []
   })
   const upgradeUrl = managedAiHost()?.upgradeUrl
-  // Not positioned: the list opens under the panel's header, from its left, as the usage card does from its right.
+  const lastAuto = last?.auto ? last : null
+  const effort = current ? effortFor({ efforts }, current) : null
   return (
+    // Not positioned: the list opens above the message box, from its right edge, and the card beside the list.
     <div ref={ref} className="min-w-0">
       <button
         ref={trigger}
@@ -66,50 +95,82 @@ export function ModelPicker({ models, value, disabled }: { models: string[]; val
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
+        title={lastAuto && auto ? `Auto picked ${describeManagedModel(lastAuto.model).shortLabel} at ${effortLabel(lastAuto.effort)} effort for the last message` : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && !open) {
+          if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !open) {
             e.preventDefault()
             setOpen(true)
           }
         }}
-        className={`flex h-7 max-w-full items-center gap-1.5 rounded-[6px] border px-2 text-[12px] transition-colors disabled:opacity-60 ${
-          open ? "border-select text-ink" : "border-line text-ink-2 hover:border-ink-3 hover:text-ink"
+        className={`flex h-[26px] min-w-0 max-w-full items-center gap-[5px] rounded-[6px] px-2 text-[12px] font-medium text-ink transition-colors disabled:opacity-50 ${
+          open ? "bg-chrome-2" : "hover:bg-chrome-2"
         }`}
       >
         <span className="sr-only">Model: </span>
-        <span className="truncate">{label}</span>
-        <ChevronDown size={13} className={`shrink-0 text-ink-3 transition-transform ${open ? "rotate-180" : ""}`} />
+        {auto ? <Sparkles size={12} className="shrink-0 text-ink-2" aria-hidden /> : <Brain size={12} className="shrink-0 text-ink-2" aria-hidden />}
+        <span className="truncate">{current ? describeManagedModel(current).shortLabel : "Auto"}</span>
+        {effort && <span className="shrink-0 font-normal text-ink-2">{effortLabel(effort)}</span>}
+        <ChevronDown size={11} aria-hidden className={`shrink-0 text-ink-2 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div
           ref={menu}
           role="menu"
           aria-label="Model"
-          onKeyDown={onKeyDown}
-          className="absolute left-2 top-11 z-30 flex w-[300px] max-w-[calc(100%-16px)] origin-top-left animate-pop-in flex-col gap-0.5 rounded-[10px] border border-line bg-surface p-1 shadow-menu"
+          onKeyDown={(e) => onMenuKeyDown(e, menu.current, close)}
+          className="absolute bottom-[calc(100%+6px)] right-1.5 z-30 flex w-[252px] max-w-[calc(100%-12px)] origin-bottom-right animate-pop-in flex-col rounded-[10px] border border-line bg-surface p-1 shadow-menu"
         >
-          {models.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={id === value}
-              onClick={() => pick(id)}
-              className={`${ROW} hover:bg-chrome focus-visible:bg-chrome ${id === value ? "bg-chrome" : ""}`}
-            >
-              <ModelText id={id} />
-              <Check size={14} className={`mt-0.5 shrink-0 text-brand ${id === value ? "" : "invisible"}`} />
-            </button>
-          ))}
-          {locked.length > 0 && <div role="separator" className="mx-1.5 my-1 h-px bg-line" />}
-          {locked.map(({ id, plan }) => {
-            const tag = (
-              <span className="mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-1.5 py-px text-[10.5px] font-medium text-brand">
-                <Lock size={10} strokeWidth={2.5} />
-                {plan}
-              </span>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={auto}
+            onClick={toggleAuto}
+            onMouseEnter={() => setShown(AUTO_MODEL)}
+            onFocus={() => setShown(AUTO_MODEL)}
+            className={`${ROW} py-1.5 hover:bg-chrome focus-visible:bg-chrome`}
+          >
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[12.5px] font-medium text-ink">Auto</span>
+              <span className="text-[11.5px] leading-snug text-ink-2">{models.length > 1 ? "Picks the model and effort" : "Picks the effort for each message"}</span>
+            </span>
+            <span aria-hidden className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${auto ? "bg-ink" : "bg-chrome-2"}`}>
+              <span className={`absolute top-0.5 size-3 rounded-full bg-surface shadow-chip transition-[left] ${auto ? "left-[14px]" : "left-0.5"}`} />
+            </span>
+          </button>
+          <div role="separator" className="mx-1 my-1 h-px bg-line" />
+          {models.map((id) => {
+            const checked = id === current
+            return (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={checked}
+                onClick={() => pick(id)}
+                onKeyDown={onRowKeyDown(id)}
+                onMouseEnter={() => setShown(id)}
+                onFocus={() => setShown(id)}
+                className={`${ROW} h-[30px] hover:bg-chrome focus-visible:bg-chrome ${checked ? "bg-chrome" : ""}`}
+              >
+                <span className={`min-w-0 flex-1 truncate text-[12.5px] text-ink ${checked ? "font-medium" : ""}`}>{describeManagedModel(id).shortLabel}</span>
+                <Brain size={12} className="shrink-0 text-ink-2" role="img" aria-label="Thinks before it answers" />
+                <span className="w-[34px] shrink-0 text-right text-[11.5px] text-ink-2">{effortLabel(effortFor({ efforts }, id), true)}</span>
+                <Check size={13} aria-hidden className={`shrink-0 text-ink ${checked ? "" : "invisible"}`} />
+              </button>
             )
+          })}
+          {locked.map(({ id, plan }) => {
+            const row = (
+              <>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">{describeManagedModel(id).shortLabel}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-1.5 py-px text-[10.5px] font-medium text-brand">
+                  <Lock size={10} strokeWidth={2.5} aria-hidden />
+                  {plan}
+                </span>
+              </>
+            )
+            const hover = { onMouseEnter: () => setShown(id), onFocus: () => setShown(id) }
             return upgradeUrl ? (
               <a
                 key={id}
@@ -119,36 +180,136 @@ export function ModelPicker({ models, value, disabled }: { models: string[]; val
                 rel="noreferrer"
                 title={`Included with ${plan}. See plans`}
                 onClick={() => setOpen(false)}
-                className={`${ROW} hover:bg-chrome focus-visible:bg-chrome`}
+                {...hover}
+                className={`${ROW} h-[30px] hover:bg-chrome focus-visible:bg-chrome`}
               >
-                <ModelText id={id} locked />
-                {tag}
+                {row}
               </a>
             ) : (
-              <div key={id} role="menuitem" aria-disabled="true" className={ROW}>
-                <ModelText id={id} locked />
-                {tag}
+              <div key={id} role="menuitem" aria-disabled="true" tabIndex={-1} {...hover} className={`${ROW} h-[30px]`}>
+                {row}
               </div>
             )
           })}
+          {shown === AUTO_MODEL ? (
+            <AutoCard models={models} last={lastAuto} />
+          ) : shown ? (
+            <ModelCard id={shown} effort={models.includes(shown) ? effortFor({ efforts }, shown) : null} onEffort={(e) => setEffort(shown, e)} />
+          ) : null}
         </div>
       )}
     </div>
   )
 }
 
-const ROW = "flex w-full items-start gap-2 rounded-[7px] px-2.5 py-2 text-left outline-none"
+const ROW = "flex w-full items-center gap-2 rounded-[6px] px-2 text-left outline-none"
 
-function ModelText({ id, locked = false }: { id: string; locked?: boolean }): ReactNode {
-  const model = describeManagedModel(id)
-  const cost = creditWeightLabel(id)
+/** The card beside the list: positioned on the list's right, over the canvas. */
+function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex items-baseline gap-2">
-        <span className={`text-[12.5px] font-medium ${locked ? "text-ink-2" : "text-ink"}`}>{model.label}</span>
-        {cost && <span className="rounded-full bg-chrome-2 px-1.5 py-px text-[10.5px] font-medium text-ink-2">{cost}</span>}
+    <div
+      role="group"
+      aria-label={label}
+      className="absolute bottom-0 left-[calc(100%+8px)] flex w-[286px] flex-col gap-3 rounded-[10px] border border-line bg-surface p-3.5 shadow-menu"
+    >
+      {children}
+    </div>
+  )
+}
+
+/** What a model is for, its effort to pick (not for a model the plan lacks), how it compares, its cost and plans. */
+function ModelCard({ id, effort, onEffort }: { id: string; effort: ReasoningEffort | null; onEffort: (effort: ReasoningEffort) => void }) {
+  const model = describeManagedModel(id)
+  const plans = plansWithModel(id)
+  return (
+    <Card label={`${model.label} details`}>
+      <div className="flex flex-col gap-[3px]">
+        <div className="flex items-baseline gap-[7px]">
+          <span className="text-[14px] font-semibold text-ink">{model.label}</span>
+          {model.vendor && <span className="text-[11px] text-ink-2">{model.vendor}</span>}
+        </div>
+        {model.tagline && <span className="text-[12.5px] leading-snug text-ink-2">{model.tagline}</span>}
+      </div>
+      {effort && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11.5px] font-medium text-ink-2">Effort</span>
+          <div role="radiogroup" aria-label="Effort" className="flex gap-0.5 rounded-[8px] bg-chrome p-[3px]">
+            {REASONING_EFFORTS.map((e) => (
+              <button
+                key={e}
+                type="button"
+                role="radio"
+                aria-checked={e === effort}
+                onClick={() => onEffort(e)}
+                className={`h-[26px] flex-1 rounded-[6px] text-[12px] transition-colors ${e === effort ? "bg-surface font-medium text-ink shadow-chip" : "text-ink-2 hover:text-ink"}`}
+              >
+                {effortLabel(e)}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11.5px] leading-snug text-ink-2">
+            {EFFORT_HINTS[effort]}
+            {effort === model.defaultEffort && " The default for this model."}
+          </span>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-2.5 text-[12px]">
+        {model.smarts > 0 && <Bars label="Smarts" value={model.smarts} />}
+        {model.speed > 0 && <Bars label="Speed" value={model.speed} />}
+        <div className="flex flex-col gap-px">
+          <span className="text-ink-2">Cost</span>
+          <span className="font-medium text-ink">{creditWeightLabel(id) ?? "1× credits"}</span>
+        </div>
+        {plans && (
+          <div className="flex flex-col gap-px">
+            <span className="text-ink-2">Plans</span>
+            <span className="font-medium text-ink">{plans}</span>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function Bars({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex flex-col gap-[3px]">
+      <span className="text-ink-2">{label}</span>
+      <span className="flex gap-[3px]" role="img" aria-label={`${label}: ${value} of 4`}>
+        {[1, 2, 3, 4].map((n) => (
+          <span key={n} className={`h-1 w-3.5 rounded-[2px] ${n <= value ? "bg-ink" : "bg-chrome-2"}`} />
+        ))}
       </span>
-      {model.tagline && <span className="text-[11.5px] leading-snug text-ink-3">{model.tagline}</span>}
-    </span>
+    </div>
+  )
+}
+
+/** What Auto does with the plan's models, and what it picked last. */
+function AutoCard({ models, last }: { models: string[]; last: ModelChoice | null }) {
+  const everyday = describeManagedModel(models[0]).shortLabel
+  const strongest = describeManagedModel(models[models.length - 1]).shortLabel
+  return (
+    <Card label="Auto details">
+      <div className="flex flex-col gap-[3px]">
+        <span className="text-[14px] font-semibold text-ink">Auto</span>
+        <span className="text-[12.5px] leading-snug text-ink-2">Sakura picks the model and how long it thinks for each message, from what you ask.</span>
+      </div>
+      <ul className="flex flex-col gap-1.5 text-[12px] leading-snug text-ink">
+        <li>
+          <span className="font-medium">Quick questions in Ask:</span> {everyday} at Low
+        </li>
+        <li>
+          <span className="font-medium">Everyday questions and edits:</span> {everyday} at Medium
+        </li>
+        <li>
+          <span className="font-medium">New circuits, layout, routing, reviews:</span> {strongest} at High
+        </li>
+      </ul>
+      <span className="border-t border-line pt-2.5 text-[11.5px] leading-snug text-ink-2">
+        {last
+          ? `Last message: ${describeManagedModel(last.model).shortLabel} at ${effortLabel(last.effort)}. A follow-up within a few minutes stays on it, which costs less than starting over.`
+          : "A follow-up within a few minutes stays on the model it started with, which costs less than starting over."}
+      </span>
+    </Card>
   )
 }

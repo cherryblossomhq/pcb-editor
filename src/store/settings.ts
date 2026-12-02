@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS, type ReasoningEffort } from "@cherryblossom/ai-models"
 import type { LengthUnit } from "../model/rules"
 
 function read<T>(key: string): T | null {
@@ -39,9 +40,20 @@ export interface ExportModelSettings {
 /** Preferences for this browser. Projects are not here: see `storage.ts`. */
 const SETTINGS_KEY = "cherryblossom:editor:settings"
 
+/** What Sakura may do with a request: Agent edits the project, Ask only reads it (`ai/askMode.ts`). */
+export type CopilotMode = "agent" | "ask"
+export const COPILOT_MODES: CopilotMode[] = ["agent", "ask"]
+
+/** The copilot's model setting that picks one for each request (`ai/modelChoice.ts`). */
+export const AUTO_MODEL = "auto"
+
 export interface Settings {
-  /** Copilot model chosen from the plan's models; the plan's strongest when null or no longer allowed. */
-  model: string | null
+  /** Copilot model: `AUTO_MODEL`, or one chosen from the plan's, used while the plan still has it (Auto otherwise). */
+  model: string
+  /** The reasoning effort picked for each model, by id; a model without one runs at its own default (`defaultEffort`). */
+  efforts: Record<string, ReasoningEffort>
+  /** Agent or Ask, as the composer's mode button was last set. */
+  mode: CopilotMode
   /** Unit lengths are shown and typed in across the Inspector; documents always store millimetres. */
   units: LengthUnit
   /** How the dashboard lists the projects: cards with a board preview, or rows. */
@@ -72,7 +84,9 @@ export const TOOLS_WIDTH = { min: 240, max: 800, initial: 368 }
 const clampToolsWidth = (w: number) => Math.round(Math.min(TOOLS_WIDTH.max, Math.max(TOOLS_WIDTH.min, w)))
 
 export const DEFAULT_SETTINGS: Settings = {
-  model: null,
+  model: AUTO_MODEL,
+  efforts: {},
+  mode: "agent",
   units: "mm",
   projectsView: "grid",
   copilotWidth: COPILOT_WIDTH.initial,
@@ -88,7 +102,10 @@ const oneOf = <T extends string>(v: unknown, of: T[], fallback: T): T => (of.inc
 export function loadSettings(): Settings {
   const stored = read<Record<string, unknown>>(SETTINGS_KEY)
   const settings: Settings = {
-    model: typeof stored?.model === "string" ? stored.model : null,
+    // Unset (stored as null before Auto) is Auto; a model the user picked stays picked.
+    model: typeof stored?.model === "string" && stored.model ? stored.model : AUTO_MODEL,
+    efforts: effortsOf(stored?.efforts),
+    mode: oneOf(stored?.mode, COPILOT_MODES, DEFAULT_SETTINGS.mode),
     units: stored?.units === "mil" ? "mil" : "mm",
     projectsView: stored?.projectsView === "list" ? "list" : "grid",
     copilotWidth: typeof stored?.copilotWidth === "number" && Number.isFinite(stored.copilotWidth) ? clampCopilotWidth(stored.copilotWidth) : COPILOT_WIDTH.initial,
@@ -101,6 +118,11 @@ export function loadSettings(): Settings {
   // The copilot used to take an Anthropic key pasted in here; don't leave one sitting in storage.
   if (stored && "anthropicApiKey" in stored) saveSettings(settings)
   return settings
+}
+
+function effortsOf(v: unknown): Record<string, ReasoningEffort> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {}
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, ReasoningEffort] => REASONING_EFFORTS.includes(e[1] as ReasoningEffort)))
 }
 
 function exportModelsOf(v: unknown): ExportModelSettings {

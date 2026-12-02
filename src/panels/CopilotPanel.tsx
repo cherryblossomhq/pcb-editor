@@ -1,7 +1,7 @@
-import { AlertTriangle, ArrowUp, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, Square, SquarePen, Trash2, X } from "lucide-react"
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { AlertTriangle, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, SquarePen, Trash2, X } from "lucide-react"
+import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
-import { copilotAccess, copilotModel, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
+import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
 import type { ChatSummary } from "../store/chats"
 import { activeEntries, useCopilot, type Entry } from "../store/copilotStore"
 import { useProjectStore } from "../store/projectStore"
@@ -9,7 +9,7 @@ import { useUi } from "../store/uiStore"
 import { Button, IconButton, useDismiss } from "../ui/controls"
 import { AssistantChip } from "./AssistantChip"
 import { ChatBones, ChatListBones } from "./CopilotSkeleton"
-import { ModelPicker } from "./ModelPicker"
+import { AttachmentChip, carriesFiles, Composer, useAttachments } from "./Composer"
 import { ago } from "./assistantActivity"
 import { OwnAiNotice } from "./OwnAiNotice"
 import { UsageMenu } from "./UsageMenu"
@@ -26,7 +26,7 @@ type Gate = "signin" | "viewer" | Exclude<CopilotAccess, "ready"> | null
 
 export function CopilotPanel() {
   const projectId = useProjectStore((s) => s.project?.id ?? null)
-  const preferred = useUi((s) => s.settings.model)
+  const mode = useUi((s) => s.settings.mode)
   const status = useAccount((s) => s.status)
   const account = useAccount((s) => s.account)
   const entries = useCopilot((s) => (projectId ? activeEntries(s, projectId) : undefined)) ?? EMPTY
@@ -34,6 +34,7 @@ export function CopilotPanel() {
   const runningProject = useCopilot((s) => s.runningProject)
   const runningChat = useCopilot((s) => s.runningChat)
   const opening = useCopilot((s) => s.opening !== null && s.opening === activeChat)
+  const lastChoice = useCopilot((s) => (activeChat ? s.choices[activeChat] : undefined)) ?? null
   const { send, stop, newChat, openChat } = useCopilot.getState()
   const [historyOpen, setHistoryOpen] = useState(false)
   // Why a chat didn't open, until another is picked.
@@ -44,6 +45,9 @@ export function CopilotPanel() {
   const [draft, setDraft] = useState(() => (projectId ? (useCopilot.getState().seeds[projectId] ?? "") : ""))
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const files = useAttachments()
+  // Files dragged over the panel: a drop anywhere on it attaches them. Counted, since entering a child leaves its parent.
+  const [dragDepth, setDragDepth] = useState(0)
 
   useEffect(() => {
     void useAccount.getState().load()
@@ -76,7 +80,7 @@ export function CopilotPanel() {
     focus.current = "done"
     if (!elsewhere) inputRef.current?.focus()
   }, [gate])
-  const model = account && access === "ready" ? copilotModel(account, preferred) : null
+  const ready = !!account && access === "ready"
   const planGated = access === "upgrade" || access === "unavailable"
   const running = runningProject !== null
 
@@ -103,7 +107,7 @@ export function CopilotPanel() {
     const el = inputRef.current
     if (!el) return
     el.style.height = "auto"
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+    el.style.height = `${Math.max(40, Math.min(el.scrollHeight, 160))}px`
   }, [draft])
 
   if (!projectId) {
@@ -112,9 +116,10 @@ export function CopilotPanel() {
 
   const submit = (text = draft) => {
     const trimmed = text.trim()
-    if (!trimmed || running || gate || opening) return
-    send(projectId, trimmed)
+    if ((!trimmed && !files.ready.length) || files.reading || running || gate || opening) return
+    send(projectId, trimmed, files.ready)
     setDraft("")
+    files.clear()
   }
 
   // Each pick and new chat counts, so a chat that fails to open after another was picked says nothing over that one.
@@ -135,18 +140,48 @@ export function CopilotPanel() {
     inputRef.current?.focus()
   }
 
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+  const takesFiles = !gate && !opening
+  const drag = {
+    onDragEnter: (e: DragEvent) => {
+      if (!carriesFiles(e.dataTransfer)) return
       e.preventDefault()
-      submit()
-    }
+      setDragDepth((d) => d + 1)
+    },
+    onDragOver: (e: DragEvent) => {
+      if (!carriesFiles(e.dataTransfer)) return
+      // Taken here, so the browser doesn't open the file in place of the editor.
+      e.preventDefault()
+      e.dataTransfer.dropEffect = takesFiles ? "copy" : "none"
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (carriesFiles(e.dataTransfer)) setDragDepth((d) => Math.max(0, d - 1))
+    },
+    onDrop: (e: DragEvent) => {
+      if (!carriesFiles(e.dataTransfer)) return
+      e.preventDefault()
+      setDragDepth(0)
+      if (!takesFiles) return
+      files.add([...e.dataTransfer.files])
+      inputRef.current?.focus()
+    },
   }
+  const placeholder =
+    gate === "signin"
+      ? "Sign in to use Sakura"
+      : gate === "viewer"
+        ? "View only: Sakura works on projects you can edit"
+        : gate
+          ? "Not included in your plan"
+          : mode === "ask"
+            ? "Ask about this design"
+            : entries.length
+              ? "Ask a follow-up"
+              : "Describe a circuit or a change"
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-surface">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-surface" {...drag}>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-1.5">
         <h2 className="text-[13px] font-[650] text-ink">Sakura</h2>
-        {account && model && <ModelPicker models={account.plan.allowedModels} value={model} disabled={running} />}
         <div className="ml-auto flex items-center">
           <IconButton label="New chat" disabled={!entries.length && !opening} onClick={startNew}>
             <SquarePen size={15} />
@@ -158,7 +193,7 @@ export function CopilotPanel() {
             </IconButton>
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
-          {account && model && <UsageMenu account={account} />}
+          {account && ready && <UsageMenu account={account} />}
           <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
             <X size={14} />
           </IconButton>
@@ -198,42 +233,31 @@ export function CopilotPanel() {
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line p-3">
+      <div className="flex shrink-0 flex-col gap-2 px-3 pb-2.5 pt-2">
         <AssistantChip projectId={projectId} />
-        <div className="flex items-end gap-2">
-          <textarea
-            ref={inputRef}
-            value={draft}
-            rows={1}
-            disabled={!!gate || opening}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={gate === "signin" ? "Sign in to use Sakura" : gate ? "Not included in your plan" : "Describe a circuit or a change"}
-            aria-label="Message Sakura"
-            className="field scroll-thin max-h-40 min-h-8 resize-none leading-[1.4] disabled:bg-chrome"
-          />
-          {runningHere ? (
-            <IconButton label="Stop" onClick={stop} className="shrink-0 border border-line">
-              <Square size={13} fill="currentColor" />
-            </IconButton>
-          ) : (
-            <IconButton
-              label="Send"
-              disabled={!draft.trim() || running || !!gate || opening}
-              onClick={() => submit()}
-              className="shrink-0 !bg-ink !text-surface hover:!bg-ink/85 disabled:!bg-chrome-2 disabled:!text-ink-3"
-            >
-              <ArrowUp size={16} />
-            </IconButton>
-          )}
-        </div>
-        <p className="mt-1.5 text-[11px] text-ink-3">
-          {running && !runningHere
-            ? runningProject === projectId
-              ? "Sakura is busy in another chat."
-              : "Sakura is busy in another project."
-            : "Enter to send, Shift+Enter for a new line. Changes can be undone."}
-        </p>
+        {files.notice && (
+          <p role="status" className="px-1 text-[11.5px] text-danger">
+            {files.notice}
+          </p>
+        )}
+        <Composer
+          draft={draft}
+          onDraft={setDraft}
+          inputRef={inputRef}
+          files={files}
+          placeholder={placeholder}
+          disabled={!!gate || opening}
+          dragging={dragDepth > 0}
+          running={running}
+          runningHere={runningHere}
+          onSubmit={() => submit()}
+          onStop={stop}
+          models={ready ? account.plan.allowedModels : null}
+          last={lastChoice}
+        />
+        {running && !runningHere && (
+          <p className="px-1 text-[11px] text-ink-3">{runningProject === projectId ? "Sakura is busy in another chat." : "Sakura is busy in another project."}</p>
+        )}
       </div>
     </div>
   )
@@ -572,7 +596,16 @@ function EntryView({ entry, projectId, busy }: { entry: Entry; projectId: string
       return <PlanCard entry={entry} projectId={projectId} busy={busy} />
     case "user":
       return (
-        <div className="ml-6 self-end whitespace-pre-wrap rounded-[10px] bg-chrome px-3 py-2 text-ink">{entry.text}</div>
+        <div className="ml-6 flex flex-col items-end gap-1.5 self-end">
+          {entry.attachments?.length ? (
+            <div className="flex flex-wrap justify-end gap-1.5" aria-label="Attached files">
+              {entry.attachments.map((file, i) => (
+                <AttachmentChip key={i} file={file} />
+              ))}
+            </div>
+          ) : null}
+          {entry.text && <div className="whitespace-pre-wrap rounded-[10px] bg-chrome px-3 py-2 text-ink">{entry.text}</div>}
+        </div>
       )
     case "assistant":
       return <RichText text={entry.text} />
