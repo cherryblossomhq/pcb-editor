@@ -34,7 +34,6 @@ export function CopilotPanel() {
   const runningProject = useCopilot((s) => s.runningProject)
   const runningChat = useCopilot((s) => s.runningChat)
   const opening = useCopilot((s) => s.opening !== null && s.opening === activeChat)
-  const lastChoice = useCopilot((s) => (activeChat ? s.choices[activeChat] : undefined)) ?? null
   const { send, stop, newChat, openChat } = useCopilot.getState()
   const [historyOpen, setHistoryOpen] = useState(false)
   // Why a chat didn't open, until another is picked.
@@ -253,7 +252,6 @@ export function CopilotPanel() {
           onSubmit={() => submit()}
           onStop={stop}
           models={ready ? account.plan.allowedModels : null}
-          last={lastChoice}
         />
         {running && !runningHere && (
           <p className="px-1 text-[11px] text-ink-3">{runningProject === projectId ? "Sakura is busy in another chat." : "Sakura is busy in another project."}</p>

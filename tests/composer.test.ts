@@ -1,79 +1,32 @@
 // @vitest-environment jsdom
+import { AUTO_CHOICE } from "@cherryblossom/ai-models"
 import { describe, expect, it } from "vitest"
 import { attachmentKind, attachmentMessage, cutText, joinPages, MAX_FILE_CHARS, type Attachment } from "../src/ai/attachments"
 import { chatTitle, parseChat, serializeChat } from "../src/ai/chatFile"
 import { compactHistory } from "../src/ai/compact"
 import type { ChatMessage } from "../src/ai/managedAi"
-import { autoChoice, chooseModel, maxTokensFor, requestWeight, type AutoRequest } from "../src/ai/modelChoice"
+import { autoChoice, chooseModel, maxTokensFor } from "../src/ai/modelChoice"
 import { OMITTED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
 import { AUTO_MODEL, DEFAULT_SETTINGS, loadSettings } from "../src/store/settings"
 import type { Entry } from "../src/store/copilotStore"
 
 // The composer's parts that aren't drawing: Auto's pick, the files attached to a message, and how a chat keeps them.
 
-const MODELS = ["anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5"]
-const ask = (prompt: string, more: Partial<AutoRequest> = {}): AutoRequest => ({ mode: "agent", prompt, pictures: 0, files: 0, parts: 12, warm: null, ...more })
+// Placeholders around Auto's own model, so the tests don't name the roster's.
+const MODELS = ["vendor/first", AUTO_CHOICE.model, "vendor/strong"]
 
 describe("Auto", () => {
-  it("weighs a request by what it asks for", () => {
-    for (const prompt of [
-      "route the board",
-      "Lay out the PCB and pour GND",
-      "design a USB-C charger for a single LiPo cell",
-      "build a 3.3 V power supply from 12 V",
-      "make a board that blinks an LED",
-      "review the schematic before I order it",
-      "Is this ready for production?\nFix all the warnings",
-      "- add a regulator\n- add a LED\n- add a button",
-    ]) {
-      expect(requestWeight(ask(prompt)), prompt).toBe("heavy")
-    }
-    for (const prompt of ["change R1 to 10k", "add a 100 nF cap to U1's VCC", "make R1 a 10k resistor on the board", "why is C3 there?", "rename NET3 to LED_EN"]) {
-      expect(requestWeight(ask(prompt)), prompt).toBe("standard")
-    }
-    // A sketch or a datasheet to build from, a long spec, an empty project told to build.
-    expect(requestWeight(ask("this one", { pictures: 1 }))).toBe("heavy")
-    expect(requestWeight(ask("use this part", { files: 1 }))).toBe("heavy")
-    expect(requestWeight(ask("x".repeat(600)))).toBe("heavy")
-    expect(requestWeight(ask("an ESP32 with a USB port", { parts: 0 }))).toBe("heavy")
-    expect(requestWeight(ask("what can you do?", { parts: 0 }))).toBe("standard")
-  })
-
-  it("in Ask, answers a quick question briefly and gives a review the strongest model", () => {
-    expect(requestWeight(ask("where do I get the Gerbers?", { mode: "ask" }))).toBe("light")
-    expect(requestWeight(ask("what does this part do?", { mode: "ask", pictures: 1 }))).toBe("standard")
-    expect(requestWeight(ask("review the power section for mistakes", { mode: "ask" }))).toBe("heavy")
-    // Ask never builds, whatever the words.
-    expect(requestWeight(ask("how would you route the USB pair?", { mode: "ask" }))).toBe("light")
-  })
-
-  it("picks the everyday model for everyday work and the strongest, thinking longest, for heavy work", () => {
-    expect(autoChoice(MODELS, ask("change R1 to 10k"))).toEqual({ model: MODELS[0], effort: "medium", auto: true })
-    expect(autoChoice(MODELS, ask("route the board"))).toEqual({ model: MODELS[1], effort: "high", auto: true })
-    expect(autoChoice(MODELS, ask("what is this?", { mode: "ask" }))).toEqual({ model: MODELS[0], effort: "low", auto: true })
-    // One model: only the effort changes.
-    expect(autoChoice(MODELS.slice(0, 1), ask("route the board"))).toEqual({ model: MODELS[0], effort: "high", auto: true })
-    // A request that isn't typed (Clean up with AI) is everyday work.
-    expect(autoChoice(MODELS, null)).toEqual({ model: MODELS[0], effort: "medium", auto: true })
-    expect(autoChoice([], ask("hi"))).toBeNull()
-  })
-
-  it("keeps a warm chat on what it ran on when the next request is lighter, and moves up when it is heavier", () => {
-    const strong = { model: MODELS[1], effort: "high" as const, auto: true }
-    const everyday = { model: MODELS[0], effort: "medium" as const, auto: true }
-    expect(autoChoice(MODELS, ask("thanks", { warm: strong }))).toEqual(strong)
-    expect(autoChoice(MODELS, ask("route it now", { warm: everyday }))).toEqual(strong)
-    // A model the plan no longer has, or one the user picked, isn't Auto's to keep.
-    expect(autoChoice(MODELS.slice(0, 1), ask("thanks", { warm: strong }))).toEqual({ ...everyday })
-    expect(autoChoice(MODELS, ask("thanks", { warm: { ...strong, auto: false } }))).toEqual(everyday)
+  it("runs Auto's model at its effort, and on a plan without it the plan's first model", () => {
+    expect(autoChoice(MODELS)).toEqual({ ...AUTO_CHOICE, auto: true })
+    expect(autoChoice(["vendor/first", "vendor/strong"])).toEqual({ model: "vendor/first", effort: "medium", auto: true })
+    expect(autoChoice([])).toBeNull()
   })
 
   it("runs the user's pick at its effort while the plan has it, and Auto otherwise", () => {
-    expect(chooseModel(MODELS, { model: MODELS[1], efforts: {} }, ask("hi"))).toEqual({ model: MODELS[1], effort: "high", auto: false })
-    expect(chooseModel(MODELS, { model: MODELS[0], efforts: {} }, ask("hi"))).toEqual({ model: MODELS[0], effort: "medium", auto: false })
-    expect(chooseModel(MODELS, { model: MODELS[1], efforts: { [MODELS[1]]: "low" } }, ask("hi"))).toEqual({ model: MODELS[1], effort: "low", auto: false })
-    expect(chooseModel(MODELS.slice(0, 1), { model: MODELS[1], efforts: {} }, ask("hi"))).toMatchObject({ model: MODELS[0], auto: true })
-    expect(chooseModel(MODELS, { model: AUTO_MODEL, efforts: {} }, ask("route it"))).toMatchObject({ model: MODELS[1], auto: true })
+    expect(chooseModel(MODELS, { model: "vendor/strong", efforts: {} })).toEqual({ model: "vendor/strong", effort: "medium", auto: false })
+    expect(chooseModel(MODELS, { model: "vendor/strong", efforts: { "vendor/strong": "high" } })).toEqual({ model: "vendor/strong", effort: "high", auto: false })
+    expect(chooseModel(MODELS, { model: "vendor/retired", efforts: {} })).toEqual({ ...AUTO_CHOICE, auto: true })
+    expect(chooseModel(MODELS, { model: AUTO_MODEL, efforts: {} })).toEqual({ ...AUTO_CHOICE, auto: true })
     expect(maxTokensFor("high")).toBeGreaterThan(maxTokensFor("medium"))
     expect(maxTokensFor("high")).toBeLessThanOrEqual(64_000)
   })

@@ -4,7 +4,6 @@ import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
-import type { ModelChoice } from "../ai/modelChoice"
 import type { LimitOffer } from "./accountStore"
 import { openCleanup } from "../editor/schematic/cleanupAction"
 import { hasParts } from "../model/cleanup"
@@ -62,8 +61,6 @@ interface CopilotState {
   takeSeed: (projectId: string) => void
   /** Which step of Clean up with AI is running, if one is. */
   cleanup: "planning" | "applying" | null
-  /** The model and effort each chat's latest request ran on, by chat id: what Auto picked, for the model button to say. */
-  choices: Record<string, ModelChoice>
   /** Send a message, with the files attached to it, in the mode the composer is set to unless another is given. */
   send: (projectId: string, text: string, attachments?: Attachment[], mode?: CopilotMode) => void
   /** Clean up with AI: Sakura proposes blocks and the panel asks for the user's word (`applyPlan`). */
@@ -182,9 +179,6 @@ export const useCopilot = create<CopilotState>((set, get) => {
 
   const apply = (chatId: string, e: CopilotEvent) => {
     switch (e.type) {
-      case "model":
-        set((s) => ({ choices: { ...s.choices, [chatId]: e.choice } }))
-        break
       case "text":
         update(chatId, (entries) => {
           const last = entries[entries.length - 1]
@@ -231,7 +225,6 @@ export const useCopilot = create<CopilotState>((set, get) => {
     controller: null,
     seeds: {},
     cleanup: null,
-    choices: {},
     seed: (projectId, text) => set((s) => ({ seeds: { ...s.seeds, [projectId]: text } })),
     takeSeed: (projectId) => {
       if (!(projectId in get().seeds)) return

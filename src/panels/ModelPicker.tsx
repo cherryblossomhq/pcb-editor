@@ -9,9 +9,9 @@ import {
   type ReasoningEffort,
 } from "@cherryblossom/ai-models"
 import { Brain, Check, ChevronDown, Lock, Sparkles } from "lucide-react"
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { managedAiHost } from "../ai/managedAi"
-import { effortFor, type ModelChoice } from "../ai/modelChoice"
+import { autoChoice, effortFor } from "../ai/modelChoice"
 import { AUTO_MODEL } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { useDismiss } from "../ui/controls"
@@ -27,13 +27,13 @@ const EFFORT_HINTS: Record<ReasoningEffort, string> = {
 const titleCase = (plan: string) => plan[0].toUpperCase() + plan.slice(1)
 
 /**
- * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default, picks both for each
- * message (`ai/modelChoice.ts`); under it the plan's models by their own names, each with the effort it runs at, and,
+ * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default and recommended, runs
+ * Sonnet 5.5 at Medium (`ai/modelChoice.ts`); under it the plan's models by their own names, each with the effort it runs at, and,
  * locked, the roster's models the plan doesn't have, each with the first plan that does (`firstPlanWith`) and linking to
  * the host's plans. Beside the list, a card for the model under the pointer: what it is for, its effort to pick, how it
  * compares, what it costs and which plans have it. ← and → change a model's effort from the keyboard.
  */
-export function ModelPicker({ models, disabled, last }: { models: string[]; disabled: boolean; last: ModelChoice | null }) {
+export function ModelPicker({ models, disabled }: { models: string[]; disabled: boolean }) {
   const setting = useUi((s) => s.settings.model)
   const efforts = useUi((s) => s.settings.efforts)
   const [open, setOpen] = useState(false)
@@ -70,7 +70,9 @@ export function ModelPicker({ models, disabled, last }: { models: string[]; disa
     close()
   }
   const setEffort = (id: string, effort: ReasoningEffort) => update({ model: id, efforts: { ...efforts, [id]: effort } })
-  const toggleAuto = () => update({ model: auto ? models[models.length - 1] : AUTO_MODEL })
+  const autoRuns = autoChoice(models)
+  // Off, Auto leaves its own model picked, so turning it off changes nothing until another is picked.
+  const toggleAuto = () => update({ model: auto ? (autoRuns?.model ?? models[0]) : AUTO_MODEL })
   const onRowKeyDown = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
     e.preventDefault()
@@ -84,7 +86,6 @@ export function ModelPicker({ models, disabled, last }: { models: string[]; disa
     return plan ? [{ id: m.id, plan: titleCase(plan) }] : []
   })
   const upgradeUrl = managedAiHost()?.upgradeUrl
-  const lastAuto = last?.auto ? last : null
   const effort = current ? effortFor({ efforts }, current) : null
   return (
     // Not positioned: the list opens above the message box, from its right edge, and the card beside the list.
@@ -95,7 +96,7 @@ export function ModelPicker({ models, disabled, last }: { models: string[]; disa
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        title={lastAuto && auto ? `Auto picked ${describeManagedModel(lastAuto.model).shortLabel} at ${effortLabel(lastAuto.effort)} effort for the last message` : undefined}
+        title={auto && autoRuns ? `Auto runs ${describeManagedModel(autoRuns.model).shortLabel} at ${effortLabel(autoRuns.effort)} effort` : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !open) {
@@ -131,8 +132,15 @@ export function ModelPicker({ models, disabled, last }: { models: string[]; disa
             className={`${ROW} py-1.5 hover:bg-chrome focus-visible:bg-chrome`}
           >
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[12.5px] font-medium text-ink">Auto</span>
-              <span className="text-[11.5px] leading-snug text-ink-2">{models.length > 1 ? "Picks the model and effort" : "Picks the effort for each message"}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="text-[12.5px] font-medium text-ink">Auto</span>
+                <RecommendedTag />
+              </span>
+              {autoRuns && (
+                <span className="text-[11.5px] leading-snug text-ink-2">
+                  {describeManagedModel(autoRuns.model).shortLabel} at {effortLabel(autoRuns.effort)}
+                </span>
+              )}
             </span>
             <span aria-hidden className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${auto ? "bg-ink" : "bg-chrome-2"}`}>
               <span className={`absolute top-0.5 size-3 rounded-full bg-surface shadow-chip transition-[left] ${auto ? "left-[14px]" : "left-0.5"}`} />
@@ -192,7 +200,7 @@ export function ModelPicker({ models, disabled, last }: { models: string[]; disa
             )
           })}
           {shown === AUTO_MODEL ? (
-            <AutoCard models={models} last={lastAuto} />
+            <AutoCard models={models} />
           ) : shown ? (
             <ModelCard id={shown} effort={models.includes(shown) ? effortFor({ efforts }, shown) : null} onEffort={(e) => setEffort(shown, e)} />
           ) : null}
@@ -284,31 +292,45 @@ function Bars({ label, value }: { label: string; value: number }) {
   )
 }
 
-/** What Auto does with the plan's models, and what it picked last. */
-function AutoCard({ models, last }: { models: string[]; last: ModelChoice | null }) {
-  const everyday = describeManagedModel(models[0]).shortLabel
-  const strongest = describeManagedModel(models[models.length - 1]).shortLabel
+/** The tag on Auto: the pick for most work. */
+function RecommendedTag() {
+  return <span className="rounded-full bg-select-soft px-1.5 py-px text-[10.5px] font-medium text-select">Recommended</span>
+}
+
+/** What Auto runs, and where the stronger models are. */
+function AutoCard({ models }: { models: string[] }) {
+  const choice = autoChoice(models)
+  if (!choice) return null
+  const model = describeManagedModel(choice.model)
+  const stronger = models.filter((id) => describeManagedModel(id).creditWeight > 1)
+  const weights = new Set(stronger.map(creditWeightLabel))
+  const cost = weights.size === 1 ? `at ${[...weights][0]}` : "at more credits"
   return (
     <Card label="Auto details">
       <div className="flex flex-col gap-[3px]">
-        <span className="text-[14px] font-semibold text-ink">Auto</span>
-        <span className="text-[12.5px] leading-snug text-ink-2">Sakura picks the model and how long it thinks for each message, from what you ask.</span>
+        <div className="flex items-center gap-[7px]">
+          <span className="text-[14px] font-semibold text-ink">Auto</span>
+          <RecommendedTag />
+        </div>
+        <span className="text-[12.5px] leading-snug text-ink-2">
+          Runs {model.label} at {effortLabel(choice.effort)} effort, which suits most board work at {creditWeightLabel(choice.model) ?? "1× credits"}.
+        </span>
       </div>
-      <ul className="flex flex-col gap-1.5 text-[12px] leading-snug text-ink">
-        <li>
-          <span className="font-medium">Quick questions in Ask:</span> {everyday} at Low
-        </li>
-        <li>
-          <span className="font-medium">Everyday questions and edits:</span> {everyday} at Medium
-        </li>
-        <li>
-          <span className="font-medium">New circuits, layout, routing, reviews:</span> {strongest} at High
-        </li>
-      </ul>
       <span className="border-t border-line pt-2.5 text-[11.5px] leading-snug text-ink-2">
-        {last
-          ? `Last message: ${describeManagedModel(last.model).shortLabel} at ${effortLabel(last.effort)}. A follow-up within a few minutes stays on it, which costs less than starting over.`
-          : "A follow-up within a few minutes stays on the model it started with, which costs less than starting over."}
+        {stronger.length ? (
+          <>
+            For the hardest boards, pick{" "}
+            {stronger.map((id, i) => (
+              <Fragment key={id}>
+                {i > 0 && " or "}
+                <span className="whitespace-nowrap">{describeManagedModel(id).shortLabel}</span>
+              </Fragment>
+            ))}{" "}
+            below, {cost}, or give a model more effort.
+          </>
+        ) : (
+          "Pick a model below to run another, or to give it more effort."
+        )}
       </span>
     </Card>
   )

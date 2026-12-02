@@ -10,7 +10,6 @@ import {
   type Attachment,
   type AttachmentInfo,
 } from "../ai/attachments"
-import type { ModelChoice } from "../ai/modelChoice"
 import { Tooltip } from "../ui/Tooltip"
 import { ModeMenu } from "./ModeMenu"
 import { ModelPicker } from "./ModelPicker"
@@ -130,14 +129,13 @@ interface ComposerProps {
   onStop: () => void
   /** The plan's models, when it has Sakura. */
   models: string[] | null
-  last: ModelChoice | null
 }
 
 /**
  * Sakura's message box: what to ask, the files attached to it, and under it Agent or Ask, the paperclip, the model and
  * Send. Enter sends, Shift+Enter is a new line. Files come from the paperclip, a drop anywhere on the panel or a paste.
  */
-export function Composer({ draft, onDraft, inputRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models, last }: ComposerProps) {
+export function Composer({ draft, onDraft, inputRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null)
   const canSend = (!!draft.trim() || files.ready.length > 0) && !files.reading && !running && !disabled
 
@@ -204,7 +202,7 @@ export function Composer({ draft, onDraft, inputRef, files, placeholder, disable
           }}
         />
         <div className="min-w-0 flex-1" />
-        {models && models.length > 0 && <ModelPicker models={models} disabled={running} last={last} />}
+        {models && models.length > 0 && <ModelPicker models={models} disabled={running} />}
         {runningHere ? (
           <button
             type="button"

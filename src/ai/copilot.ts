@@ -16,10 +16,9 @@ import { KEEP_IMAGES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "./vision/limi
 import { LOOK_LIMIT_SUMMARY } from "./lookTool"
 import { pictureMessage, pruneImages } from "./vision/messages"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE, WEB_GUIDE } from "./designGuide"
-import { CACHE_COLD_MS } from "./compact"
 import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_DEFINITIONS, ASK_TOOL_NAMES } from "./askMode"
 import { attachedOnlyPrompt, attachmentMessage, type Attachment } from "./attachments"
-import { chooseModel, maxTokensFor, type ModelChoice } from "./modelChoice"
+import { chooseModel, maxTokensFor } from "./modelChoice"
 import type { CopilotMode } from "../store/settings"
 
 export { hasKicadSymbols, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "./designGuide"
@@ -70,7 +69,6 @@ export function systemMessageFor(project: Project, mode: CopilotMode = "agent"):
 
 export type CopilotEvent =
   /** The model and effort the request runs on, before anything else. */
-  | { type: "model"; choice: ModelChoice }
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string; input: unknown }
   | { type: "tool_end"; id: string; name: string; summary: string; isError: boolean; changed: boolean }
@@ -90,16 +88,12 @@ const DECLINED_NOTE =
 /** When each chat's last request ended, so the next knows whether the provider's cache of it is still warm. */
 const lastEnded = new Map<string, number>()
 
-/** What Auto picked for each chat's last request, which a lighter next one keeps while the cache is warm (`autoChoice`). */
-const lastChoice = new Map<string, ModelChoice>()
-
 /** Declined requests in a row, by chat: a chat declined twice running is told to start again. */
 const declinedInARow = new Map<string, number>()
 
 /** Forget a chat's conversation: its next request starts a new one. */
 export function clearHistory(chat: string) {
   conversations.delete(chat)
-  lastChoice.delete(chat)
 }
 
 /** A chat's conversation as it is now, to store; null when it has none. */
@@ -176,25 +170,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   const access = copilotAccess(account)
   const mode: CopilotMode = tools ? "agent" : (asked ?? "agent")
   const key = chat ?? project.id
-  const ended = lastEnded.get(key)
-  const warm = ended !== undefined && Date.now() - ended <= CACHE_COLD_MS ? (lastChoice.get(key) ?? null) : null
-  const choice =
-    access === "ready"
-      ? chooseModel(
-          account.plan.allowedModels,
-          useUi.getState().settings,
-          tools
-            ? null
-            : {
-                mode,
-                prompt,
-                pictures: attachments.filter((a) => a.image).length,
-                files: attachments.filter((a) => !a.image).length,
-                parts: project.components.length,
-                warm,
-              },
-        )
-      : null
+  const choice = access === "ready" ? chooseModel(account.plan.allowedModels, useUi.getState().settings) : null
   if (access !== "ready" || !choice) {
     onEvent({
       type: "error",
@@ -205,7 +181,6 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   }
 
   const projectId = project.id
-  onEvent({ type: "model", choice })
   // A chat's conversation is known by the chat's id (a UUID) from its first save, before the model is first asked.
   const conversation = conversations.get(key) ?? { messages: [], id: chat ?? crypto.randomUUID() }
   conversations.set(key, conversation)
@@ -466,6 +441,5 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   // would carry it along and the copilot would act on both.
   if (history.length === startLength + added && !declinedNow) history.length = startLength
   lastEnded.set(key, Date.now())
-  lastChoice.set(key, choice)
   finish(stopReason)
 }
