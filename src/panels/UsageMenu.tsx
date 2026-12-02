@@ -2,17 +2,17 @@ import type { MeResponse } from "@cherryblossom/api-contract"
 import { ArrowUpRight, Gauge } from "lucide-react"
 import { useRef, useState } from "react"
 import { managedAiHost } from "../ai/managedAi"
-import { copilotAccess, useAccount } from "../store/accountStore"
+import { useAccount } from "../store/accountStore"
 import { IconButton, useDismiss } from "../ui/controls"
 
 /**
  * The button in Sakura's header, after the chat history, that opens the account's AI usage: this
- * period's credits, gift credits and credits bought, as `GET /api/v1/me` has them, or on a plan
- * without Sakura (Free) that it has none, and the way to Pro.
+ * period's credits, gift credits and credits bought, as `GET /api/v1/me` has them.
  * Opening it fetches them again, since every request Sakura makes spends some. Changing any of it
- * is the host's usage page.
+ * is the host's usage page. On a plan without Sakura (Free) it is there, as on Pro, and `disabled`:
+ * there is no allowance to show.
  */
-export function UsageMenu({ account }: { account: MeResponse }) {
+export function UsageMenu({ account, disabled = false }: { account: MeResponse; disabled?: boolean }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
@@ -23,25 +23,21 @@ export function UsageMenu({ account }: { account: MeResponse }) {
   // Not positioned: the card opens under the panel's header, at its right, as the chat history opens across it.
   return (
     <div ref={ref} className="shrink-0">
-      <IconButton label="AI usage" active={open} aria-expanded={open} onClick={toggle}>
+      <IconButton label="AI usage" active={open} aria-expanded={open} disabled={disabled} onClick={toggle}>
         <Gauge size={15} />
       </IconButton>
-      {open && <Usage account={account} />}
+      {open && !disabled && <Usage account={account} />}
     </div>
   )
 }
 
 function Usage({ account }: { account: MeResponse }) {
   const { plan, limits, usage, credits } = account
-  const host = managedAiHost()
-  const access = copilotAccess(account)
+  const accountUrl = managedAiHost()?.accountUrl
   // Past the allowance the month keeps counting what gift and bought credits paid for, so
   // the allowance reads full, never over (as the account page has it).
   const included = Math.min(usage.monthlyTokens, limits.monthlyTokens)
-  // A gift is spent only on a plan with Sakura; credits bought wait through a spell on Free, so they show.
-  const gift = access === "ready" ? (usage.giftCredits ?? 0) : 0
-  // Free has no AI, so no allowance to meter: what it says is where Sakura starts.
-  const upgrade = access === "upgrade" ? host?.upgradeUrl : undefined
+  const gift = usage.giftCredits ?? 0
   return (
     <div
       role="dialog"
@@ -49,19 +45,13 @@ function Usage({ account }: { account: MeResponse }) {
       className="absolute right-2 top-11 z-30 flex w-[272px] max-w-[calc(100%-16px)] flex-col gap-3 rounded-[10px] border border-line bg-surface p-3 shadow-menu"
     >
       <div className="text-[12.5px] font-[650] text-ink">{plan.name} plan</div>
-      {access === "ready" ? (
-        <Meter
-          label="AI credits this period"
-          used={included}
-          total={limits.monthlyTokens}
-          format={compact}
-          note={usage.monthResetsAt ? `Resets ${day(usage.monthResetsAt)}` : "The 30-day period starts with your first request"}
-        />
-      ) : (
-        <p className="text-[12px] text-ink-2">
-          {access === "upgrade" ? "No AI credits on the Free plan. Sakura comes with Pro and up." : "Sakura isn't enabled for your account yet."}
-        </p>
-      )}
+      <Meter
+        label="AI credits this period"
+        used={included}
+        total={limits.monthlyTokens}
+        format={compact}
+        note={usage.monthResetsAt ? `Resets ${day(usage.monthResetsAt)}` : "The 30-day period starts with your first request"}
+      />
       {(gift > 0 || credits.available || credits.balance > 0) && (
         <div className="flex flex-col gap-1.5 border-t border-line pt-2.5 text-[12px]">
           {gift > 0 && <Row label="Gift credits" value={`${compact(gift)} left`} />}
@@ -73,28 +63,16 @@ function Usage({ account }: { account: MeResponse }) {
           )}
         </div>
       )}
-      {upgrade ? (
+      {accountUrl && (
         <a
-          href={upgrade}
+          href={accountUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-7 items-center gap-1 self-start rounded-full bg-brand px-3 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
+          className="-mb-0.5 inline-flex items-center gap-1 self-start text-[12px] font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
         >
-          Upgrade to Pro
+          Manage usage
           <ArrowUpRight size={13} />
         </a>
-      ) : (
-        host?.accountUrl && (
-          <a
-            href={host.accountUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="-mb-0.5 inline-flex items-center gap-1 self-start text-[12px] font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
-          >
-            Manage usage
-            <ArrowUpRight size={13} />
-          </a>
-        )
       )}
     </div>
   )

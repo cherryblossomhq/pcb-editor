@@ -19,24 +19,16 @@ export function OwnAiNotice({ page, prompt }: { page: string; prompt?: string })
     <section aria-label="Bring your own AI" className="rounded-[var(--radius-panel)] border border-line p-3">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-ok">Free on every plan</p>
       <h3 className="mt-1 font-medium leading-[1.3] text-ink">Use the Claude or ChatGPT you already pay for</h3>
-      <p className="mt-1 text-[12px] text-ink-2">
-        Connect it to Cherry Blossom and it designs with Sakura&apos;s tools: real parts from supplier data, wiring,
-        layout, routing and checks. Every edit lands live in this tab.
-      </p>
       <ConnectViaMcp prompt={prompt} page={page} />
-      <p className="mt-2.5 flex items-center gap-1 text-[11.5px] text-ink-3">
-        No API key: add the server and sign in.
-        <a href={page} target="_blank" rel="noreferrer" className="ml-auto inline-flex shrink-0 items-center gap-0.5 font-medium text-ink-2 hover:text-ink">
-          How it works
-          <ArrowUpRight size={12} />
-        </a>
-      </p>
     </section>
   )
 }
 
 const PILL =
-  "mt-2.5 inline-flex h-8 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3 text-[12.5px] font-medium text-ink transition-colors hover:border-brand/40 hover:bg-brand-soft/60"
+  "inline-flex h-8 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3 text-[12.5px] font-medium text-ink transition-colors hover:border-brand/40 hover:bg-brand-soft/60"
+
+/** The button, and "How it works" at the row's end. */
+const ROW = "mt-2.5 flex items-center gap-2"
 
 /** The marks of the agents the prompt is for, overlapping, each in a disc. */
 function Marks() {
@@ -64,6 +56,12 @@ function ConnectViaMcp({ prompt, page }: { prompt?: string; page: string }) {
     return () => clearTimeout(t)
   }, [copied])
 
+  const howItWorks = (
+    <a href={page} target="_blank" rel="noreferrer" className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-ink-2 hover:text-ink">
+      How it works
+      <ArrowUpRight size={12} />
+    </a>
+  )
   const label = (icon: ReactNode, text: string) => (
     <>
       <Marks />
@@ -73,9 +71,11 @@ function ConnectViaMcp({ prompt, page }: { prompt?: string; page: string }) {
   )
   if (!prompt) {
     return (
-      <a href={page} target="_blank" rel="noreferrer" className={PILL}>
-        {label(<ArrowUpRight size={13} className="shrink-0 text-ink-3" aria-hidden />, "Connect via MCP")}
-      </a>
+      <div className={ROW}>
+        <a href={page} target="_blank" rel="noreferrer" className={PILL}>
+          {label(<ArrowUpRight size={13} className="shrink-0 text-ink-3" aria-hidden />, "Connect via MCP")}
+        </a>
+      </div>
     )
   }
   const copy = async () => {
@@ -89,11 +89,14 @@ function ConnectViaMcp({ prompt, page }: { prompt?: string; page: string }) {
   }
   return (
     <>
-      <button type="button" onClick={copy} title="Copy a prompt that connects your coding agent to Cherry Blossom" data-copied={copied || undefined} className={PILL}>
-        {copied
-          ? label(<Check size={13} className="shrink-0 text-ok" aria-hidden />, "Paste to your agent")
-          : label(<Copy size={13} className="shrink-0 text-ink-3" aria-hidden />, "Connect via MCP")}
-      </button>
+      <div className={ROW}>
+        <button type="button" onClick={copy} title="Copy a prompt that connects your coding agent to Cherry Blossom" data-copied={copied || undefined} className={PILL}>
+          {copied
+            ? label(<Check size={13} className="shrink-0 text-ok" aria-hidden />, "Paste to your agent")
+            : label(<Copy size={13} className="shrink-0 text-ink-3" aria-hidden />, "Connect via MCP")}
+        </button>
+        {howItWorks}
+      </div>
       {refused && (
         <label className="mt-2 flex flex-col gap-1 text-[11.5px] text-ink-2">
           Your browser didn&apos;t let the page copy it. Copy it from here and paste it to your agent:

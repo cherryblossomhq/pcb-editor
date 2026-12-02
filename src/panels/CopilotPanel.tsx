@@ -205,7 +205,7 @@ export function CopilotPanel() {
             </IconButton>
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
-          {account && <UsageMenu account={account} />}
+          {account && <UsageMenu account={account} disabled={!ready} />}
           <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
             <X size={14} />
           </IconButton>
