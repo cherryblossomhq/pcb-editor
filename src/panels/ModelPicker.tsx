@@ -27,8 +27,8 @@ const EFFORT_HINTS: Record<ReasoningEffort, string> = {
 const titleCase = (plan: string) => plan[0].toUpperCase() + plan.slice(1)
 
 /**
- * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default and recommended, runs
- * Sonnet 5.5 at Medium (`ai/modelChoice.ts`); under it the plan's models by their own names, each with the effort it runs at, and,
+ * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default and recommended, picks
+ * both (`ai/modelChoice.ts`), and doesn't name what it picks; under it the plan's models by their own names, each with the effort it runs at, and,
  * locked, the roster's models the plan doesn't have, each with the first plan that does (`firstPlanWith`) and linking to
  * the host's plans. Beside the list, a card for the model under the pointer: what it is for, its effort to pick, how it
  * compares, what it costs and which plans have it. ← and → change a model's effort from the keyboard.
@@ -96,7 +96,6 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        title={auto && autoRuns ? `Auto runs ${describeManagedModel(autoRuns.model).shortLabel} at ${effortLabel(autoRuns.effort)} effort` : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !open) {
@@ -136,11 +135,7 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
                 <span className="text-[12.5px] font-medium text-ink">Auto</span>
                 <RecommendedTag />
               </span>
-              {autoRuns && (
-                <span className="text-[11.5px] leading-snug text-ink-2">
-                  {describeManagedModel(autoRuns.model).shortLabel} at {effortLabel(autoRuns.effort)}
-                </span>
-              )}
+              <span className="text-[11.5px] leading-snug text-ink-2">Picks the model and effort</span>
             </span>
             <span aria-hidden className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${auto ? "bg-ink" : "bg-chrome-2"}`}>
               <span className={`absolute top-0.5 size-3 rounded-full bg-surface shadow-chip transition-[left] ${auto ? "left-[14px]" : "left-0.5"}`} />
@@ -297,14 +292,9 @@ function RecommendedTag() {
   return <span className="rounded-full bg-select-soft px-1.5 py-px text-[10.5px] font-medium text-select">Recommended</span>
 }
 
-/** What Auto runs, and where the stronger models are. */
+/** What Auto does, and where the dearer models are. */
 function AutoCard({ models }: { models: string[] }) {
-  const choice = autoChoice(models)
-  if (!choice) return null
-  const model = describeManagedModel(choice.model)
-  const stronger = models.filter((id) => describeManagedModel(id).creditWeight > 1)
-  const weights = new Set(stronger.map(creditWeightLabel))
-  const cost = weights.size === 1 ? `at ${[...weights][0]}` : "at more credits"
+  const dearer = models.filter((id) => describeManagedModel(id).creditWeight > 1)
   return (
     <Card label="Auto details">
       <div className="flex flex-col gap-[3px]">
@@ -312,21 +302,21 @@ function AutoCard({ models }: { models: string[] }) {
           <span className="text-[14px] font-semibold text-ink">Auto</span>
           <RecommendedTag />
         </div>
-        <span className="text-[12.5px] leading-snug text-ink-2">
-          Runs {model.label} at {effortLabel(choice.effort)} effort, which suits most board work at {creditWeightLabel(choice.model) ?? "1× credits"}.
-        </span>
+        <span className="text-[12.5px] leading-snug text-ink-2">Sakura picks the model and how long it thinks for each message.</span>
       </div>
       <span className="border-t border-line pt-2.5 text-[11.5px] leading-snug text-ink-2">
-        {stronger.length ? (
+        {dearer.length ? (
           <>
             For the hardest boards, pick{" "}
-            {stronger.map((id, i) => (
+            {dearer.map((id, i) => (
               <Fragment key={id}>
-                {i > 0 && " or "}
-                <span className="whitespace-nowrap">{describeManagedModel(id).shortLabel}</span>
+                {i > 0 && (i === dearer.length - 1 ? " or " : ", ")}
+                <span className="whitespace-nowrap">
+                  {describeManagedModel(id).shortLabel} ({creditWeightLabel(id)})
+                </span>
               </Fragment>
             ))}{" "}
-            below, {cost}, or give a model more effort.
+            below, or give a model more effort.
           </>
         ) : (
           "Pick a model below to run another, or to give it more effort."

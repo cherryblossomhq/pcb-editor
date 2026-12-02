@@ -2,10 +2,11 @@ import { AUTO_CHOICE, describeManagedModel, type ReasoningEffort } from "@cherry
 import { AUTO_MODEL, type Settings } from "../store/settings"
 
 // Which model a request runs on, and how long it thinks. The user picks one in the composer
-// (`panels/ModelPicker.tsx`), or leaves it on Auto, the default, which the picker recommends.
+// (`panels/ModelPicker.tsx`), or leaves it on Auto, the default, which the picker recommends and says picks the model
+// and effort, without naming them.
 //
 // Auto runs `AUTO_CHOICE` (`@cherryblossom/ai-models`): Claude Sonnet 5.5 at medium, what Sakura always ran at. It
-// doesn't move up to a frontier model for hard work, since those count 4 credits a token: that is the user's pick.
+// doesn't move up to a frontier model for hard work, since those count 2 to 4 credits a token: that is the user's pick.
 // It is ours rather than the provider's own auto router, which picks from any model unless a plugin narrows it (the
 // proxy refuses plugins, since they can reach past the plan's allow-list), meters by a model known only once it
 // answers, and may switch model between the rounds of one request, writing the prompt cache again each time.
