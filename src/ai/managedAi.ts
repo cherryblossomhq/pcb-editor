@@ -23,8 +23,11 @@ export interface ManagedAiHost {
    * upgrade.
    */
   assistantsUrl?: string
-  /** Each assistant's own steps on that page, by client; one without links to the page. */
-  assistantGuides?: Partial<Record<AssistantClient, string>>
+  /**
+   * The prompt that has a coding agent (Claude Code, Codex, Cursor) connect itself through MCP, which
+   * the notice's "Connect via MCP" copies. Absent, the button links to `assistantsUrl`.
+   */
+  assistantPrompt?: string
   /**
    * What the user's own assistant last did through MCP, live: `listener` gets null until one has
    * connected, then each change. Returns the way to stop. Absent, Sakura's panel shows no status.
@@ -32,7 +35,7 @@ export interface ManagedAiHost {
   watchAssistant?: (listener: (activity: AssistantActivity | null) => void) => () => void
 }
 
-/** The assistants the notice on Free names, each by the setup steps the host has for it. */
+/** The assistants the editor draws by their marks: the chip above Sakura's composer, and the notice on Free. */
 export type AssistantClient = "claude" | "chatgpt" | "claudeCode" | "codex" | "cursor"
 
 /** The user's own assistant as the MCP server last saw it. Times are the host's clock, in ms. */

@@ -120,6 +120,7 @@ interface ComposerProps {
   runningHere: boolean
   onSubmit: () => void
   onStop: () => void
+  /** The plan's models; empty on Free, whose picker shows them all locked. Null hides the picker. */
   models: string[] | null
 }
 
@@ -190,7 +191,7 @@ export function Composer({ draft, onDraft, inputRef, files, placeholder, disable
           }}
         />
         <div className="min-w-0 flex-1" />
-        {models && models.length > 0 && <ModelPicker models={models} disabled={running} />}
+        {models && <ModelPicker models={models} disabled={running} />}
         {runningHere ? (
           <button
             type="button"

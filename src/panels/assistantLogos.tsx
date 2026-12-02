@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 import type { AssistantClient } from "../ai/managedAi"
 
-// The marks of the assistants a user can connect through MCP: the Free plan's notice lists them,
-// and Sakura's panel shows the one connected.
+// The marks of the assistants a user can connect through MCP: the Free plan's notice draws the coding
+// agents' on its "Connect via MCP" button, and Sakura's panel shows the one connected.
 
 const logo = "size-3.5 shrink-0"
 
@@ -24,7 +24,7 @@ const CursorLogo = () => (
   </svg>
 )
 
-/** Each assistant's name and mark, in the order the notice offers them: the chat apps people pay for first, then the coding tools. */
+/** Each assistant's name and mark: the chat apps people pay for first, then the coding tools. */
 export const ASSISTANTS: { id: AssistantClient; name: string; logo: ReactNode }[] = [
   { id: "claude", name: "Claude", logo: <ClaudeLogo /> },
   { id: "chatgpt", name: "ChatGPT", logo: <OpenAiLogo /> },

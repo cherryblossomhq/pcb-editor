@@ -1,4 +1,5 @@
 import {
+  AUTO_CHOICE,
   creditWeightLabel,
   describeManagedModel,
   effortLabel,
@@ -62,8 +63,11 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
   }
   const setEffort = (id: string, effort: ReasoningEffort) => update({ model: id, efforts: { ...efforts, [id]: effort } })
   const autoRuns = autoChoice(models)
-  // Turning Auto off keeps its model, so nothing changes until another is picked.
-  const toggleAuto = () => update({ model: auto ? (autoRuns?.model ?? models[0]) : AUTO_MODEL })
+  // Turning Auto off keeps its model, so nothing changes until another is picked. On Free there is none to keep.
+  const toggleAuto = () => {
+    if (!autoRuns) return
+    update({ model: auto ? autoRuns.model : AUTO_MODEL })
+  }
   const onRowKeyDown = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
     e.preventDefault()
@@ -116,6 +120,7 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
             type="button"
             role="menuitemcheckbox"
             aria-checked={auto}
+            aria-disabled={!autoRuns || undefined}
             onClick={toggleAuto}
             onMouseEnter={() => setShown(AUTO_MODEL)}
             onFocus={() => setShown(AUTO_MODEL)}
@@ -282,6 +287,7 @@ function RecommendedTag() {
 
 function AutoCard({ models }: { models: string[] }) {
   const dearer = models.filter((id) => describeManagedModel(id).creditWeight > 1)
+  const plan = firstPlanWith(AUTO_CHOICE.model)
   return (
     <Card label="Auto details">
       <div className="flex flex-col gap-[3px]">
@@ -292,7 +298,9 @@ function AutoCard({ models }: { models: string[] }) {
         <span className="text-[12.5px] leading-snug text-ink-2">Sakura picks the model and how long it thinks for each message.</span>
       </div>
       <span className="border-t border-line pt-2.5 text-[11.5px] leading-snug text-ink-2">
-        {dearer.length ? (
+        {!models.length ? (
+          `Auto and the models below come with ${plan ? titleCase(plan) : "a paid plan"} and up.`
+        ) : dearer.length ? (
           <>
             For the hardest boards, pick{" "}
             {dearer.map((id, i) => (
