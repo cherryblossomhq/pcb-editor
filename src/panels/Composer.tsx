@@ -111,6 +111,8 @@ interface ComposerProps {
   draft: string
   onDraft: (text: string) => void
   inputRef: RefObject<HTMLTextAreaElement | null>
+  /** The paperclip's file input, for the panel to open it too (a suggestion that attaches a sketch). */
+  pickerRef?: RefObject<HTMLInputElement | null>
   files: ReturnType<typeof useAttachments>
   placeholder: string
   disabled: boolean
@@ -124,8 +126,9 @@ interface ComposerProps {
   models: string[] | null
 }
 
-export function Composer({ draft, onDraft, inputRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models }: ComposerProps) {
-  const picker = useRef<HTMLInputElement>(null)
+export function Composer({ draft, onDraft, inputRef, pickerRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models }: ComposerProps) {
+  const own = useRef<HTMLInputElement>(null)
+  const picker = pickerRef ?? own
   const canSend = (!!draft.trim() || files.ready.length > 0) && !files.reading && !running && !disabled
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

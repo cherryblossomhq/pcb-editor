@@ -5,6 +5,7 @@ import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "
 import type { ChatSummary } from "../store/chats"
 import { activeEntries, useCopilot, type Entry } from "../store/copilotStore"
 import { useProjectStore } from "../store/projectStore"
+import type { CopilotMode } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button, IconButton, useDismiss } from "../ui/controls"
 import { AssistantChip } from "./AssistantChip"
@@ -12,14 +13,9 @@ import { ChatBones, ChatListBones } from "./CopilotSkeleton"
 import { AttachmentChip, carriesFiles, Composer, useAttachments } from "./Composer"
 import { ago } from "./assistantActivity"
 import { ProOffer } from "./ProOffer"
+import { SuggestionCards } from "./SuggestionCards"
+import type { Suggestion } from "./suggestions"
 import { UsageMenu } from "./UsageMenu"
-
-const SUGGESTIONS = [
-  "Add a 3.3 V regulator with input and output caps",
-  "Blink an LED at about 1 Hz with a 555 timer",
-  "Add a BME280 sensor on I2C with pull-up resistors",
-  "Check the design and fix unconnected pins",
-]
 
 /** Why Sakura can't run here, if it can't: no session, a plan without the copilot, or a project shared to view. */
 type Gate = "signin" | "viewer" | Exclude<CopilotAccess, "ready"> | null
@@ -44,6 +40,7 @@ export function CopilotPanel() {
   const [draft, setDraft] = useState(() => (projectId ? (useCopilot.getState().seeds[projectId] ?? "") : ""))
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const pickerRef = useRef<HTMLInputElement>(null)
   const files = useAttachments()
   // A depth, since entering a child fires dragleave on its parent.
   const [dragDepth, setDragDepth] = useState(0)
@@ -122,7 +119,8 @@ export function CopilotPanel() {
     return <div className="flex h-full items-center justify-center p-6 text-ink-3">Open a project to use Sakura.</div>
   }
 
-  const submit = (text = draft) => {
+  // A suggestion sends in its own mode (Ask for a review), leaving the composer's as the user set it.
+  const submit = (text = draft, as?: CopilotMode) => {
     const trimmed = text.trim()
     if ((!trimmed && !files.ready.length) || files.reading || running || opening) return
     // The draft stays (a suggestion becomes it), to send once the plan has Sakura.
@@ -131,7 +129,7 @@ export function CopilotPanel() {
       return setOffer((n) => n + 1)
     }
     if (gate) return
-    send(projectId, trimmed, files.ready)
+    send(projectId, trimmed, files.ready, as)
     setDraft("")
     files.clear()
   }
@@ -227,7 +225,12 @@ export function CopilotPanel() {
           <EmptyState
             gate={blocked}
             unreachable={status === "error"}
-            onPick={submit}
+            onPick={(s) => submit(s.prompt, s.mode)}
+            onAttach={(s) => {
+              // The prompt is about the files: it waits in the composer for them, the paperclip's picker open.
+              setDraft((d) => (d.trim() ? d : s.prompt))
+              pickerRef.current?.click()
+            }}
             recent={<RecentChats projectId={projectId} onPick={pick} onAll={() => setHistoryOpen(true)} />}
           />
         ) : (
@@ -259,6 +262,7 @@ export function CopilotPanel() {
           draft={draft}
           onDraft={setDraft}
           inputRef={inputRef}
+          pickerRef={pickerRef}
           files={files}
           placeholder={placeholder}
           disabled={composerOff || opening}
@@ -456,11 +460,13 @@ function EmptyState({
   gate,
   unreachable,
   onPick,
+  onAttach,
   recent,
 }: {
   gate: Exclude<Gate, "upgrade">
   unreachable: boolean
-  onPick: (s: string) => void
+  onPick: (s: Suggestion) => void
+  onAttach: (s: Suggestion) => void
   recent: ReactNode
 }) {
   return (
@@ -482,20 +488,7 @@ function EmptyState({
           </button>
         </div>
       )}
-      {!gate && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] text-ink-3">Try</span>
-          {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              onClick={() => onPick(s)}
-              className="rounded-[var(--radius-ctl)] border border-line px-2.5 py-2 text-left text-[12.5px] text-ink transition-colors hover:border-brand/40 hover:bg-brand-soft/60"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
+      {!gate && <SuggestionCards onPick={onPick} onAttach={onAttach} />}
     </div>
   )
 }
