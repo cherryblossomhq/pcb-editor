@@ -68,7 +68,6 @@ export function systemMessageFor(project: Project, mode: CopilotMode = "agent"):
 }
 
 export type CopilotEvent =
-  /** The model and effort the request runs on, before anything else. */
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string; input: unknown }
   | { type: "tool_end"; id: string; name: string; summary: string; isError: boolean; changed: boolean }
