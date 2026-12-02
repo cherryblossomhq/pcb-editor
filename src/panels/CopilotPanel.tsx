@@ -11,7 +11,7 @@ import { AssistantChip } from "./AssistantChip"
 import { ChatBones, ChatListBones } from "./CopilotSkeleton"
 import { AttachmentChip, carriesFiles, Composer, useAttachments } from "./Composer"
 import { ago } from "./assistantActivity"
-import { OwnAiNotice } from "./OwnAiNotice"
+import { ProOffer } from "./ProOffer"
 import { UsageMenu } from "./UsageMenu"
 
 const SUGGESTIONS = [
@@ -63,11 +63,15 @@ export function CopilotPanel() {
   const access = account ? copilotAccess(account) : null
   const viewer = useProjectStore((s) => s.role === "viewer")
   const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
-  // Free keeps the whole panel, the composer included, so Sakura reads as it does on Pro; sending is what
-  // brings up the upgrade (`nudge`), never a request. Signed out, viewing, or a plan Sakura isn't enabled on,
-  // the composer is off.
-  const composerOff = !!gate && gate !== "upgrade"
-  const [nudge, setNudge] = useState(0)
+  // What stops Sakura outright, with a notice and the composer off: signed out, viewing, or a plan Sakura isn't
+  // enabled on. Free isn't one: its panel is Pro's, and a send opens the Pro offer over the composer, never a request.
+  const blocked = gate === "upgrade" ? null : gate
+  const composerOff = !!blocked
+  // The sends the offer answers; 0 is closed.
+  const [offer, setOffer] = useState(0)
+  const offerOpen = gate === "upgrade" && offer > 0
+  const composerRef = useRef<HTMLDivElement>(null)
+  useDismiss(composerRef, offerOpen, () => setOffer(0))
 
   // The panel mounts only when it is asked for (its pill, ⌃L, a hand-off, Clean up with AI), so the
   // next thing is to type. The account may have been asked before the session was there (Clean up
@@ -107,11 +111,6 @@ export function CopilotPanel() {
     if (el) el.scrollTop = el.scrollHeight
   }, [entries, waiting])
 
-  // A send on Free brings the offer into view.
-  useEffect(() => {
-    if (nudge) scrollRef.current?.querySelector("[data-plan-offer]")?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-  }, [nudge])
-
   useEffect(() => {
     const el = inputRef.current
     if (!el) return
@@ -126,8 +125,11 @@ export function CopilotPanel() {
   const submit = (text = draft) => {
     const trimmed = text.trim()
     if ((!trimmed && !files.ready.length) || files.reading || running || opening) return
-    // The draft stays, to send once the plan has Sakura.
-    if (gate === "upgrade") return setNudge((n) => n + 1)
+    // The draft stays (a suggestion becomes it), to send once the plan has Sakura.
+    if (gate === "upgrade") {
+      setDraft(text)
+      return setOffer((n) => n + 1)
+    }
     if (gate) return
     send(projectId, trimmed, files.ready)
     setDraft("")
@@ -223,8 +225,7 @@ export function CopilotPanel() {
           <ChatBones />
         ) : entries.length === 0 ? (
           <EmptyState
-            gate={gate}
-            nudge={nudge}
+            gate={blocked}
             unreachable={status === "error"}
             onPick={submit}
             recent={<RecentChats projectId={projectId} onPick={pick} onAll={() => setHistoryOpen(true)} />}
@@ -240,13 +241,14 @@ export function CopilotPanel() {
                 Thinking
               </div>
             )}
-            {/* A plan that lost Sakura mid-conversation (a refusal reloads it) says why under the thread. */}
-            {planGated && gate && !running && <GateNotice gate={gate} nudge={nudge} />}
+            {/* A plan Sakura was turned off on mid-conversation says why under the thread; Free's offer comes on a send. */}
+            {planGated && blocked && !running && <GateNotice gate={blocked} />}
           </div>
         )}
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-2.5 pt-2">
+      <div ref={composerRef} className="relative flex shrink-0 flex-col gap-2 px-3 pb-2.5 pt-2">
+        {offerOpen && <ProOffer sends={offer} onClose={() => setOffer(0)} />}
         <AssistantChip projectId={projectId} />
         {files.notice && (
           <p role="status" className="px-1 text-[11.5px] text-danger">
@@ -425,7 +427,7 @@ function Notice({ title, children, action }: { title: string; children: ReactNod
   )
 }
 
-function GateNotice({ gate, nudge = 0 }: { gate: Exclude<Gate, null>; nudge?: number }) {
+function GateNotice({ gate }: { gate: Exclude<Gate, null | "upgrade"> }) {
   const host = managedAiHost()
   if (gate === "viewer") {
     return <Notice title="This project is shared with you to view">Sakura changes the board, so it works on projects you can edit. Ask the owner for edit access.</Notice>
@@ -447,40 +449,16 @@ function GateNotice({ gate, nudge = 0 }: { gate: Exclude<Gate, null>; nudge?: nu
       </Notice>
     )
   }
-  if (gate === "upgrade") {
-    return (
-      <div className="flex flex-col gap-2.5">
-        {/* Keyed by the sends it answers, so each one shakes it again. */}
-        <div key={nudge} data-plan-offer className={nudge ? "animate-nudge motion-reduce:animate-none" : undefined}>
-          <Notice title="Sakura is included from the Pro plan up" action={<LinkButton href={host?.upgradeUrl}>Upgrade to Pro</LinkButton>}>
-            The Free plan is the whole editor, by hand. Upgrade to design with Sakura.
-          </Notice>
-        </div>
-        {host?.assistantsUrl && (
-          <>
-            <div className="flex items-center gap-2 text-[11px] text-ink-3" aria-hidden>
-              <span className="h-px flex-1 bg-line" />
-              or
-              <span className="h-px flex-1 bg-line" />
-            </div>
-            <OwnAiNotice page={host.assistantsUrl} prompt={host.assistantPrompt} />
-          </>
-        )}
-      </div>
-    )
-  }
   return <Notice title="Sakura isn't enabled for your account yet">Your boards are still here to edit by hand and export.</Notice>
 }
 
 function EmptyState({
   gate,
-  nudge,
   unreachable,
   onPick,
   recent,
 }: {
-  gate: Gate
-  nudge: number
+  gate: Exclude<Gate, "upgrade">
   unreachable: boolean
   onPick: (s: string) => void
   recent: ReactNode
@@ -493,7 +471,7 @@ function EmptyState({
           Describe a circuit or a change. Sakura picks parts, creates the ones the library doesn't have, places them and wires them up.
         </p>
       </div>
-      {gate && <GateNotice gate={gate} nudge={nudge} />}
+      {gate && <GateNotice gate={gate} />}
       {recent}
       {!gate && unreachable && (
         <div className="flex items-center gap-2 rounded-[var(--radius-ctl)] bg-danger-soft px-2.5 py-2 text-[12px] text-danger">

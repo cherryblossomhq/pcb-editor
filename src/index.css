@@ -57,7 +57,7 @@
 
   --animate-fade-in: fade-in 180ms ease-out;
   --animate-pop-in: pop-in 140ms ease-out;
-  --animate-nudge: nudge 320ms ease-out;
+  --animate-shine: shine 1.3s ease-out 120ms both;
 
   @keyframes fade-in {
     from {
@@ -70,15 +70,12 @@
       transform: scale(0.97);
     }
   }
-  @keyframes nudge {
-    25% {
-      transform: translateX(-3px);
+  @keyframes shine {
+    from {
+      transform: translateX(-120%);
     }
-    50% {
-      transform: translateX(3px);
-    }
-    75% {
-      transform: translateX(-1.5px);
+    to {
+      transform: translateX(120%);
     }
   }
 }

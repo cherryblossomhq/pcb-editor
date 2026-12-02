@@ -25,7 +25,7 @@ export interface ManagedAiHost {
   assistantsUrl?: string
   /**
    * The prompt that has a coding agent (Claude Code, Codex, Cursor) connect itself through MCP, which
-   * the notice's "Connect via MCP" copies. Absent, the button links to `assistantsUrl`.
+   * the Free offer's "Connect via MCP" copies. Absent, the button links to `assistantsUrl`.
    */
   assistantPrompt?: string
   /**

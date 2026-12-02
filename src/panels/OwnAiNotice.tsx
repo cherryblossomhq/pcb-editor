@@ -3,9 +3,9 @@ import { useEffect, useState, type ReactNode } from "react"
 import type { AssistantClient } from "../ai/managedAi"
 import { ASSISTANTS } from "./assistantLogos"
 
-// What a plan without Sakura is offered beside the upgrade: the user's own assistant, through the
-// MCP server every plan has. Its model runs on the user's subscription, so it costs us no credit and
-// Free keeps it. One button, the website's "Connect via MCP": it copies the prompt that has a coding
+// What a plan without Sakura is offered under the upgrade (`ProOffer`), smaller: the user's own assistant,
+// through the MCP server every plan has. Its model runs on the user's subscription, so it costs us no credit
+// and Free keeps it. One button, the website's "Connect via MCP": it copies the prompt that has a coding
 // agent install the plugin itself (the host's), and "How it works" is the page with every client's steps.
 
 /** The coding agents the prompt is for, in the website's order. */
@@ -16,19 +16,19 @@ const COPIED_MS = 3000
 
 export function OwnAiNotice({ page, prompt }: { page: string; prompt?: string }) {
   return (
-    <section aria-label="Bring your own AI" className="rounded-[var(--radius-panel)] border border-line p-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-ok">Free on every plan</p>
-      <h3 className="mt-1 font-medium leading-[1.3] text-ink">Use the Claude or ChatGPT you already pay for</h3>
+    <section aria-label="Bring your own AI" className="px-4 pb-3.5 pt-3">
+      <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ok">Or free, on every plan</p>
+      <h3 className="mt-0.5 text-[12.5px] font-medium leading-[1.3] text-ink">Use the Claude or ChatGPT you already pay for</h3>
       <ConnectViaMcp prompt={prompt} page={page} />
     </section>
   )
 }
 
 const PILL =
-  "inline-flex h-8 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3 text-[12.5px] font-medium text-ink transition-colors hover:border-brand/40 hover:bg-brand-soft/60"
+  "inline-flex h-7 items-center gap-2 rounded-full border border-line bg-surface pl-1 pr-2.5 text-[12px] font-medium text-ink transition-colors hover:border-brand/40 hover:bg-brand-soft/60"
 
 /** The button, and "How it works" at the row's end. */
-const ROW = "mt-2.5 flex items-center gap-2"
+const ROW = "mt-2 flex flex-wrap items-center gap-2"
 
 /** The marks of the agents the prompt is for, overlapping, each in a disc. */
 function Marks() {
