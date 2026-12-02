@@ -147,7 +147,8 @@ export interface AppProps {
   /**
    * The first-time tips: three cards, the first time a project opens in this browser, on placing a
    * part, wiring and Sakura (`panels/FirstTips.tsx`). Off when absent, as in the harness unless asked
-   * (`?tips`), so its other tests never meet a card. The Settings menu's Show tips works either way.
+   * (`?tips`), so its other tests never meet a card, and not on a visit that hands Sakura an
+   * `initialPrompt`. The Settings menu's Show tips works either way.
    */
   tips?: boolean
   /**
@@ -197,7 +198,8 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
   connectPartModels(partModels)
   connectFeedback(feedback)
   connectFabQuotes(fabQuotes)
-  connectTips(tips)
+  // Not over a request handed to Sakura: that visit is about her, and the tips wait for the next one.
+  connectTips(tips && !initialPrompt?.trim())
   projectsUrl = account?.projectsUrl
   basePath = base
 
