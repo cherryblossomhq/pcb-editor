@@ -48,7 +48,6 @@ export function CopilotSkeleton() {
         </div>
       </div>
       <div className="flex-1" />
-      {/* The composer: the message box, and under it the mode, the paperclip, the model and Send. */}
       <div className="shrink-0 px-3 pb-2.5 pt-2">
         <div className="rounded-[12px] border border-line px-2 pb-1.5 pt-2">
           <Bone className="ml-1 h-2.5 w-40 max-w-full" />

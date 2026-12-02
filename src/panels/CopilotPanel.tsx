@@ -45,7 +45,7 @@ export function CopilotPanel() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const files = useAttachments()
-  // Files dragged over the panel: a drop anywhere on it attaches them. Counted, since entering a child leaves its parent.
+  // A depth, since entering a child fires dragleave on its parent.
   const [dragDepth, setDragDepth] = useState(0)
 
   useEffect(() => {
@@ -148,7 +148,7 @@ export function CopilotPanel() {
     },
     onDragOver: (e: DragEvent) => {
       if (!carriesFiles(e.dataTransfer)) return
-      // Taken here, so the browser doesn't open the file in place of the editor.
+      // Otherwise the browser opens the file in place of the editor.
       e.preventDefault()
       e.dataTransfer.dropEffect = takesFiles ? "copy" : "none"
     },

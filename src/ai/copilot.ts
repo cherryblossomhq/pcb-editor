@@ -56,7 +56,7 @@ const SYSTEM_MESSAGE: Extract<ChatMessage, { role: "system" }> = {
 /**
  * The system message for a design: the static prompt as it always was (the same bytes, so its cache
  * holds), and after it a note about units when the design has parts that need it, and a note about KiCad's net names
- * when the design came from KiCad; in Ask, the note that says it only reads.
+ * when the design came from KiCad.
  */
 export function systemMessageFor(project: Project, mode: CopilotMode = "agent"): Extract<ChatMessage, { role: "system" }> {
   const notes = [...designNotes(project), ...(mode === "ask" ? [ASK_NOTE] : [])]
@@ -143,9 +143,8 @@ export interface RunOptions {
   tools?: ToolSet
   /** The chat this request belongs to (`store/chats.ts`), whose conversation it continues; the open project's id when absent. */
   chat?: string
-  /** Agent (the default) edits the project; Ask only reads it (`askMode.ts`). A request's own tool set is always Agent. */
+  /** Ignored with `tools`: a request's own tool set always runs in Agent. */
   mode?: CopilotMode
-  /** Files the user attached to the message (`attachments.ts`). */
   attachments?: Attachment[]
 }
 
@@ -191,7 +190,6 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   }
   const startLength = history.length
   history.push({ role: "user", content: prompt.trim() ? prompt : attachedOnlyPrompt(attachments.length) })
-  // The files go right after, in a message of their own; their pictures stay for the whole request.
   const attached = attachments.length ? attachmentMessage(attachments) : undefined
   if (attached) history.push(attached)
   const added = history.length - startLength
@@ -287,7 +285,6 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           reason = "The sheet was edited while Sakura worked, so this change was not applied."
           failed = true
         } else if ("error" in parsed) reason = parsed.error
-        // Ask reads only: a tool it wasn't offered is refused before it runs.
         else if (mode === "ask" && !ASK_TOOL_NAMES.has(name)) reason = ASK_REFUSAL
         // A request's own tool set has its own way to stop (`halt`), which counts every call that
         // fails; refusing a repeat before it runs would hide it from that count.
@@ -342,7 +339,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
         if (outcome.images?.length && !outcome.isError) pictures.push(...outcome.images)
         let changed = outcome.base !== null && outcome.project !== outcome.base
         if (changed && mode === "ask") {
-          // A tool that reads changed something after all: in Ask nothing is kept.
+          // A reading tool changed something anyway: Ask keeps nothing.
           changed = false
           outcome.result = `Error: ${ASK_REFUSAL}`
           outcome.summary = "Not applied: Sakura is in Ask mode"

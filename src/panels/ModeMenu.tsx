@@ -10,7 +10,6 @@ const MODES: { mode: CopilotMode; label: string; hint: string; Icon: ComponentTy
   { mode: "ask", label: "Ask", hint: "Answers about the design and changes nothing", Icon: MessageCircleQuestion },
 ]
 
-/** Agent or Ask, at the start of the composer's row: what Sakura may do with the next message (`ai/askMode.ts`). */
 export function ModeMenu({ disabled }: { disabled: boolean }) {
   const mode = useUi((s) => s.settings.mode)
   const [open, setOpen] = useState(false)
@@ -29,7 +28,7 @@ export function ModeMenu({ disabled }: { disabled: boolean }) {
   }
   const { label, Icon } = MODES.find((m) => m.mode === mode) ?? MODES[0]
   return (
-    // Not positioned: the list opens above the message box, from its left edge.
+    // Not `relative`: the list anchors to the message box.
     <div ref={ref}>
       <button
         ref={trigger}

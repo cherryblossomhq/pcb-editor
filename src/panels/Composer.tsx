@@ -14,7 +14,6 @@ import { Tooltip } from "../ui/Tooltip"
 import { ModeMenu } from "./ModeMenu"
 import { ModelPicker } from "./ModelPicker"
 
-/** A file in the message box: being read, read, or refused with why. */
 export interface PendingAttachment extends AttachmentInfo {
   id: string
   status: "reading" | "ready" | "error"
@@ -22,11 +21,10 @@ export interface PendingAttachment extends AttachmentInfo {
   error?: string
 }
 
-/** The files attached to the message being written: added from the paperclip, a drop or a paste, each read as it comes. */
 export function useAttachments() {
   const [pending, setPending] = useState<PendingAttachment[]>([])
   const [notice, setNotice] = useState<string | null>(null)
-  // What is attached now, for counting files added together before React has drawn the first.
+  // Counts files added together before React has re-rendered.
   const current = useRef<PendingAttachment[]>([])
   const change = useCallback((fn: (list: PendingAttachment[]) => PendingAttachment[]) => {
     current.current = fn(current.current)
@@ -74,10 +72,8 @@ export function useAttachments() {
   return { pending, ready, reading, notice, add, remove, clear }
 }
 
-/** Whether a drag carries files, which the panel takes as attachments. */
 export const carriesFiles = (data: DataTransfer | null) => !!data && [...data.types].includes("Files")
 
-/** A file as a chip: its picture or an icon, its name, and what was left out of it. */
 export function AttachmentChip({ file, onRemove }: { file: AttachmentInfo & { status?: PendingAttachment["status"]; error?: string }; onRemove?: () => void }) {
   const failed = file.status === "error"
   const why = failed ? file.error : file.note ? `Sakura reads ${file.note}.` : undefined
@@ -117,24 +113,16 @@ interface ComposerProps {
   inputRef: RefObject<HTMLTextAreaElement | null>
   files: ReturnType<typeof useAttachments>
   placeholder: string
-  /** Signed out, a plan without Sakura, a view-only project, a chat still loading. */
   disabled: boolean
-  /** Files are being dragged over the panel. */
   dragging: boolean
   /** A request runs, here or in another chat. */
   running: boolean
-  /** The request running is this chat's: Stop instead of Send. */
   runningHere: boolean
   onSubmit: () => void
   onStop: () => void
-  /** The plan's models, when it has Sakura. */
   models: string[] | null
 }
 
-/**
- * Sakura's message box: what to ask, the files attached to it, and under it Agent or Ask, the paperclip, the model and
- * Send. Enter sends, Shift+Enter is a new line. Files come from the paperclip, a drop anywhere on the panel or a paste.
- */
 export function Composer({ draft, onDraft, inputRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null)
   const canSend = (!!draft.trim() || files.ready.length > 0) && !files.reading && !running && !disabled
@@ -145,7 +133,7 @@ export function Composer({ draft, onDraft, inputRef, files, placeholder, disable
       if (canSend) onSubmit()
     }
   }
-  // A pasted picture (a screenshot) is attached; pasted text is typed as ever.
+  // Pasted text still types when the clipboard also carries files.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = [...e.clipboardData.files]
     if (!pasted.length) return

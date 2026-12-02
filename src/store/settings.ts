@@ -40,19 +40,15 @@ export interface ExportModelSettings {
 /** Preferences for this browser. Projects are not here: see `storage.ts`. */
 const SETTINGS_KEY = "cherryblossom:editor:settings"
 
-/** What Sakura may do with a request: Agent edits the project, Ask only reads it (`ai/askMode.ts`). */
 export type CopilotMode = "agent" | "ask"
 export const COPILOT_MODES: CopilotMode[] = ["agent", "ask"]
 
-/** The copilot's model setting that picks one for each request (`ai/modelChoice.ts`). */
 export const AUTO_MODEL = "auto"
 
 export interface Settings {
-  /** Copilot model: `AUTO_MODEL`, or one chosen from the plan's, used while the plan still has it (Auto otherwise). */
+  /** `AUTO_MODEL`, or a model used while the plan still has it. */
   model: string
-  /** The reasoning effort picked for each model, by id; a model without one runs at its own default (`defaultEffort`). */
   efforts: Record<string, ReasoningEffort>
-  /** Agent or Ask, as the composer's mode button was last set. */
   mode: CopilotMode
   /** Unit lengths are shown and typed in across the Inspector; documents always store millimetres. */
   units: LengthUnit
@@ -102,7 +98,7 @@ const oneOf = <T extends string>(v: unknown, of: T[], fallback: T): T => (of.inc
 export function loadSettings(): Settings {
   const stored = read<Record<string, unknown>>(SETTINGS_KEY)
   const settings: Settings = {
-    // Unset (stored as null before Auto) is Auto; a model the user picked stays picked.
+    // Stored as null before Auto existed.
     model: typeof stored?.model === "string" && stored.model ? stored.model : AUTO_MODEL,
     efforts: effortsOf(stored?.efforts),
     mode: oneOf(stored?.mode, COPILOT_MODES, DEFAULT_SETTINGS.mode),

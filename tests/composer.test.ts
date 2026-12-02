@@ -10,8 +10,6 @@ import { OMITTED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
 import { AUTO_MODEL, DEFAULT_SETTINGS, loadSettings } from "../src/store/settings"
 import type { Entry } from "../src/store/copilotStore"
 
-// The composer's parts that aren't drawing: Auto's pick, the files attached to a message, and how a chat keeps them.
-
 // Placeholders around Auto's own model, so the tests don't name the roster's.
 const MODELS = ["vendor/first", AUTO_CHOICE.model, "vendor/strong"]
 
@@ -74,7 +72,7 @@ describe("attachments", () => {
     pruneImages(history, 2, undefined, attached)
     const images = (m: ChatMessage) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0)
     expect(history.map(images)).toEqual([0, 3, 0, 1, 1])
-    // Without the pin, the oldest go first, the user's among them.
+    // Unpinned, the user's picture is the oldest and goes first.
     const unpinned: ChatMessage[] = [{ role: "user", content: "build this" }, attachmentMessage([{ name: "p.png", kind: "image", image: picture(100) }]), pictureMessage([picture(100)]), pictureMessage([picture(100)])]
     pruneImages(unpinned, 2)
     expect(unpinned.map(images)).toEqual([0, 0, 1, 1])
@@ -94,7 +92,6 @@ describe("attachments", () => {
     const { messages } = compactHistory(history)
     const parts = messages[1].content as { type: string; text: string }[]
     expect(parts[1].text).toBe("[The file spec.txt the user attached earlier, left out to keep the chat small. Ask the user to attach it again if you need it.]")
-    // The latest requests keep theirs.
     const recent: ChatMessage[] = [{ role: "user", content: "use this spec" }, file, { role: "assistant", content: "Done." }]
     expect(compactHistory(recent).messages).toBe(recent)
   })
@@ -116,7 +113,7 @@ describe("attachments", () => {
       ] satisfies ChatMessage[],
     }
     const parts = serializeChat(entries, conversation)
-    // A header and one request: the files' message stays with the message it came with.
+    // A header and one request.
     expect(parts).toHaveLength(2)
     expect(parts[1]).not.toContain("base64")
     const read = parseChat(parts)!

@@ -17,7 +17,6 @@ import { useUi } from "../store/uiStore"
 import { useDismiss } from "../ui/controls"
 import { onMenuKeyDown } from "../ui/menuKeys"
 
-/** What each effort does, under the effort control. */
 const EFFORT_HINTS: Record<ReasoningEffort, string> = {
   low: "Low thinks briefly before each step. Quickest, for questions and small edits.",
   medium: "Medium thinks before each step. Right for most edits.",
@@ -26,18 +25,11 @@ const EFFORT_HINTS: Record<ReasoningEffort, string> = {
 
 const titleCase = (plan: string) => plan[0].toUpperCase() + plan.slice(1)
 
-/**
- * The model Sakura runs on and how long it thinks, in the composer beside Send. Auto, the default and recommended, picks
- * both (`ai/modelChoice.ts`), and doesn't name what it picks; under it the plan's models by their own names, each with the effort it runs at, and,
- * locked, the roster's models the plan doesn't have, each with the first plan that does (`firstPlanWith`) and linking to
- * the host's plans. Beside the list, a card for the model under the pointer: what it is for, its effort to pick, how it
- * compares, what it costs and which plans have it. ← and → change a model's effort from the keyboard.
- */
+/** Auto never names the model it runs. */
 export function ModelPicker({ models, disabled }: { models: string[]; disabled: boolean }) {
   const setting = useUi((s) => s.settings.model)
   const efforts = useUi((s) => s.settings.efforts)
   const [open, setOpen] = useState(false)
-  /** The model the card describes: the one under the pointer or the focus, or Auto's. */
   const [shown, setShown] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -47,15 +39,14 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
   const auto = setting === AUTO_MODEL || !models.includes(setting)
   const current = auto ? null : setting
 
-  // Opened, the chosen row has the focus, so the arrow keys start from it, and the card shows it.
   useEffect(() => {
     if (!open) return
     setShown(current ?? AUTO_MODEL)
     menu.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus()
-    // Only on opening: what is chosen while it is open moves the focus itself.
+    // Only on opening: a pick while open moves the focus itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
-  // A request running closes it: the model can't change mid-request.
+  // The model can't change mid-request.
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
@@ -71,7 +62,7 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
   }
   const setEffort = (id: string, effort: ReasoningEffort) => update({ model: id, efforts: { ...efforts, [id]: effort } })
   const autoRuns = autoChoice(models)
-  // Off, Auto leaves its own model picked, so turning it off changes nothing until another is picked.
+  // Turning Auto off keeps its model, so nothing changes until another is picked.
   const toggleAuto = () => update({ model: auto ? (autoRuns?.model ?? models[0]) : AUTO_MODEL })
   const onRowKeyDown = (id: string) => (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
@@ -88,7 +79,7 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
   const upgradeUrl = managedAiHost()?.upgradeUrl
   const effort = current ? effortFor({ efforts }, current) : null
   return (
-    // Not positioned: the list opens above the message box, from its right edge, and the card beside the list.
+    // Not `relative`: the list anchors to the message box.
     <div ref={ref} className="min-w-0">
       <button
         ref={trigger}
@@ -207,7 +198,6 @@ export function ModelPicker({ models, disabled }: { models: string[]; disabled: 
 
 const ROW = "flex w-full items-center gap-2 rounded-[6px] px-2 text-left outline-none"
 
-/** The card beside the list: positioned on the list's right, over the canvas. */
 function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div
@@ -220,7 +210,6 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** What a model is for, its effort to pick (not for a model the plan lacks), how it compares, its cost and plans. */
 function ModelCard({ id, effort, onEffort }: { id: string; effort: ReasoningEffort | null; onEffort: (effort: ReasoningEffort) => void }) {
   const model = describeManagedModel(id)
   const plans = plansWithModel(id)
@@ -287,12 +276,10 @@ function Bars({ label, value }: { label: string; value: number }) {
   )
 }
 
-/** The tag on Auto: the pick for most work. */
 function RecommendedTag() {
   return <span className="rounded-full bg-select-soft px-1.5 py-px text-[10.5px] font-medium text-select">Recommended</span>
 }
 
-/** What Auto does, and where the dearer models are. */
 function AutoCard({ models }: { models: string[] }) {
   const dearer = models.filter((id) => describeManagedModel(id).creditWeight > 1)
   return (

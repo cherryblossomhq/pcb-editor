@@ -67,7 +67,7 @@ interface Request {
 const encoder = new TextEncoder()
 const bytes = (text: string) => encoder.encode(text).byteLength
 
-/** What a chat is listed as: its first request, on one line; the first file sent with it when nothing was typed. */
+/** What a chat is listed as: its first request, on one line. */
 export function chatTitle(entries: Entry[]): string {
   const first = entries.find((e) => e.kind === "user")
   const line = first?.kind === "user" ? first.text.replace(/\s+/g, " ").trim() || (first.attachments?.[0]?.name ?? "") : ""
@@ -136,7 +136,7 @@ function storedMessages(messages: ChatMessage[]): ChatMessage[] {
 export function serializeChat(entries: Entry[], conversation: ChatConversation, max = MAX_CHAT_FILE_BYTES): string[] {
   const shown = byRequest(
     entries.map(({ id: _, ...entry }): StoredEntry =>
-      // A file's thumbnail is this tab's: the file isn't kept, nor its picture.
+      // Thumbnails are this tab's only.
       entry.kind === "user" && entry.attachments ? { ...entry, attachments: entry.attachments.map(({ preview: _p, ...a }) => a) } : entry,
     ),
     (e) => e.kind === "user",
@@ -204,7 +204,6 @@ export function parseChat(parts: string[]): ChatContents | null {
     .map((stored, i): Entry => {
       const e = { ...stored, id: i + 1 } as Entry
       if (e.kind === "tool" && e.status === "running") return { ...e, status: "error" }
-      // The files sent with a message, by name: anything else in their place is left out.
       if (e.kind === "user" && e.attachments !== undefined) {
         const files = Array.isArray(e.attachments) ? e.attachments.filter((a) => isRecord(a) && typeof a.name === "string" && typeof a.kind === "string") : []
         const { attachments: _, ...rest } = e

@@ -53,9 +53,8 @@ export const countImages = (history: ChatMessage[]) =>
  * left holding a history the proxy refuses. A picture rides along in every later request, so
  * left alone each would cost its tokens again each round.
  *
- * `pinned` is the message carrying the pictures the user attached to the request under way: they
- * are kept first, outside `keep` (which counts `look`'s), so the picture a request works from isn't
- * taken away by the first look; they still count toward the proxy's budget.
+ * `pinned` carries the pictures the user attached to the current request: kept outside `keep`
+ * (which counts `look`'s) so the first look can't push them out, but counted toward the budget.
  *
  * Only the oldest pictures change, and a message is replaced only when one of its pictures goes,
  * so everything before the first dropped picture is sent exactly as it was before and the

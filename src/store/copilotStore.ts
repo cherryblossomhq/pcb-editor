@@ -16,7 +16,6 @@ import type { CopilotMode } from "./settings"
 import { useUi } from "./uiStore"
 
 export type Entry =
-  /** `attachments`: the files sent with it, by name (their pictures' thumbnails for this tab only). */
   | { kind: "user"; id: number; text: string; attachments?: AttachmentInfo[] }
   | { kind: "assistant"; id: number; text: string }
   | { kind: "tool"; id: number; toolId: string; label: string; status: "running" | "ok" | "error"; changed: boolean }
@@ -61,7 +60,6 @@ interface CopilotState {
   takeSeed: (projectId: string) => void
   /** Which step of Clean up with AI is running, if one is. */
   cleanup: "planning" | "applying" | null
-  /** Send a message, with the files attached to it, in the mode the composer is set to unless another is given. */
   send: (projectId: string, text: string, attachments?: Attachment[], mode?: CopilotMode) => void
   /** Clean up with AI: Sakura proposes blocks and the panel asks for the user's word (`applyPlan`). */
   startCleanup: (projectId: string) => void
@@ -410,7 +408,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
   }
 })
 
-/** Show the copilot and send it a request for the open project, to act on (Agent, whatever the composer is set to). False when it is busy. */
+/** Show the copilot and send it a request for the open project. False when it is busy. */
 export function askCopilot(text: string): boolean {
   const projectId = useProjectStore.getState().project?.id
   const { runningProject, opening, active } = useCopilot.getState()
