@@ -152,7 +152,7 @@ export function LibraryPanel() {
         }}
       />
       <div className="px-3 pb-2 pt-2.5">
-        <label className="relative block">
+        <label className="relative block" data-tip="parts">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
           <input
             className="field h-8 pl-8 pr-7"

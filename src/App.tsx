@@ -14,6 +14,7 @@ import { connectFeedback, type FeedbackSink } from "./store/feedback"
 import { browserModelFiles, connectModelFiles, type ModelFileStore } from "./store/modelFiles"
 import { connectPartModels, type PartModelSource } from "./store/partModels"
 import { browserPresence } from "./store/presence"
+import { connectTips } from "./store/tips"
 import { localSharing } from "./store/sharing"
 import { connectProjectStorage, settleSaves, useProjectStore } from "./store/projectStore"
 import { browserProjectStorage, movedProjectId, moveBrowserProjects, openStoredProject, projectRecord, type ProjectStorage } from "./store/storage"
@@ -144,6 +145,12 @@ export interface AppProps {
    */
   fabQuotes?: FabQuoteSource
   /**
+   * The first-time tips: three cards, the first time a project opens in this browser, on placing a
+   * part, wiring and Sakura (`panels/FirstTips.tsx`). Off when absent, as in the harness unless asked
+   * (`?tips`), so its other tests never meet a card. The Settings menu's Show tips works either way.
+   */
+  tips?: boolean
+  /**
    * Where the host mounts the editor, with no trailing slash: the editor's own dashboard is this
    * path and a project is `<basePath>/p/<id>`, so the host serves both. The site's root when absent.
    */
@@ -160,7 +167,7 @@ let promptHandled = false
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "missing" } | { state: "failed"; message: string }
 
-export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, modelFiles, partModels, account, feedback, fabQuotes, basePath: base = "" }: AppProps) {
+export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, modelFiles, partModels, account, feedback, fabQuotes, tips = false, basePath: base = "" }: AppProps) {
   // During render rather than in an effect: the copilot panel's effects run before this
   // component's, and its first account fetch needs the host's token already. Only when the
   // prop changes, so a host installed through the development hook isn't undone by a re-render.
@@ -190,6 +197,7 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
   connectPartModels(partModels)
   connectFeedback(feedback)
   connectFabQuotes(fabQuotes)
+  connectTips(tips)
   projectsUrl = account?.projectsUrl
   basePath = base
 

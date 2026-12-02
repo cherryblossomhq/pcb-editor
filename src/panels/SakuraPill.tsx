@@ -12,6 +12,7 @@ export function SakuraPill() {
     <button
       onClick={() => useUi.getState().setCopilotOpen(true)}
       aria-label="Ask Sakura"
+      data-tip="sakura"
       className="group pointer-events-auto flex h-11 items-center gap-2.5 rounded-full border border-line bg-surface pl-3.5 pr-4 shadow-float transition hover:-translate-y-px hover:border-ink-3 sm:pr-1.5"
     >
       <Sparkles size={16} className="text-brand" />

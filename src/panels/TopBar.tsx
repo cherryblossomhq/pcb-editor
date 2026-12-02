@@ -4,6 +4,7 @@ import { goHome } from "../App"
 import { useEditorAccount } from "../store/account"
 import { isShown, useDock } from "../store/dock"
 import { stopFollowing, usePresence } from "../store/presence"
+import { tipsApi } from "../store/tips"
 import { projectApi, projectStorage, useProjectStore } from "../store/projectStore"
 import { uiApi, useUi, type View } from "../store/uiStore"
 import { IconButton, Segmented } from "../ui/controls"
@@ -142,7 +143,18 @@ export function TopBar() {
         </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
         {canShare && <ShareButton onClick={() => setSharing(true)} />}
-        <SettingsMenu onShortcuts={() => uiApi().setShortcutsOpen(true)} />
+        <SettingsMenu
+          onShortcuts={() => uiApi().setShortcutsOpen(true)}
+          // The tips are about the schematic, and a viewer can do none of it.
+          onTips={
+            viewer
+              ? undefined
+              : () => {
+                  uiApi().setView("schematic")
+                  tipsApi.start()
+                }
+          }
+        />
         <AccountMenu />
       </div>
       {sharing && <ShareDialog onClose={() => setSharing(false)} />}

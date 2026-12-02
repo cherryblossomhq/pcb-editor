@@ -1,4 +1,4 @@
-import { Keyboard, MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon } from "lucide-react"
+import { Keyboard, Lightbulb, MessageSquareText, Monitor, Moon, Settings, Sun, SunMoon } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
 import { useTheme, type ThemePref } from "../store/themeStore"
 import { IconButton, Kbd, useDismiss } from "../ui/controls"
@@ -14,11 +14,11 @@ const THEMES: { pref: ThemePref; name: string; icon: ReactNode }[] = [
 const ROW = "flex h-8 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-ink hover:bg-chrome"
 
 /**
- * The gear at the top bar's right: the theme (System, Light or Dark), Keyboard shortcuts (in the
- * editor, which passes `onShortcuts`) and Send feedback (where the host takes it), whose form opens
- * under the gear.
+ * The gear at the top bar's right: the theme (System, Light or Dark), Keyboard shortcuts and Show
+ * tips (in the editor, which passes `onShortcuts` and `onTips`) and Send feedback (where the host
+ * takes it), whose form opens under the gear.
  */
-export function SettingsMenu({ onShortcuts }: { onShortcuts?: () => void }) {
+export function SettingsMenu({ onShortcuts, onTips }: { onShortcuts?: () => void; onTips?: () => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, open, () => setOpen(false))
@@ -57,7 +57,7 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts?: () => void }) {
               ))}
             </div>
           </div>
-          {(onShortcuts || feedback.available) && <div role="separator" className="mx-1 my-1 h-px bg-line" />}
+          {(onShortcuts || onTips || feedback.available) && <div role="separator" className="mx-1 my-1 h-px bg-line" />}
           {onShortcuts && (
             <button
               type="button"
@@ -76,6 +76,22 @@ export function SettingsMenu({ onShortcuts }: { onShortcuts?: () => void }) {
               <span aria-hidden className="flex">
                 <Kbd>?</Kbd>
               </span>
+            </button>
+          )}
+          {onTips && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                onTips()
+              }}
+              className={ROW}
+            >
+              <span className="text-ink-2">
+                <Lightbulb size={15} />
+              </span>
+              <span className="flex-1">Show tips</span>
             </button>
           )}
           {feedback.available && (

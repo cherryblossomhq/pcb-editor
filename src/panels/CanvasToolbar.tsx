@@ -105,7 +105,7 @@ export function SchematicToolbar() {
         <IconButton label="Select" shortcut="V" active={tool === "select"} onClick={() => setTool("select")}>
           <MousePointer2 size={16} />
         </IconButton>
-        <IconButton label="Wire" shortcut="W" disabled={viewer} active={tool === "wire"} onClick={() => setTool("wire")}>
+        <IconButton label="Wire" shortcut="W" data-tip="wire" disabled={viewer} active={tool === "wire"} onClick={() => setTool("wire")}>
           <Spline size={16} />
         </IconButton>
         <IconButton label="Label" shortcut="L" hint="A net label, a global label or a port: Tab switches" disabled={viewer} active={tool === "label"} onClick={() => setTool("label")}>

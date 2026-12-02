@@ -11,6 +11,7 @@ import { PcbToolbar, SchematicToolbar } from "../panels/CanvasToolbar"
 import { ChecksPanel } from "../panels/ChecksPanel"
 import { CollabNotices } from "../panels/CollabNotices"
 import { CopilotSkeleton } from "../panels/CopilotSkeleton"
+import { FirstTips } from "../panels/FirstTips"
 import { Dock, minSize } from "../panels/Dock"
 import { FollowFrame } from "../panels/Collaborators"
 import { Inspector } from "../panels/Inspector"
@@ -184,6 +185,8 @@ export function Editor() {
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const copilotWidth = dragWidth ?? savedWidth
   const mainRef = useRef<HTMLElement>(null)
+  // The canvas and both panels: where the first-time tips keep their cards.
+  const bodyRef = useRef<HTMLDivElement>(null)
   const mainWidth = useDrawnWidth(mainRef)
   // The right panel's width: the saved one, or where the pointer has it while its edge is dragged,
   // never narrower than its groups side by side at their smallest.
@@ -281,7 +284,7 @@ export function Editor() {
       <TopBar />
       <SaveNotice />
       {/* Isolated, so the panels over the canvas stay under the top bar's menus. */}
-      <div className="relative isolate flex min-h-0 flex-1">
+      <div ref={bodyRef} className="relative isolate flex min-h-0 flex-1">
         <main
           ref={mainRef}
           className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden"
@@ -355,6 +358,8 @@ export function Editor() {
             onResize={setToolsDrag}
           />
         )}
+        {/* Inside the isolated body, so the top bar's menus still open over a card. */}
+        <FirstTips area={bodyRef} />
       </div>
       <PartEditor />
       <ShortcutsDialog />
