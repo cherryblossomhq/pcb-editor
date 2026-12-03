@@ -31,9 +31,13 @@ win:
       arch: [x64, arm64]
 nsis:
   oneClick: false
+  # One installer per architecture, half the size of one holding both.
+  buildUniversalInstaller: false
   allowToChangeInstallationDirectory: true
 linux:
   category: Development
   target: [AppImage]
-artifactName: Cherry-Blossom-${version}-${os}-${arch}.${ext}
+# No version in the names, so the README can link to the latest release's files
+# (releases/latest/download/<name>); each release keeps its own copies.
+artifactName: Cherry-Blossom-${os}-${arch}.${ext}
 publish: null
