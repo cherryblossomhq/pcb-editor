@@ -108,6 +108,7 @@ docs/       images for the README
 | `feedback` | Where the Feedback form, "Send feedback" in the top bar's Settings menu, sends a topic and a message, with the project and view (`FeedbackSink`, `src/store/feedback.ts`) | absent: the Settings menu has no such row |
 | `fabQuotes` | The send to PCBWay behind the Export dialog's "Order on PCBWay", and the fabs' own prices for the bare board, which the dialog doesn't ask while it shows no prices (`FabQuoteSource`, `src/store/fabQuotes.ts`) | absent: no "Order on PCBWay" |
 | `initialPrompt` | A request to open a new project with, in Sakura's composer | absent |
+| `tips` | The first-time tips: three cards the first time a project opens in this browser (see [Features](#features)) | on, except under automation (the browser suite) unless the address has `?tips` |
 | `basePath` | Where the editor is mounted: the dashboard is this path and a project `<basePath>/p/<id>` | absent: the site's root |
 
 Every prop is optional. `src/index.ts` exports `App` and the types a host
@@ -849,7 +850,23 @@ KiCad users read without thinking.
   that switches at once and leaves the menu open. The menu also holds
   Keyboard shortcuts (in the editor, also `?`: `panels/ShortcutsDialog.tsx`,
   every key in columns for both canvases, the tool panels' and the PCB tools'
-  read from the constants the key handlers use) and Send feedback.
+  read from the constants the key handlers use), Show tips (the first-time
+  tips again, below; not for a viewer) and Send feedback.
+- **First-time tips** (`panels/FirstTips.tsx`, `store/tips.ts`, since December
+  2026): the first time a project opens in a browser, three cards over the
+  schematic, one at a time with Back and Next: Place a part (pointing at the
+  Parts search, which it brings to the front of the right panel), Wire it up
+  (the Wire tool) and Ask Sakura (its pill, or its panel when open; marked Pro
+  on the Free plan). Each sits beside what it points at, with a caret and a
+  ring around the control (`ui/tipPlacement.ts`, `data-tip` on the control),
+  and nothing behind it is dimmed or blocked. Shown once per browser, from the
+  moment the first card shows (`cherryblossom:editor:tips-seen`), never to a
+  viewer, and only where the host asks (`AppProps.tips`: the hosted app does,
+  and `host/main.tsx` does except under automation, unless the address has
+  `?tips`, so no other browser test meets a card), and not
+  on a visit that hands Sakura a request (`initialPrompt`), which is about
+  her: they wait, unseen, for the next one. Short on purpose: the canvas's own
+  hints say the rest.
 - **Parts search**: understands values ("10k", "4k7", "100nF", "16 MHz"),
   packages ("0805", "SOT-23"), pin counts ("6 pin header"), part-number
   fragments ("555", "328p", in the project's own parts), synonyms ("ldo",
@@ -1756,22 +1773,14 @@ and a viewer's refused edit.
   an effect, because the copilot panel's first account fetch runs in an effect
   of its own and child effects run first.
 - **No plan logic here.** `GET /api/v1/me` says which models the plan has
-  (`store/accountStore.ts`); the picker (`panels/ModelPicker.tsx`, an outlined
-  button beside Sakura's name) lists them by their product names from
-  `@cherryblossom/ai-models` (here `host/ai-models.ts`, which names a model by
-  its id and has no roster, so nothing is locked), each with its tagline and a
-  weighted model's credits ("4× credits", `creditWeightLabel`) in the list
-  itself rather than a tooltip, and opens with one model too, to say what it
-  is. Under them, locked, are the roster's models the plan doesn't have, each
-  tagged with the first plan that grants it (`firstPlanWith`, so a Pro user
-  sees "Sakura 2 High" with "Ultra") and linking to the host's `upgradeUrl`;
-  nothing there picks one. The default is the plan's last, strongest one. The
-  gauge in Sakura's header, after the chat history (`panels/UsageMenu.tsx`),
-  opens the same `/me` as the host's account page: this period's credits
+  (`store/accountStore.ts`); everything else about choosing is below, in "The
+  composer". The gauge in Sakura's header, after the chat history
+  (`panels/UsageMenu.tsx`), opens the same `/me` as the host's account page: this period's credits
   against the plan's, gift credits and credits bought
   (`MeResponse.credits`), fetched again each time it opens, with a link to the
-  host's `accountUrl`; it only shows, and changes nothing. Everything else is
-  the proxy's error contract:
+  host's `accountUrl`; it only shows, and changes nothing. On a plan without
+  Sakura (Free) it is there too, disabled. Everything else is the proxy's error
+  contract:
   `401` asks to sign in, `403 plan_required | model_not_allowed` offers plans,
   `429` shows the
   server's sentence and, for the month's limit (`error.limit`), what gets
@@ -1784,17 +1793,124 @@ and a viewer's refused edit.
   entry as it was when made, so an old notice doesn't change once credits are
   bought. A minute limit, or a
   plan with nothing to buy, links to usage as before. A plan without managed AI — Free, which is
-  the editor without the AI — keeps every editing tool and loses only the
-  composer. In its place Free gets two offers (`GateNotice` in
-  `panels/CopilotPanel.tsx`): Pro, and the user's own AI through MCP
-  (`panels/OwnAiNotice.tsx`), a card naming Claude, ChatGPT, Claude Code,
-  Codex and Cursor, each linked to its own steps (`assistantGuides`, the
-  host's; `assistantsUrl` when it has none). A conversation that loses its
-  plan midway shows them under the thread.
+  the editor without the AI — keeps every editing tool, and **Sakura's panel
+  as it is on Pro** (since December 2026): the usage button (off), the
+  composer with its mode, paperclip and model picker (Auto and every model
+  locked under the plan that has it), so the panel a free user tries is the
+  real one, with its welcome and suggestions and nothing to sell until a
+  send. Send (or a suggestion, which becomes the draft) makes no request: the
+  draft stays, and a popover opens over the composer (`panels/ProOffer.tsx`),
+  shaking at each send after: Sakura on Pro, the big cherry card with
+  "Upgrade to Pro" (`upgradeUrl`), and under it, smaller, the user's own AI
+  through MCP (`panels/OwnAiNotice.tsx`), a heading and one button, the
+  website's "Connect via MCP" (the marks of Claude Code, Cursor and Codex),
+  with "How it works" (`assistantsUrl`) beside it, which copies the host's
+  `assistantPrompt` (the prompt that has a coding agent install the plugin
+  itself) and links to `assistantsUrl` when there is none; a browser that
+  won't copy is shown the prompt to select. Escape or a press outside the
+  composer closes it. Until December 2026 both offers were cards under the
+  welcome, the MCP one a pill per assistant, each linked to its steps on
+  `/docs/mcp`, and the composer was off on Free.
+- **A new chat suggests what the board needs** (`panels/suggestions.ts`,
+  drawn by `panels/SuggestionCards.tsx`, December 2026): up to four cards under
+  the welcome, each an icon, a line, what it is about and the mode it is sent
+  in. An empty project gets starters ("Start with"), one of which, "Build it
+  from a sketch", puts its prompt in the composer and opens the paperclip's
+  picker rather than sending. A board gets "Suggested for this board", read
+  from the board as it is: Lay out the board while parts aren't on it, else
+  Route the open connections (naming their nets), Fix the errors (else the
+  warnings) with the first of them, Tidy the schematic when it has no blocks,
+  then Review it before ordering and Explain this board, which go in Ask. A
+  card's mode is that request's only (`send`'s `mode`): the composer keeps the
+  user's. They were four fixed sentences until then. Tests:
+  `tests/suggestions.test.ts`, the browser's "a new chat suggests what the
+  board needs".
+- **The composer** (`panels/Composer.tsx`, December 2026): the message box,
+  and under it the mode, the paperclip, the model and Send.
+  - **Agent or Ask** (`panels/ModeMenu.tsx`, `Settings.mode`, kept per
+    browser). Ask only reads, enforced in code rather than by the prompt
+    (`ai/askMode.ts`): a request in Ask is offered only the tools that read
+    (`ASK_TOOL_NAMES`: the design, the wiring, checks, `look`, sheets, parts,
+    datasheets, the web), any other tool the model calls is refused before it
+    runs, a change a reading tool made anyway is never committed, and
+    `ASK_NOTE` after the system prompt tells the model to answer and point to
+    Agent for a change. A request from elsewhere in the editor (`askCopilot`,
+    the library's "Ask Sakura") is always Agent; Clean up with AI has its own
+    tools.
+  - **The model** (`panels/ModelPicker.tsx`): Auto, the default, tagged
+    Recommended, which says it picks the model and effort and never names
+    them, then the plan's models by their own names (`shortLabel`,
+    "Opus 5.5", "GPT-6.2 Sol") with the effort each runs at, in the roster's
+    order (each Claude model beside its OpenAI counterpart), then, locked, the
+    roster's models the plan doesn't have, tagged with the first plan that
+    grants it (`firstPlanWith`) and linking to the host's `upgradeUrl`. Beside
+    the list, a card for the model under the pointer: its full name and
+    vendor, its tagline, its effort to pick (Low, Medium, High, from
+    `REASONING_EFFORTS`), two bars (`smarts`, `speed`, relative to the
+    roster), its credits (`creditWeightLabel`) and the plans that have it
+    (`plansWithModel`). Picking an effort picks the model at it; ← and → on a
+    row do the same from the keyboard. A model the plan no longer has falls
+    back to Auto, and turning Auto off picks Auto's own model. There is no
+    search and no "choose which models show": four models don't need them.
+  - **The roster** is the hosted app's (`@cherryblossom/ai-models`, here
+    `host/ai-models.ts`, which has none, since December 2026): Claude Sonnet
+    5.5 and GPT-6.2 Sol on Pro and up, Claude Opus 5.5 and GPT-6.2 Astra added
+    on Ultra, each counting credits by its price over Sonnet's (Sol 1, Opus 2,
+    Astra 4).
+  - **Each model has a default effort** (`defaultEffort` in
+    `@cherryblossom/ai-models`): Sonnet 5.5 and GPT-6.2 Sol medium, what
+    Sakura always ran at and what the schematic benchmark measured; Opus 5.5
+    and GPT-6.2 Astra high, since they are picked for the hardest work and
+    thinking is output, a small part of a request's cost next to its input
+    read again each round. `Settings.efforts` keeps the user's pick per
+    model. `max_tokens` is 32k, 48k at high (`maxTokensFor`): the provider makes
+    Claude's thinking budget a share of it (a fifth, a half, four fifths), and
+    32k at high left a batch of connections 6k and cut it off. On GPT the
+    effort is the model's own and `max_tokens` only caps reasoning and answer
+    together.
+  - **Auto runs Claude Sonnet 5.5 at medium** (`AUTO_CHOICE` in
+    `@cherryblossom/ai-models`, `autoChoice` in `ai/modelChoice.ts`), every
+    request, whatever it asks: the frontier models count 2 and 4 credits a
+    token, so moving up to one is the user's pick (the Auto card names them,
+    with their credits). The picker doesn't say which model Auto runs. On a
+    plan without Sonnet it runs the plan's first model at its own effort. It
+    is ours, not the provider's own auto router, which picks from any model
+    unless a plugin narrows it (the proxy refuses plugins), meters by a model
+    known only once it answers, and may switch model between the rounds of one
+    request, writing the prompt cache again each time. Its first version
+    (December 2026, never released) weighed each message and ran building,
+    layout, routing and reviews on the plan's strongest model at high; it was
+    taken out before release.
+  - **Files** (`ai/attachments.ts`): the paperclip, a drop anywhere on the
+    panel, or a pasted picture. The proxy takes text and PNG or JPEG data URLs
+    only, so a file becomes one of those in the browser: a picture drawn again
+    within `look`'s caps (at most 300 KB, three a message, so three of
+    `look`'s still fit the proxy's eight and 3.2 MB), a PDF read to text page
+    by page with the pdf.js `unpdf` bundles (loaded on the first PDF), a text
+    file (a netlist, a BOM, a KiCad file) as it is, each cut to 60,000
+    characters with what was left out said. They go in a user message of their
+    own after the user's (`attachmentMessage`), text between markers nothing
+    inside can close, as Sakura's web reads are. Their pictures are pinned for
+    the request (`pruneImages`' `pinned`), so a `look` doesn't push out the
+    sketch Sakura works from; an older request's file text is left out once
+    the chat is compacted (`compact.ts`); a stored chat keeps each file's name
+    on its message, not its picture (`chatFile.ts`). Tests:
+    `tests/composer.test.ts`, the "Ask mode" and "attachments" groups of
+    `tests/copilot.test.ts`, and the browser's "Ask sends only the tools that
+    read" (`e2e/editor.spec.ts`).
+- **A finished turn's tools fold into one line** (`panels/chatRows.ts`, drawn
+  by `panels/ToolSteps.tsx`, December 2026, as an agent app folds an agent's
+  work): once a turn is done, its tool lines and the messages between them
+  are "12 tools, 3 messages" with an icon per kind of work (`toolPhase` of
+  the entry's `name`), and a click opens them. The reply after the last tool,
+  an error and a plan to apply stay in view; the turn still running, a tool
+  still running and a lone tool stay open. Chats stored before tool entries
+  kept their `name` show a wrench. Tests: `tests/chat-rows.test.tsx`, and the
+  browser's Sakura tests open the line before reading a tool's.
 - **The user's own assistant has a chip above the composer**, on every plan
   (`panels/AssistantChip.tsx`, words in `panels/assistantActivity.ts`): which
   one it is, from the name it gave the hosted app's MCP server (`assistantClient`, with the
-  mark `panels/assistantLogos.tsx` shares with the Free notice), and what it
+  mark `panels/assistantLogos.tsx` shares with the Free offer), and what it
   is doing: at work on this project with its latest tool's phase
   (`toolPhase`), at work elsewhere, or when it was last used. "At work" is a
   call in the last minute (`WORKING_MS`), since the server never hears a turn
@@ -1835,7 +1951,7 @@ and a viewer's refused edit.
   OpenAI function tools; the proxy refuses provider routing and server-tool
   fields, so nothing here may send them. Sakura's web is its own function
   tools over the host's `WebSource` (below), not a provider's server-side web
-  search. Reasoning is on (`medium`), and each
+  search. Reasoning is on, at the effort the composer's model says (above), and each
   assistant turn's `reasoning_details` go back with it, merged from their
   stream fragments first: Claude splits a thinking block across chunks, and
   replaying the pieces fails its signature check. One UUID per conversation is
@@ -1874,8 +1990,8 @@ and a viewer's refused edit.
   Sakura's prompt is those sections joined in the order they always were, so
   an edit to the guide is an edit to Sakura's prompt (and a new prompt cache)
   as well; `copilot.ts` adds who Sakura is, when it looks and how it replies.
-  An assistant connected through the hosted app's MCP server gets them from
-  the Cherry Blossom plugin's skills instead (see
+  An assistant connected through the hosted app's MCP server reads them in its
+  own words from `read_guide` instead (see
   [MCP](#mcp-sakuras-tools-for-the-users-own-ai)), so a rule changed here is a
   rule to change there.
 - **It wires paths and names what travels.** The guide has Sakura connect a
@@ -1903,8 +2019,8 @@ and a viewer's refused edit.
   wire) draws labels on it, and it did so 22 times in 5 runs, pushing a block
   into the title block; the rule is now names a label shows. Told outright to
   take a second look even when the first found nothing, Sonnet still took one
-  in most runs, and did no better. The plugin's `design-a-board` skill holds
-  the same standard for an assistant over MCP.
+  in most runs, and did no better. The `design-a-board` guide (`read_guide`)
+  holds the same standard for an assistant over MCP.
 - **Sakura can look at its own work** (`ai/lookTool.ts`, the `look` tool, with
   its drawing and measuring code in `ai/vision/`). It takes a picture of the
   schematic, the PCB (top, bottom or both, with layers named) or the 3D board,
@@ -2112,22 +2228,28 @@ the server gives it, and the model's per-project state is scoped (see
   one it loads up front. `create_part`'s ran past it, so an assistant never
   saw its last paragraph, the one on `land`, and found the field only through
   an error message.
-- **The server's instructions are short, and the guide is in the plugin's
-  skills.** Claude Code reads only the first 4,096 characters of a server's
+- **The server's instructions are short, and the guides are `read_guide`'s.**
+  Claude Code reads only the first 4,096 characters of a server's
   instructions, so they say how a session goes (list or create a project,
   pass its id, edits save at once and there is no undo tool), the part, net
-  and drawing rules that matter most, and point at the skills. Until November
-  2026 they were Sakura's whole design guide and editor map, 23,837
+  and drawing rules that matter most, and to call `read_guide` first. Until
+  November 2026 they were Sakura's whole design guide and editor map, 23,837
   characters, and Claude Code's assistants read the session rules and half
-  the net rules. The guide for an assistant now lives in the Cherry Blossom
-  plugin (github.com/cherryblossomhq/skills): `design-a-board` carries the
-  drawing standard a schematic benchmark measured (with it, Sonnet in Claude
-  Code scored 5.9 against 4.25 for the old setup from a blind Opus examiner,
-  winning 10 of 12), `route-a-board` and `review-a-design` the rest. Each
-  tool's description holds that tool's own rules, as for Sakura, and the
-  server adds a design's notes (`designNotes` in `ai/designGuide.ts`) to
-  `get_design`'s result, since the instructions are the same for every
-  project.
+  the net rules. The guides are on the hosted app's server, read through the
+  tool `read_guide` (listed first): `design-a-board` carries the drawing
+  standard a schematic benchmark measured (with it, Sonnet in Claude Code
+  scored 5.9 against 4.25 for the old setup from a blind Opus examiner,
+  winning 10 of 12), `route-a-board` and `review-a-design` the rest, and
+  `parts` and `sheets-and-notes` what those point to. A guide reads nothing
+  of the user's, so it spends no call. In November 2026 they were the Cherry
+  Blossom plugin's skills (github.com/cherryblossomhq/skills), and an
+  installed plugin kept the skills it was installed with; now the plugin has
+  one skill, which calls `read_guide` with the guide for the task, so a
+  plugin of any age reads the current guide, and so does an assistant with no
+  plugin (a chat app's connector). Each tool's description holds that tool's
+  own rules, as for Sakura, and the server adds a design's notes
+  (`designNotes` in `ai/designGuide.ts`) to `get_design`'s result, since the
+  instructions are the same for every project.
 - **What assistants got wrong, and the fixes**: `draw_trace` failed most
   often, its refusals naming no place ("Short between GND, 5V"), so a
   refusal now lists what is in the way in order along the trace, with where
