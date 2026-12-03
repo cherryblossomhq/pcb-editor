@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h1 align="center">Cherry Blossom</h1>
+<h1 align="center">Cherry Blossom 데스크톱</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b>
@@ -13,54 +13,65 @@
 <p align="center"><sub>이 README는 영어 원문을 번역한 것입니다. 내용이 서로 다르면 영어판을 따릅니다.</sub></p>
 
 <p align="center">
-  <b>브라우저에서 실행되는 오픈소스 에디터로, AI와 함께 PCB를 설계하세요.</b><br>
-  Claude, ChatGPT, Cursor, Codex 또는 자체 코파일럿 Sakura에게 보드를 설명하면, 실제 부품을 고르고<br>
-  회로도를 그리고, 보드를 배치·배선한 뒤, 스스로 결과를 검사합니다.<br>
-  그다음은 직접 손보면 됩니다. KiCad, Altium, EAGLE 설계를 가져오고, 거버 파일, KiCad, Altium, STEP으로 내보낼 수 있습니다.
+  <b>AI를 위해 만든, 내 컴퓨터에서 하는 오픈소스 PCB 설계.</b><br>
+  오프라인에서 동작하고 프로젝트를 파일로 보관하는 macOS, Windows, Linux용 회로도·PCB 에디터입니다.<br>
+  Claude Code, Claude Desktop, Cursor 또는 어떤 MCP 클라이언트든 연결하면, AI가 앱 안에서 실시간으로 부품을 고르고 회로도를 그리며,<br>
+  보드를 배치·배선하고, 스스로 결과를 검사합니다.<br>
+  KiCad, Altium, EAGLE 설계를 가져오고, 거버 파일, KiCad, Altium, STEP으로 내보낼 수 있습니다.
 </p>
 
 <p align="center">
+  <img alt="macOS, Windows, Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
+  <img alt="오프라인 동작" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
+  <img alt="내 AI를 위한 MCP 서버" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="라이선스: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript strict 모드" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black">
-  <img alt="Vite 7" src="https://img.shields.io/badge/Vite-7-646cff?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
   <img alt="테스트 5,000개 이상" src="https://img.shields.io/badge/tests-5%2C000%2B-2f8a57?style=flat-square">
-  <img alt="내 AI를 위한 MCP 서버" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
-  <img alt="상태: 초기 단계" src="https://img.shields.io/badge/status-early-d69e2e?style=flat-square">
+  <img alt="상태: 베타" src="https://img.shields.io/badge/status-beta-d69e2e?style=flat-square">
 </p>
 
+<h3 align="center">
+  ⬇️ 다운로드:
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg">macOS (Apple 실리콘)</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg">macOS (Intel)</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe">Windows</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage">Linux</a>
+</h3>
+
 <p align="center">
-  <a href="https://www.trycherryblossom.com/app"><b>호스팅 앱 열기</b></a> ·
-  <a href="https://www.trycherryblossom.com/docs/mcp"><b>내 AI 연결하기</b></a> ·
-  <a href="https://www.trycherryblossom.com">trycherryblossom.com</a> ·
+  무료 오픈소스 · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">모든 릴리스</a> ·
+  <a href="#내-ai로-설계하기">내 AI 연결하기</a> ·
   <a href="https://github.com/cherryblossomhq/pcb-editor/issues">버그 신고</a>
+  <br>
+  아무것도 설치하고 싶지 않으신가요? <a href="https://www.trycherryblossom.com/app"><b>브라우저에서 Cherry Blossom을 여세요</b></a>. 저희 AI 코파일럿 <b>Sakura</b>가 기본으로 들어 있습니다.
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/hero.jpg" alt="ESP32 로봇 컨트롤러를 3D로 보여 주는 Cherry Blossom 에디터: 녹색 보드 위의 ESP32 DevKit, 모터 드라이버, OLED 모듈, 스크루 터미널, 택트 스위치. 왼쪽에는 부품 라이브러리, 오른쪽에는 검사(Checks) 패널" width="100%">
+  <img src="docs/images/desktop.png" alt="macOS에서 실행한 Cherry Blossom 데스크톱: 빨간색 상단 동박과 파란색 하단 동박으로 배선된 ESP32 로봇 컨트롤러의 PCB, 그리고 툴바, 레이어 전환 버튼, Parts 패널" width="100%">
   <br>
-  <sub>3D 보기로 본 ESP32 로봇 컨트롤러 예제: 부품 45개, 배선과 카퍼 푸어 완료, 검사(Checks)에 디커플링 경고 1건.</sub>
+  <sub>macOS의 데스크톱 앱에서 연 ESP32 로봇 컨트롤러 예제: 부품 45개, 2층 배선과 카퍼 푸어 완료.</sub>
 </p>
 
 > [!NOTE]
-> **이 저장소는 [trycherryblossom.com](https://www.trycherryblossom.com)을 구동하는 에디터이자, 그 안에서 AI가 설계에 쓰는 도구입니다.**
-> 부품 찾기부터 PCB 배선까지 AI가 보드에서 하는 모든 동작은 이 저장소에 있는
-> 도구([`src/ai`](src/ai))이며, 사용자가 직접 편집할 때와 같은 문서 모델 위에서
-> 같은 규칙을 따라 실행됩니다. 호스팅 앱은 AI(MCP로 연결한 내 어시스턴트 또는
-> Sakura)를 연결하고, 계정, 공유하고 함께 편집하는 클라우드 프로젝트, 버전 기록,
-> 공급사 부품 데이터, KiCad 3D 모델을 더해 줍니다. 이 저장소의 모든 것, 즉 직접
-> 손으로 쓰는 에디터 전체는 백엔드 없이 로컬에서 실행됩니다.
+> **하나의 에디터, 두 가지 실행 방법.** 이 저장소는 Cherry Blossom 데스크톱입니다.
+> 오프라인에서 동작하는 에디터 전체에, 내 컴퓨터에 파일로 저장되는 프로젝트와 이미
+> 쓰고 있는 AI를 위한 MCP 서버를 갖췄습니다. 같은 에디터가 브라우저에서
+> [trycherryblossom.com](https://www.trycherryblossom.com)을 구동하며, 그곳에서는
+> **Sakura**(에디터 안의 AI 코파일럿), 공유하고 함께 편집하는 클라우드 프로젝트,
+> 버전 기록, 공급사 부품 데이터, KiCad 3D 모델이 더해집니다. 프로젝트 파일은 양쪽에서
+> 모두 열립니다. [둘을 비교해 보세요](#데스크톱-아니면-브라우저).
 
 <p align="center">
-  <a href="#ai로-pcb-설계하기">AI로 PCB 설계하기</a> ·
+  <a href="#다운로드">다운로드</a> ·
+  <a href="#내-ai로-설계하기">내 AI</a> ·
+  <a href="#브라우저에서-쓰는-cherry-blossom-sakura와-함께">브라우저에서, Sakura와 함께</a> ·
   <a href="#기능">기능</a> ·
   <a href="#전체-기능-목록">전체 기능 목록</a> ·
   <a href="#내부-구조">내부 구조</a> ·
-  <a href="#시작하기">시작하기</a> ·
-  <a href="#데스크톱-앱-베타">데스크톱 앱</a> ·
-  <a href="#기여하기">기여하기</a> ·
+  <a href="#소스에서-빌드하기">소스에서 빌드하기</a> ·
   <a href="#라이선스-및-크레딧">라이선스</a>
 </p>
 
@@ -69,12 +80,12 @@
 <table>
   <tr>
     <td width="25%" valign="top">
-      <h3>🤖 AI를 위해 만든 에디터</h3>
-      보드를 설명하면 AI가 실제 부품을 고르고, 회로도를 연결하고, PCB를 배치·배선하고, 검사까지 실행합니다. 도구 자체가 넷 단락을 거부합니다. 모든 단계는 눈으로 확인하고, 고치고, 되돌릴 수 있는 평범한 편집입니다.
+      <h3>🖥️ 내 컴퓨터에서, 오프라인으로</h3>
+      macOS, Windows, Linux용 진짜 데스크톱 앱입니다. 모든 도구가 네트워크 없이 동작하고, 각 프로젝트는 내가 고른 폴더 안의 파일입니다. 백업하든, 동기화하든, git으로 관리하든 자유입니다.
     </td>
     <td width="25%" valign="top">
-      <h3>📐 도면다운 회로도</h3>
-      50 mil 그리드 위의 KiCad 비율, 이름 붙은 블록, 넷 레이블, 전원 심볼. Tidy(정리)는 어지러운 시트를 키 하나로 엔지니어링 도면처럼 다시 그리며, 연결 관계는 바꾸지 않습니다.
+      <h3>🤖 AI를 위해 만든 에디터</h3>
+      내 AI가 내 컴퓨터에서 실행되는 앱 자체의 MCP 서버에 연결됩니다. 계정도, API 키도 필요 없습니다. AI가 부품을 고르고, 회로도를 연결하고, PCB를 배치·배선하고, 검사까지 실행합니다. 도구 자체가 넷 단락을 거부합니다.
     </td>
     <td width="25%" valign="top">
       <h3>⚡ 배선과 검사까지</h3>
@@ -89,45 +100,148 @@
 
 <br>
 
-## AI로 PCB 설계하기
+## 다운로드
 
-Cherry Blossom은 AI가 설계하도록 처음부터 만든 에디터이지, 기존 에디터에 채팅창을
-덧붙인 것이 아닙니다. 회로도, 보드, 검사는 타입이 정해진 하나의 모델이고, AI가 할
-수 있는 모든 동작은 어길 수 없는 규칙을 가진 도구입니다. 두 넷을 단락시키거나, 핀
-연결을 끊어 놓거나, 밝히지 않고 핀아웃을 추측할 수 없습니다. 그런 시도를 하면
-도구가 이유를 한 문장으로 설명하며 거부하고, AI는 다시 시도합니다. 결과물은 평범한
-프로젝트입니다. 읽을 수 있는 회로도, 편집할 수 있는 보드, 그리고 제조사가 그대로
-받아 주는 파일입니다.
+| | 다운로드 | |
+|---|---|---|
+| **macOS** | [Apple 실리콘](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg) · [Intel](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg) | `.dmg`: Cherry Blossom을 응용 프로그램 폴더로 끌어다 놓으세요 |
+| **Windows** | [x64](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe) · [Arm](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-arm64.exe) | Windows 10 및 11 |
+| **Linux** | [AppImage (x64)](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage) | `chmod +x`로 실행 권한을 준 뒤 실행하세요 |
 
-AI를 쓰는 방법은 두 가지입니다.
+모든 버전은 [릴리스 페이지](https://github.com/cherryblossomhq/pcb-editor/releases)에 있습니다.
+
+> [!NOTE]
+> **설치 파일은 아직 개발자 인증서로 서명되지 않았습니다.** macOS에서는 앱을 한 번
+> 연 다음, 시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기로 허용하세요.
+> Windows에서는 SmartScreen에서 추가 정보 > 실행을 선택하세요.
+
+**프로젝트가 저장되는 곳.** 각 프로젝트는 `~/Documents/Cherry Blossom` 안의 `.json`
+파일이며, 에디터의 "Project file" 다운로드와 같은 형식입니다. File > Change Projects
+Folder…로 폴더를 원하는 곳으로 옮기고, File > Open Project File…로 다른 곳에 있는
+파일을 열 수 있습니다. 앱은 다른 프로그램이 폴더에 만든 변경도 따라가므로, 폴더를
+Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
+
+## 내 AI로 설계하기
+
+<img src="docs/images/desktop-connect.png" alt="Connect your AI 창: MCP 서버가 http://127.0.0.1:47821/mcp에서 켜져 있고, 바로 복사할 수 있는 Claude Code용 명령과 Add to Claude Desktop 버튼이 있음" width="44%" align="right">
+
+앱이 내 컴퓨터에서 MCP 서버를 실행하므로, 이미 쓰고 있는 어시스턴트가 내
+프로젝트에서 Sakura의 도구를 쓸 수 있습니다. 브라우저 앱의 코파일럿이 설계할 때
+쓰는 바로 그 도구입니다. 모델은 내 구독으로 실행되고, 로그인할 곳도 만들 API 키도
+없으며, 어시스턴트가 작업하는 동안 그 편집이 앱에 실시간으로 나타납니다.
+
+앱에서 **Help > Connect Your AI**를 여세요. 클라이언트별 설정이 바로 복사할 수
+있게 준비되어 있습니다.
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Claude Desktop:** **Add to Claude Desktop**을 클릭한 뒤 Claude Desktop을 다시
+  시작하세요. 그러면 Claude Desktop이 작은 브리지를 시작하며, 앱이 실행 중이 아니면
+  이 브리지가 앱을 열어 줍니다.
+- **Cursor, VS Code, Windsurf 및 기타 MCP 클라이언트:** `http://127.0.0.1:47821/mcp`에
+  Streamable HTTP 서버를 추가하세요.
+
+그런 다음 이렇게 요청해 보세요.
+
+> Cherry Blossom에서 USB-C 전원 LED 드라이버를 설계하고, 보드를 배치하고 배선한 다음 검사해 줘.
+
+> 내 LED 점멸 회로의 거버 파일을 내보내 줘.
+
+어시스턴트는 `list_projects`나 `create_project`로 시작해 설계 가이드(`read_guide`)를
+읽고, 앱에서 프로젝트를 여는 `cherryblossom://p/<id>` 링크와 함께 답합니다. 서버는
+`127.0.0.1`에서만 요청을 받고 웹 페이지에서 오는 요청은 거부합니다. 서버는 같은
+창에서 끌 수 있습니다.
+
+<br clear="right">
+
+### AI가 할 수 있는 일
+
+- **한 문장에서 시작합니다.** 프로젝트를 만들고(빈 프로젝트 또는 기존 프로젝트의
+  사본), 값·패키지·부품 번호로 부품을 찾고, 라이브러리에 없는 부품은 직접 만듭니다
+  (`create_project`, `search_parts`, `create_part`).
+- **회로도를 그립니다.** 부품을 배치하고, 핀을 연결하고, 넷 이름을 붙이고, 회로를
+  블록으로 묶고, 계층 시트 전체에 걸쳐 엔지니어가 읽을 수 있는 도면으로 시트를
+  정리합니다(`add_component`, `connect`, `group_parts`, `tidy_schematic`).
+- **보드를 배치하고 배선합니다.** 외곽선과 적층 구조(스택업)를 정하고, 부품을 역할에
+  따라 배치하고(디커플링 커패시터는 각자 담당하는 핀 옆에), 전류에 맞춰 트레이스 폭을
+  정하고, 자동 배선하고, GND 카퍼 푸어를 깔고, 중요한 곳은 트레이스를 직접 그립니다
+  (`set_board`, `layout_pcb`, `set_net_width`, `route_pcb`, `set_pour`,
+  `draw_trace`).
+- **스스로 결과를 검사합니다.** 디자인 룰 체크와 전기 규칙 검사를 실행하고, `look`으로
+  회로도, 보드 또는 3D 보기를 봅니다. 이미지와 함께 그 뒤의 수치(겹침, 심볼을 관통하는
+  와이어, 연결되지 않은 핀, 보드 밖으로 나간 부품, 미배선 연결)를 받으므로, 보고하기
+  전에 눈에 보이는 문제를 고칩니다.
+- **파일을 건네줍니다.** 제조 파일, BOM과 픽앤플레이스, KiCad 또는 Altium 프로젝트,
+  STEP 모델, Circuit JSON 또는 프로젝트 파일을 다운로드 폴더에 저장합니다
+  (`export_files`).
+
+브라우저 앱의 MCP 서버에는 Cherry Blossom의 서비스가 필요한 도구도 있습니다. 공급사
+데이터로 만드는 부품, AI를 위해 읽어 주는 데이터시트(`find_part`, `read_datasheet`),
+그리고 버전 기록(`save_version`, `restore_version`)입니다. 데스크톱에서는 라이브러리에
+없는 칩을 어시스턴트가 직접 그리며, 그 부품은 미검증으로 표시됩니다. 큰 재작업 전에는
+어시스턴트가 프로젝트를 복사해 둡니다.
+
+### 보드가 제대로 나오는 이유
+
+- **넷은 신성불가침입니다.** 모든 도구 호출은 넷리스트와 대조해 검사됩니다. 아무도
+  요청하지 않은 두 넷을 합치거나 핀을 떠 있게 만드는 편집은 해당 핀과 넷을 명시하며
+  거부되고, 아무것도 바뀌지 않습니다
+  ([`src/model/merges.ts`](src/model/merges.ts)).
+- **기억이 아닌 실제 부품.** 기억에 의존해 만든 부품은 미검증으로 표시되고, 검사에서도
+  그렇게 알려 줍니다.
+- **자기가 만든 결과를 직접 봅니다.** `look`은 사용자가 보는 그대로 시트나 보드를 그려
+  주고, 검사는 각 문제를 부품, 핀, 위치로 짚어 줍니다.
+- **모든 AI에 하나의 설계 가이드.** Sakura의 프롬프트
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))와 MCP 서버가 어시스턴트에게 건네는 가이드
+  (`read_guide`)는 같은 규칙을 가르칩니다. 회로를 묶는 법,
+  칩을 디커플링하는 법, 읽는 사람이 따라갈 수 있게 블록을 연결하는 법, 보드를 배선하는
+  법이 담겨 있어, 내 어시스턴트도 Sakura와 같은 규칙으로 설계합니다.
+- **AI의 편집이 곧 내 편집입니다.** 내 편집과 같은 문서 모델, 같은 규칙을 씁니다.
+  어시스턴트의 편집은 공동 작업자의 편집처럼 실시간으로 반영되며, 어시스턴트가 만든
+  결과물은 통째로 받아들이거나 버려야 하는 블랙박스가 아닙니다.
+
+## 브라우저에서 쓰는 Cherry Blossom, Sakura와 함께
+
+같은 에디터가 <b>[trycherryblossom.com](https://www.trycherryblossom.com/app)</b>에서
+설치 없이 실행됩니다. 브라우저에서는 데스크톱 앱 혼자서는 가질 수 없는 것들이
+더해집니다.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔌 MCP로 연결하는 내 AI</h3>
-      <b>Claude, ChatGPT, Claude Code, Codex, Cursor</b> 또는 모든 MCP 클라이언트가 호스팅 앱의 MCP 서버를 통해 내 프로젝트에서 Sakura의 도구를 쓸 수 있습니다. 이미 결제하고 있는 AI 구독으로 동작하므로 Free를 포함한 <b>모든 플랜에서 무료</b>입니다.
-      <br><br>
-      AI의 편집은 해당 프로젝트를 열어 둔 에디터 탭에 공동 작업자의 편집처럼 실시간으로 반영되므로, 보드가 완성되어 가는 과정을 지켜볼 수 있습니다.
-      <br><br>
-      <a href="https://www.trycherryblossom.com/docs/mcp"><b>설정 가이드 →</b></a>
-    </td>
-    <td width="50%" valign="top">
       <h3>🌸 에디터 속 코파일럿, Sakura</h3>
-      설치할 것도, 연결할 것도 없습니다. 프로젝트를 열고 물어보면 됩니다. Sakura는 웹을 검색하고 데이터시트를 읽고, 라이브러리에 없는 부품은 공급사 데이터로 만들고, 시트를 연결하고 정리하며, 보드를 배치·배선하고, 검사를 실행하고, 보고하기 전에 자기 결과물을 직접 살펴봅니다.
+      프로젝트를 열고 물어보면 됩니다. Sakura는 웹을 검색하고 데이터시트를 읽고, 라이브러리에 없는 부품은 공급사 데이터로 만들고, 시트를 연결하고 정리하며, 보드를 배치·배선하고, 검사를 실행하고, 보고하기 전에 자기 결과물을 직접 살펴봅니다.
       <br><br>
       <b>Agent</b> 모드에서는 직접 설계하고, <b>Ask</b> 모드로 바꾸면 읽기만 하고 답합니다. 스케치, 데이터시트 PDF, BOM을 첨부할 수 있고, 모델은 Claude나 GPT 중에서 고르거나 Auto에 맡길 수 있습니다.
       <br><br>
       Sakura가 한 모든 변경은 내 편집처럼 실행 취소할 수 있고, 채팅은 프로젝트별로 저장됩니다. <b>Pro</b> 플랜부터 포함됩니다.
+    </td>
+    <td width="50%" valign="top">
+      <h3>☁️ 함께 편집하는 클라우드 프로젝트</h3>
+      프로젝트는 계정에 저장되어 어느 컴퓨터에서든 열 수 있습니다. 이메일로 편집자나 뷰어를 초대해 공유하거나, 링크가 있는 누구에게나 공개할 수 있으며, 프로젝트를 열어 둔 모든 사람이 서로의 커서, 선택, 편집을 실시간으로 봅니다.
       <br><br>
-      <a href="https://www.trycherryblossom.com/app"><b>앱 열기 →</b></a>
+      버전에 이름을 붙이고 언제든 그 버전으로 되돌아갈 수 있습니다. 칩은 공급사 데이터로 만들어지고 핀과 랜드 패턴도 그 데이터와 대조해 검사되며, 3D 보기는 KiCad 모델 라이브러리와 공급사 모델을 그려 줍니다. 완성한 보드를 PCBWay나 OSH Park로 보내 그곳에서 주문할 수도 있습니다.
+      <br><br>
+      에디터 전체는 계정에 프로젝트를 저장하는 것까지 <b>무료</b>이며, Sakura는 Pro부터입니다.
     </td>
   </tr>
 </table>
 
-### 1분 만에 AI 연결하기
+<p align="center">
+  <a href="https://www.trycherryblossom.com/app"><b>앱 열기 →</b></a> ·
+  <a href="https://www.trycherryblossom.com/pricing"><b>플랜 →</b></a>
+</p>
+
+### 브라우저 앱에서 쓰는 내 AI
+
+내 어시스턴트는 브라우저 앱의 MCP 서버를 통해 클라우드 프로젝트에서도 설계할 수
+있습니다. Free를 포함한 모든 플랜에서 가능합니다. 어시스턴트의 편집은 해당
+프로젝트를 열어 둔 모든 탭에 실시간으로 반영됩니다.
 
 **Claude Code, Codex, Cursor:** [Cherry Blossom 플러그인](https://github.com/cherryblossomhq/skills)이
-MCP 서버와 함께, 에이전트가 먼저 Cherry Blossom의 설계 가이드를 읽게 하는 스킬을 추가합니다.
+서버와 함께, 에이전트가 먼저 Cherry Blossom의 설계 가이드를 읽게 하는 스킬을 추가합니다.
 
 ```bash
 # Claude Code: 설치 후 Claude Code에서 /mcp를 실행해 로그인
@@ -143,72 +257,35 @@ git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cher
 ```
 
 **Claude, ChatGPT 및 기타 MCP 클라이언트:** 아래 URL을 커스텀 커넥터(원격 MCP 서버,
-Streamable HTTP, OAuth 로그인)로 추가하세요. 어시스턴트가 Cherry Blossom 로그인 창을
-열면, 로그인한 뒤 허용하면 됩니다. 따로 만들거나 붙여 넣을 API 키는 없습니다.
+Streamable HTTP, OAuth 로그인)로 추가하세요. 따로 만들거나 붙여 넣을 API 키는
+없습니다. 클라이언트별 절차는 [설정 가이드](https://www.trycherryblossom.com/docs/mcp)에
+모두 있습니다.
 
 ```text
 https://www.trycherryblossom.com/api/mcp
 ```
 
-클라이언트별 절차는 [설정 가이드](https://www.trycherryblossom.com/docs/mcp)에 모두
-있습니다. 연결했다면 이렇게 요청해 보세요.
+### 데스크톱, 아니면 브라우저?
 
-> 555 LED 점멸 회로로 새 Cherry Blossom 프로젝트를 만들고, 보드를 배치하고 배선한 다음 검사해 줘.
+| | 데스크톱 앱 (이 저장소) | 브라우저에서 |
+|---|---|---|
+| **설치** | macOS, Windows, Linux | 필요 없음: 최신 브라우저라면 어느 것이든 |
+| **가격** | 무료 오픈소스 | 에디터는 무료, Sakura는 Pro부터 |
+| **오프라인 동작** | ✅ | — |
+| **내 프로젝트** | 내 컴퓨터 폴더 안의 파일 | 내 계정에, 어느 컴퓨터에서든 |
+| **MCP로 연결하는 내 AI** | ✅ 내 컴퓨터의 서버, 로그인 불필요 | ✅ Claude, ChatGPT, Cursor 등, 로그인 필요 |
+| **에디터 속 코파일럿 Sakura** | — | ✅ Pro |
+| **함께 작업하기** | 내 컴퓨터의 창끼리 서로의 편집을 따라감 | ✅ 이메일이나 링크로 공유, 실시간 |
+| **버전 기록** | — | ✅ |
+| **공급사 부품 데이터와 데이터시트** | — | ✅ |
+| **KiCad 3D 모델 라이브러리** | — | ✅ |
 
-> 내 LED 점멸 회로의 거버 파일을 내보내 줘.
-
-### AI가 할 수 있는 일
-
-- **한 문장에서 시작합니다.** 프로젝트를 만들고, 값·패키지·부품 번호로 실제 부품을
-  찾고, 데이터시트를 읽고, 라이브러리에 없는 부품은 공급사 데이터로 만듭니다. 이때
-  핀과 랜드 패턴을 공급사 데이터와 대조해 검사합니다(`find_part`, `search_parts`,
-  `read_datasheet`, `create_part`).
-- **회로도를 그립니다.** 부품을 배치하고, 핀을 연결하고, 넷 이름을 붙이고, 회로를
-  블록으로 묶고, 계층 시트 전체에 걸쳐 엔지니어가 읽을 수 있는 도면으로 시트를
-  정리합니다(`add_component`, `connect`, `group_parts`, `tidy_schematic`).
-- **보드를 배치하고 배선합니다.** 외곽선과 적층 구조(스택업)를 정하고, 부품을 역할에
-  따라 배치하고(디커플링 커패시터는 각자 담당하는 핀 옆에), 전류에 맞춰 트레이스 폭을
-  정하고, 자동 배선하고, GND 카퍼 푸어를 깔고, 중요한 곳은 트레이스를 직접 그립니다
-  (`set_board`, `layout_pcb`, `set_net_width`, `route_pcb`, `set_pour`,
-  `draw_trace`).
-- **스스로 결과를 검사합니다.** 디자인 룰 체크와 전기 규칙 검사를 실행하고, `look`으로
-  회로도나 보드를 봅니다. 이미지와 함께 그 뒤의 수치(겹침, 심볼을 관통하는 와이어,
-  연결되지 않은 핀, 보드 밖으로 나간 부품, 미배선 연결)를 받으므로, 보고하기 전에
-  눈에 보이는 문제를 고칩니다.
-- **저장하고 되돌립니다.** 큰 변경 전에 버전에 이름을 붙여 저장하고, 변경이 잘못되면
-  복원합니다(`save_version`, `restore_version`).
-- **파일을 건네줍니다.** 제조 파일, BOM과 픽앤플레이스, 3D 모델을 포함한 KiCad 또는
-  Altium 프로젝트, STEP 모델 또는 프로젝트 파일을 다운로드 링크로 제공합니다
-  (MCP의 `export_files`).
-
-### 보드가 제대로 나오는 이유
-
-- **넷은 신성불가침입니다.** 모든 도구 호출은 넷리스트와 대조해 검사됩니다. 아무도
-  요청하지 않은 두 넷을 합치거나 핀을 떠 있게 만드는 편집은 해당 핀과 넷을 명시하며
-  거부되고, 아무것도 바뀌지 않습니다
-  ([`src/model/merges.ts`](src/model/merges.ts)).
-- **기억이 아닌 실제 부품.** 공급사에 있는 부품은 공급사 데이터에서 가져옵니다. 기억에
-  의존해 만든 부품은 미검증으로 표시되고, 검사에서도 그렇게 알려 줍니다.
-- **자기가 만든 결과를 직접 봅니다.** `look`은 사용자가 보는 그대로 시트나 보드를 그려
-  주고, 검사는 각 문제를 부품, 핀, 위치로 짚어 줍니다.
-- **모든 AI에 하나의 설계 가이드.** Sakura의 프롬프트
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))와 MCP 서버가 어시스턴트에게 건네는 가이드
-  (`read_guide`)는 같은 규칙을 가르칩니다. 회로를 묶는 법,
-  칩을 디커플링하는 법, 읽는 사람이 따라갈 수 있게 블록을 연결하는 법, 보드를 배선하는
-  법이 담겨 있어, 내 어시스턴트도 Sakura와 같은 규칙으로 설계합니다.
-- **AI의 편집이 곧 내 편집입니다.** 내 편집과 같은 문서 모델, 같은 규칙을 씁니다.
-  Sakura의 각 단계는 내 실행 취소 스택에 쌓이고, 내 어시스턴트의 편집은 공동 작업자의
-  편집처럼 실시간으로 반영되며, 큰 변경 전에는 되돌아갈 수 있는 버전을 저장합니다.
-  AI가 만든 결과물은 통째로 받아들이거나 버려야 하는 블랙박스가 아닙니다.
-
-Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/ai`](src/ai))에 있으며
-브라우저에서 실행됩니다. 이들이 호출하는 모델, MCP 서버, 공급사 데이터는 호스팅 앱
-쪽에 있습니다. 로컬 빌드에는 세션이 없으므로, Sakura 패널은 아무것도 호출하지 않고
-대신 호스팅 앱에서 로그인하도록 안내합니다.
+프로젝트는 파일로 둘 사이를 오갑니다. 한쪽에서 다운로드해 다른 쪽에서 가져오면
+됩니다.
 
 ## 기능
 
-아래 스크린샷은 모두 이 저장소에서 실행한 에디터로, 기본 제공 예제를 연 화면입니다.
+아래 스크린샷은 모두 이 저장소의 에디터로 기본 제공 예제를 연 화면입니다.
 
 <table>
   <tr>
@@ -237,13 +314,13 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
     <td width="50%" valign="top">
       <img src="docs/images/3d.jpg" alt="3D로 본 Node-328 LED 바: 금색 패드, 도금 홀, 실크스크린, 마운팅 홀이 있는 녹색 보드가 밀리미터 눈금이 있는 어두운 그리드 위에 있고, 부품 13개의 모델을 여기서는 그릴 수 없어 패드만 표시한다는 안내가 보임" width="100%">
       <br>
-      <sub>여기서는 모델이 없는 부품은 패드만 표시됩니다. 호스팅 앱은 KiCad 모델을 그려 줍니다.</sub>
+      <sub>여기서는 모델이 없는 부품은 패드만 표시됩니다. 브라우저 앱은 KiCad 모델을 그려 줍니다.</sub>
       <h3>만들기 전에 미리 보기</h3>
       광택 있는 솔더 마스크, 도금 홀, 텐팅 또는 오픈 비아, 그리고 원하는 표면 처리·솔더 마스크·실크스크린 색상으로 보드를 3D로 봅니다. 부품은 실제 모델이 있을 때만 그리며, 지어낸 형상은 절대 쓰지 않습니다.
       <br><br>
       레이어를 펼쳐 적층 구조를 보거나, 한 레이어만 따로 보거나, 넷 하나가 지나가는 모든 레이어를 따라가 볼 수 있습니다.
       <br><br>
-      어떤 부품이든 모델(STEP, OBJ, WRL, STL, GLB)을 끌어다 놓을 수 있습니다. STEP 파일은 Web Worker 안의 OpenCascade가 읽으므로, 어떤 데이터도 내 컴퓨터 밖으로 나가지 않습니다. 호스팅 앱은 KiCad 3D 라이브러리와 공급사 모델도 그려 줍니다.
+      어떤 부품이든 모델(STEP, OBJ, WRL, STL, GLB)을 끌어다 놓을 수 있습니다. STEP 파일은 워커 안의 OpenCascade가 읽으므로, 어떤 데이터도 내 컴퓨터 밖으로 나가지 않습니다. 브라우저 앱은 KiCad 3D 라이브러리와 공급사 모델도 그려 줍니다.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/checks.jpg" alt="검사(Checks) 패널이 열린 ESP32 로봇 컨트롤러 PCB. 경고 1건: C4가 U2 24번 핀(VM1)에서 7.1 mm 떨어져 있음, 3 mm 이내 권장" width="100%">
@@ -261,7 +338,7 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
       <br>
       <sub>다운로드하기 전에, 제조사·조립 업체·다른 도구에 필요한 모든 것과 보드에 아직 부족한 점을 보여 줍니다.</sub>
       <h3>어디로든 가져가기</h3>
-      카퍼 푸어, 솔더 마스크, 페이스트(스텐실)를 포함한 RS-274X 거버 파일, 슬롯을 포함한 Excellon 드릴 파일, BOM, 부품 좌표 파일(픽앤플레이스), 제조 노트를 zip으로 묶어 제공합니다. JLCPCB 전용 형식의 파일도 있습니다. 거버 파일, LCSC 부품 번호 기준 BOM, 그리고 각 부품을 JLCPCB가 그리는 방향대로 회전시킨 CPL입니다. 룰과 넷 클래스를 그대로 옮긴 KiCad 9 프로젝트와 Altium Designer 프로젝트(베타)는 각각 부품 3D 모델을 포함하며, tscircuit용 Circuit JSON, 기구 CAD용 STEP 어셈블리로 보드 전체를 내보낼 수도 있습니다. 내보내기 대화 상자는 각 파일에 무엇이 들어 있는지, 제작 전에 보드에 무엇이 더 필요한지 알려 주며, 호스팅 앱은 보드를 PCBWay나 OSH Park로 보내 그곳에서 주문할 수 있게 해 줍니다.
+      카퍼 푸어, 솔더 마스크, 페이스트(스텐실)를 포함한 RS-274X 거버 파일, 슬롯을 포함한 Excellon 드릴 파일, BOM, 부품 좌표 파일(픽앤플레이스), 제조 노트를 zip으로 묶어 제공합니다. JLCPCB 전용 형식의 파일도 있습니다. 거버 파일, LCSC 부품 번호 기준 BOM, 그리고 각 부품을 JLCPCB가 그리는 방향대로 회전시킨 CPL입니다. 룰과 넷 클래스를 그대로 옮긴 KiCad 9 프로젝트와 Altium Designer 프로젝트(베타)는 각각 부품 3D 모델을 포함하며, tscircuit용 Circuit JSON, 기구 CAD용 STEP 어셈블리로 보드 전체를 내보낼 수도 있습니다. 내보내기 대화 상자는 각 파일에 무엇이 들어 있는지, 제작 전에 보드에 무엇이 더 필요한지 알려 줍니다.
       <br><br>
       <b>KiCad, Altium, EAGLE 가져오기.</b> 가져오기(Import) 메뉴 하나로 KiCad 프로젝트·보드·회로도(KiCad 6 이상, KiCad 4·5는 회로도만), Altium Designer 프로젝트·보드·회로도, EAGLE 보드와 회로도를 시트, 버스, 존, 넷 클래스, 룰과 함께 가져옵니다. 에디터가 아직 담지 못하는 항목은 보고서에 명시되며, 말없이 누락되는 일은 없습니다.
     </td>
@@ -269,12 +346,12 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
       <img src="docs/images/dashboard.jpg" alt="프로젝트 대시보드: Import, Import KiCad, New project 버튼과 빈 프로젝트, 그리고 미리보기로 그려진 예제 보드 다섯 개(ESP32 robot controller, Node-328 LED bar, 555 LED blinker, 3.3 V supply, ATmega328P minimal)" width="100%">
       <br>
       <sub>바로 시작할 수 있는 배선 완료 예제 다섯 개. 각각 내 사본으로 열립니다.</sub>
-      <h3>내 브라우저 안의 내 프로젝트</h3>
-      프로젝트는 작업하는 동안 브라우저에 저장되며, 어디서든 열 수 있는 버전이 매겨진 단일 파일로 다운로드할 수 있습니다. 이전 버전의 파일은 열 때 마이그레이션되고, 더 새로운 버전의 파일은 손상시키는 대신 열기를 거부합니다.
+      <h3>내 컴퓨터 안의 내 프로젝트</h3>
+      프로젝트는 작업하는 동안 저장되며, 하나하나가 브라우저 앱을 포함해 어디서든 열 수 있는 버전이 매겨진 단일 파일입니다. 이전 버전의 파일은 열 때 마이그레이션되고, 더 새로운 버전의 파일은 손상시키는 대신 열기를 거부합니다.
       <br><br>
-      한 프로젝트를 두 탭에서 열면 서로의 편집, 커서, 선택을 볼 수 있고, 실행 취소는 내 편집만 되돌립니다. 호스팅 앱이 사람들 사이에서 제공하는 것과 같은 실시간 공동 편집입니다.
+      한 프로젝트를 두 창에서 열면 서로의 편집, 커서, 선택을 볼 수 있고, 실행 취소는 내 편집만 되돌립니다. 브라우저 앱이 사람들 사이에서 제공하는 것과 같은 실시간 공동 편집입니다.
       <br><br>
-      패널은 VS Code처럼 오른쪽에 탭으로 도킹됩니다. Inspect, Parts, Rule checks, Version history를 나란히 또는 위아래로 쌓아 배치할 수 있습니다. 라이트·다크 테마, Parts·와이어 도구·Sakura를 가리키는 첫 사용 팁, 모든 도구의 단축키(<code>?</code>로 목록 표시), 모든 변경에 대한 실행 취소를 지원합니다.
+      패널은 VS Code처럼 오른쪽에 탭으로 도킹됩니다. Inspect, Parts, Rule checks를 나란히 또는 위아래로 쌓아 배치할 수 있습니다. 라이트·다크 테마, 첫 사용 팁, 모든 도구의 단축키(<code>?</code>로 목록 표시), 모든 변경에 대한 실행 취소를 지원합니다.
     </td>
   </tr>
 </table>
@@ -303,7 +380,7 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
       <h4>⌨️ 단축키</h4>
       회로도: <code>W</code> 와이어 · <code>L</code> 레이블 · <code>B</code> 블록 · <code>R</code> 회전 · <code>T</code> 정리(Tidy) · <code>⌘G</code> 그룹.<br>
       PCB: <code>W</code> 배선 · <code>V</code> 비아 · <code>L</code> 레이어 · <code>F</code> 반대면으로 뒤집기 · <code>⇧S</code> 다른 레이어.<br>
-      공통: <code>⌘Z</code> 실행 취소 · <code>⌃L</code> Sakura · <code>⌘B</code> 시트 · <code>?</code> 전체 단축키.
+      공통: <code>⌘Z</code> 실행 취소 · <code>⌘B</code> 시트 · <code>?</code> 전체 단축키.
     </td>
   </tr>
 </table>
@@ -312,21 +389,32 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
 
 ## 내부 구조
 
+- **진짜 에디터를 감싼 데스크톱 앱.** [`desktop/`](desktop)은 Electron 앱입니다.
+  메인 프로세스가 프로젝트 폴더와 MCP 서버를 맡고, 페이지는 [`src/`](src)의
+  에디터로, Node 접근 권한 없이 샌드박스 안에서 실행됩니다. 같은 `src/`가
+  trycherryblossom.com의 브라우저 앱을 구동합니다.
+- **쓰는 쪽은 하나, 창은 여러 개.** 프로젝트 폴더에 쓰는 것은 메인 프로세스뿐입니다.
+  에디터 창과 어시스턴트의 도구 호출은 편집으로 바뀐 내용을 메인 프로세스에 보내고,
+  열려 있는 모든 창이 이를 따라갑니다. 브라우저 앱의 탭이 공동 작업자의 편집을
+  따라가는 것과 같습니다.
+- **도구 호출은 에디터 자체 코드로 실행됩니다.** MCP 서버는 각 호출을 숨겨진 에디터
+  창에 넘기므로, `look`은 실제 이미지를 그리고 라우터는 자기 워커에서 실행됩니다.
+  브라우저의 Sakura와 똑같습니다.
 - **자체 문서 모델.** 순수 함수로 편집하는, 타입이 정해진 ECAD 프로젝트입니다. 그린
   것과 화면에 보이는 것 사이에 컴파일 단계가 없습니다. 연결성, 검사, 내보내기 모두
   같은 모델을 읽습니다.
 - **넷은 신성불가침입니다.** 모든 이동, 회전, 붙여넣기, 드래그, Tidy는 넷리스트와
   대조해 검사됩니다. 두 넷을 단락시키거나 핀 연결을 끊는 편집은 이유를 한 문장으로
   밝히며 거부되고, 아무것도 바뀌지 않습니다.
-- **필요한 곳에서 빠릅니다.** 공간 인덱스, 메모이즈된 분석, Web Worker에서 실행되는
+- **필요한 곳에서 빠릅니다.** 공간 인덱스, 메모이즈된 분석, 워커에서 실행되는
   오토라우터·Tidy·STEP 읽기, 그리고 요청할 때만 불러오는 3D 보기와 KiCad·Altium·EAGLE
   변환기.
 - **제대로 된 파일 형식.** 버전이 매겨지고, 읽을 때 마이그레이션되며, 모르는 필드도
   받아들여 저장한 뒤에도 그대로 보존합니다.
 - **편집은 변경 사항으로 전달됩니다.** 모든 편집은 프로젝트 항목에 대한 변경 목록
   (`host/project-changes.ts`)으로 기록되고 열려 있는 모든 사본에 같은 방식으로
-  적용되므로, 두 사람(또는 두 탭)이 서로의 작업을 덮어쓰지 않고 한 프로젝트를 편집할
-  수 있습니다.
+  적용되므로, 두 창이, 또는 브라우저 앱에서는 두 사람이 서로의 작업을 덮어쓰지 않고
+  한 프로젝트를 편집할 수 있습니다.
 - **무료 도구의 엔진.** trycherryblossom.com의 로그인 없이 쓰는 도구들, 즉
   [KiCad 뷰어](https://www.trycherryblossom.com/tools/kicad-viewer),
   [PCB 설계 검사기](https://www.trycherryblossom.com/tools/pcb-design-checker),
@@ -340,57 +428,44 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
   파일을 다시 읽어 검사하는 테스트, Altium·EAGLE 설계를 가져와 비교하는 테스트, 그리고
   사본 위치를 지정하면 오픈소스 KiCad 보드 약 1,500개를 가져오는 코퍼스 테스트
   (`npm run test:corpus`)가 포함됩니다. 여기에 실제 브라우저에서 에디터를 구동하는
-  Playwright 테스트 스위트도 있습니다.
+  Playwright 테스트 스위트와, 앱을 실행해 MCP로 조작하는 Electron 테스트 스위트도
+  있습니다.
 
-## 시작하기
+## 소스에서 빌드하기
 
 **Node 24**가 필요합니다([`.nvmrc`](.nvmrc) 참고).
 
 ```bash
 git clone https://github.com/cherryblossomhq/pcb-editor
 cd pcb-editor
-npm install
-npm run dev          # http://localhost:5173
+npm install && npm --prefix desktop install
+npm run desktop        # 앱을 빌드하고 열기
+npm run desktop:dist   # 이 OS용 설치 파일을 desktop/release/에 생성
 ```
 
 환경 변수도, API 키도, 따로 준비할 서비스도 필요 없습니다.
+앱 자체의 가이드는 [`desktop/README.md`](desktop/README.md)에 있습니다.
+
+에디터는 브라우저 탭에서도 실행되며, `src/`를 작업할 때는 이쪽이 가장 빠르게
+반복할 수 있는 방법입니다.
 
 ```bash
+npm run dev          # 에디터를 http://localhost:5173에서 실행
 npm run check        # 타입 검사, 단위 테스트, 프로덕션 빌드
 npm run test:e2e     # 브라우저 테스트 스위트 (처음 한 번은 npm run test:e2e:install 먼저 실행)
-npm run build        # dist/에 정적 사이트 생성
+npm --prefix desktop run check      # 데스크톱 앱의 타입 검사, 테스트, 빌드
+npm --prefix desktop run test:e2e   # 앱을 실행해 MCP로 조작
 ```
-
-빌드 결과물은 정적 싱글 페이지 앱입니다. `dist/`를 어디에든 호스팅하되, 모든 경로가
-`index.html`로 폴백되도록 설정하면 프로젝트 링크(`/p/<id>`)로 바로 열 수 있습니다.
 
 처음 기여하는 분과 AI 에이전트는 [`AGENTS.md`](AGENTS.md)부터 읽어 주세요. 아키텍처,
-파일 형식, Tidy와 라우터의 동작 방식, 주의해야 할 함정을 다룹니다.
+데스크톱 앱, 파일 형식, Tidy와 라우터의 동작 방식, 주의해야 할 함정을 다룹니다.
 
 > [!IMPORTANT]
-> **초기 단계입니다.** 회로도와 PCB 에디터는 처음부터 끝까지 동작하고 예제는 거버
+> **베타입니다.** 회로도와 PCB 에디터는 처음부터 끝까지 동작하고 예제는 거버
 > 파일까지 완성되지만, 다듬어지지 않은 부분과 호환성을 깨는 변경이 있을 수 있습니다.
 > 오토라우터가 밀집한 보드의 마지막 몇 개 연결을 사용자에게 남길 수 있고, 시뮬레이션은
-> 아직 없습니다. 이슈를 등록할 때는 재현 절차, 사용 중인 브라우저, 그리고 공유할 수
-> 있다면 프로젝트 파일을 함께 올려 주세요.
-
-## 데스크톱 앱 (베타)
-
-[`desktop/`](desktop)은 에디터를 macOS, Windows, Linux용 데스크톱 앱으로 만든 것입니다(Electron 기반).
-
-- **오프라인 동작.** 프로젝트는 폴더 안의 파일(기본값 `~/Documents/Cherry Blossom`)이며, 에디터 고유의 프로젝트 파일 형식을 사용합니다.
-- **내 AI 사용.** 앱이 컴퓨터에서 MCP 서버를 실행하므로 Claude Code, Claude Desktop, Cursor 등 어떤 MCP 클라이언트든 내 프로젝트에서 Sakura의 도구를 쓸 수 있고, 편집 내용은 앱에 실시간으로 반영됩니다. 클라이언트별 설정은 **Help > Connect Your AI**에 있습니다.
-
-설치 파일은 [Releases](https://github.com/cherryblossomhq/pcb-editor/releases)에 첨부됩니다. 아직 서명되지 않았으므로 macOS에서는 처음 한 번 "시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기"로 허용해야 합니다. 직접 빌드하려면:
-
-```bash
-npm install          # 저장소 루트에서
-cd desktop && npm install
-npm start            # 빌드 후 앱 열기
-npm run dist         # 이 OS용 설치 파일을 desktop/release/에 생성
-```
-
-자세한 내용은 [`desktop/README.md`](desktop/README.md)를 참고하세요.
+> 아직 없습니다. 이슈를 등록할 때는 재현 절차, 사용 중인 OS, 그리고 공유할 수 있다면
+> 프로젝트 파일을 함께 올려 주세요.
 
 ## 기여하기
 
@@ -419,7 +494,7 @@ npm run dist         # 이 OS용 설치 파일을 desktop/release/에 생성
 이름과 벚꽃 로고는 상표이며 라이선스 대상이 아닙니다. 포크할 때는 이름과 브랜드를
 바꿔 주세요.
 
-<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park 및 기타 제품명은 각 소유자의 상표입니다. Cherry Blossom은 독립 프로젝트로, 이들과 제휴 관계가 없으며 보증을 받지도 않았습니다. 이 이름들은 호환되는 작업 흐름과 파일 형식을 설명하기 위해서만 사용됩니다.</sub>
+<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Cursor 및 기타 제품명은 각 소유자의 상표입니다. Cherry Blossom은 독립 프로젝트로, 이들과 제휴 관계가 없으며 보증을 받지도 않았습니다. 이 이름들은 호환되는 작업 흐름, 도구, 파일 형식을 설명하기 위해서만 사용됩니다.</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>

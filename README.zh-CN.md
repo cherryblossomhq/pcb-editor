@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h1 align="center">Cherry Blossom</h1>
+<h1 align="center">Cherry Blossom 桌面版</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
@@ -13,48 +13,59 @@
 <p align="center"><sub>本文译自英文 README，如有出入，以英文版为准。</sub></p>
 
 <p align="center">
-  <b>用 AI 设计 PCB——一款直接在浏览器中运行的开源编辑器。</b><br>
-  把你想要的电路板描述给 Claude、ChatGPT、Cursor、Codex 或我们的 AI 助手 Sakura：它会选用真实器件，<br>
-  画好原理图，完成 PCB 布局和布线，并自己检查一遍。<br>
-  之后你可以手动接着改：支持导入 KiCad、Altium 和 EAGLE 设计，导出 Gerber、KiCad、Altium 和 STEP。
+  <b>在你自己的电脑上设计 PCB——开源，为 AI 而生。</b><br>
+  一款适用于 macOS、Windows 和 Linux 的原理图与 PCB 编辑器，可离线使用，项目以文件形式保存。<br>
+  接入 Claude Code、Claude Desktop、Cursor 或任何 MCP 客户端，你的 AI 就会选用器件、画好原理图、<br>
+  完成 PCB 布局和布线，并自己检查一遍，一切都实时显示在应用中。<br>
+  支持导入 KiCad、Altium 和 EAGLE 设计，导出 Gerber、KiCad、Altium 和 STEP。
 </p>
 
 <p align="center">
+  <img alt="macOS、Windows、Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
+  <img alt="离线可用" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
+  <img alt="为你自己的 AI 提供 MCP 服务器" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="许可证：AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript 严格模式" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black">
-  <img alt="Vite 7" src="https://img.shields.io/badge/Vite-7-646cff?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
   <img alt="5000+ 项测试" src="https://img.shields.io/badge/tests-5%2C000%2B-2f8a57?style=flat-square">
-  <img alt="为你自己的 AI 提供 MCP 服务器" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
-  <img alt="状态：早期" src="https://img.shields.io/badge/status-early-d69e2e?style=flat-square">
+  <img alt="状态：测试版" src="https://img.shields.io/badge/status-beta-d69e2e?style=flat-square">
 </p>
 
+<h3 align="center">
+  ⬇️ 下载：
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg">macOS（Apple 芯片）</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg">macOS（Intel）</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe">Windows</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage">Linux</a>
+</h3>
+
 <p align="center">
-  <a href="https://www.trycherryblossom.com/app"><b>打开在线版</b></a> ·
-  <a href="https://www.trycherryblossom.com/docs/mcp"><b>接入你的 AI</b></a> ·
-  <a href="https://www.trycherryblossom.com">trycherryblossom.com</a> ·
+  免费开源 · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">所有版本</a> ·
+  <a href="#用你自己的-ai-设计">接入你的 AI</a> ·
   <a href="https://github.com/cherryblossomhq/pcb-editor/issues">反馈 Bug</a>
+  <br>
+  不想安装任何东西？<a href="https://www.trycherryblossom.com/app"><b>在浏览器中打开 Cherry Blossom</b></a>，内置我们的 AI 助手 <b>Sakura</b>。
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/hero.jpg" alt="Cherry Blossom 编辑器以 3D 视图显示一块 ESP32 机器人控制板：绿色电路板上有 ESP32 DevKit、电机驱动、OLED 模块、接线端子和轻触开关，左侧是元件库，右侧是检查面板（Checks）" width="100%">
+  <img src="docs/images/desktop.png" alt="macOS 上的 Cherry Blossom 桌面版：ESP32 机器人控制器的 PCB，顶层铜（红）和底层铜（蓝）已布线，带工具栏、层切换器和元件面板（Parts）" width="100%">
   <br>
-  <sub>3D 视图中的 ESP32 机器人控制器示例：45 个元件，已完成布线和铺铜，检查面板中有一条去耦电容警告。</sub>
+  <sub>macOS 上的桌面应用，打开的是 ESP32 机器人控制器示例：45 个元件，双层布线并已铺铜。</sub>
 </p>
 
 > [!NOTE]
-> **这是 [trycherryblossom.com](https://www.trycherryblossom.com) 背后的编辑器，也是 AI 在其中做设计时所用的那套工具。** AI 对电路板执行的每一步操作，从查找器件到 PCB 布线，都是本仓库中的一个工具（[`src/ai`](src/ai)），与你的手动编辑运行在同一个文档模型上，遵守同样的规则。在线版负责接入 AI（通过 MCP 接入你自己的 AI 助手，或使用 Sakura），并提供账户、可共享和多人协同编辑的云端项目、版本历史、供应商器件数据以及 KiCad 的 3D 模型。本仓库中的全部内容，也就是完整的手动编辑器，都可以在本地运行，无需任何后端。
+> **一个编辑器，两种运行方式。** 本仓库是 Cherry Blossom 桌面版：完整的编辑器，可离线使用，项目以文件形式保存在你的电脑上，并为你已经在用的 AI 提供 MCP 服务器。同一个编辑器也在浏览器中运行着 [trycherryblossom.com](https://www.trycherryblossom.com)，并在那里加入了 **Sakura**（编辑器内置的 AI 助手）、可共享和多人协同编辑的云端项目、版本历史、供应商器件数据以及 KiCad 的 3D 模型。同一个项目文件在两边都能打开。[比较两者](#桌面版还是浏览器版)。
 
 <p align="center">
-  <a href="#用-ai-设计-pcb">用 AI 设计 PCB</a> ·
+  <a href="#下载">下载</a> ·
+  <a href="#用你自己的-ai-设计">用你自己的 AI</a> ·
+  <a href="#浏览器版-cherry-blossom内置-sakura">浏览器版与 Sakura</a> ·
   <a href="#功能特性">功能特性</a> ·
   <a href="#功能一览">功能一览</a> ·
   <a href="#技术细节">技术细节</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#桌面应用测试版">桌面应用</a> ·
-  <a href="#参与贡献">参与贡献</a> ·
+  <a href="#从源码构建">从源码构建</a> ·
   <a href="#许可证与致谢">许可证</a>
 </p>
 
@@ -63,12 +74,12 @@
 <table>
   <tr>
     <td width="25%" valign="top">
-      <h3>🤖 为 AI 而生</h3>
-      描述一块板子，AI 就会选用真实器件、连好原理图、完成 PCB 布局布线并运行检查；工具本身会拒绝任何短接网络的操作。每一步都是普通的编辑操作，你可以查看、修改或撤销。
+      <h3>🖥️ 属于你，离线可用</h3>
+      一款真正的桌面应用，支持 macOS、Windows 和 Linux。所有工具无需联网即可使用，每个项目都是你所选文件夹中的一个文件：可以备份、同步，也可以放进 git 管理。
     </td>
     <td width="25%" valign="top">
-      <h3>📐 规范的图纸</h3>
-      沿用 KiCad 的比例和 50 mil 栅格，支持命名模块、网络标签和电源端口。Tidy 一键把杂乱的图纸重绘成规范的工程图纸，且不改变任何连接关系。
+      <h3>🤖 为 AI 而生</h3>
+      你的 AI 直接连接应用自带的 MCP 服务器，就在你的电脑上：无需账户，无需 API 密钥。它会选用器件、连好原理图、完成 PCB 布局布线并运行检查；工具本身会拒绝任何短接网络的操作。
     </td>
     <td width="25%" valign="top">
       <h3>⚡ 布线与检查</h3>
@@ -83,38 +94,99 @@
 
 <br>
 
-## 用 AI 设计 PCB
+## 下载
 
-Cherry Blossom 是一款专为 AI 做设计而打造的编辑器，而不是在现成编辑器上硬加一个聊天框。原理图、PCB 和检查共用同一个强类型模型，AI 能执行的每个操作都是一个带硬性规则的工具：它不能把两个网络短接，不能让引脚脱离所在网络，也不能在不明说的情况下凭猜测定引脚。一旦 AI 这么做，工具就会拒绝并用一句话说明原因，AI 再换个方式重试。最终你拿到的是一个普通的项目：看得懂的原理图、可以继续编辑的 PCB，以及板厂直接能用的文件。
+| | 下载 | |
+|---|---|---|
+| **macOS** | [Apple 芯片](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg) · [Intel](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg) | `.dmg`：把 Cherry Blossom 拖进“应用程序”文件夹 |
+| **Windows** | [x64](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe) · [Arm](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-arm64.exe) | Windows 10 和 11 |
+| **Linux** | [AppImage（x64）](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage) | 先 `chmod +x`，再运行 |
 
-接入 AI 有两种方式：
+所有版本都在 [Releases 页面](https://github.com/cherryblossomhq/pcb-editor/releases)上。
+
+> [!NOTE]
+> **安装包暂未使用开发者证书签名。** 在 macOS 上，先打开一次应用，然后在「系统设置 > 隐私与安全性 > 仍要打开」中允许它运行。在 Windows 上，在 SmartScreen 提示中选择「更多信息 > 仍要运行」。
+
+**项目存放在哪里。** 每个项目都是 `~/Documents/Cherry Blossom` 中的一个 `.json` 文件，格式与编辑器中下载的“Project file”相同。File > Change Projects Folder… 可以把项目文件夹改到任意位置，File > Open Project File… 可以打开其他位置的项目文件；应用还会跟踪其他程序对该文件夹所做的修改，因此它可以放在 Dropbox、iCloud Drive 或 git 仓库中。
+
+## 用你自己的 AI 设计
+
+<img src="docs/images/desktop-connect.png" alt="Connect your AI 窗口：MCP 服务器已在 http://127.0.0.1:47821/mcp 上开启，带一条可直接复制的 Claude Code 命令和一个 Add to Claude Desktop 按钮" width="44%" align="right">
+
+应用会在你的电脑上运行一个 MCP 服务器，让你已经在用的 AI 助手可以在你的项目上使用 Sakura 的工具，也就是浏览器版内置的 AI 助手做设计时所用的同一套工具。模型用的是你自己的订阅，无需登录，也无需创建 API 密钥；它工作时，修改会实时显示在应用中。
+
+在应用中打开 **Help > Connect Your AI**，里面有各个客户端的设置方法，可直接复制：
+
+- **Claude Code：**
+  ```bash
+  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Claude Desktop：** 点击 **Add to Claude Desktop**，然后重启 Claude Desktop。Claude Desktop 随后会启动一个小型桥接程序，应用未运行时会自动将其打开。
+- **Cursor、VS Code、Windsurf 及其他任何 MCP 客户端：** 添加一个 Streamable HTTP 服务器，地址为 `http://127.0.0.1:47821/mcp`。
+
+然后这样提问：
+
+> 在 Cherry Blossom 中设计一个 USB-C 供电的 LED 驱动电路，完成 PCB 布局和布线，再检查一遍。
+
+> 导出我那个 LED 闪烁电路的 Gerber 文件。
+
+你的 AI 助手会先调用 `list_projects` 或 `create_project`，阅读设计指南（`read_guide`），并在回复中给出一个 `cherryblossom://p/<id>` 链接，点击即可在应用中打开该项目。服务器只监听 `127.0.0.1`，并拒绝来自网页的请求；在同一个窗口中即可将其关闭。
+
+<br clear="right">
+
+### AI 能做什么
+
+- **从一句话开始。** 创建项目（空白项目或现有项目的副本），按参数值、封装或料号查找器件，并创建库里没有的器件（`create_project`、`search_parts`、`create_part`）。
+- **绘制原理图。** 放置器件、连接引脚并为网络命名，把电路编组为模块，再把图纸整理成工程师一看就懂的样子，支持层次原理图（`add_component`、`connect`、`group_parts`、`tidy_schematic`）。
+- **完成 PCB 布局和布线。** 设置板框和叠层，按功能摆放器件（每个去耦电容都放在它所服务的引脚旁），按电流确定线宽，自动布线，铺地，并在关键位置手动画线（`set_board`、`layout_pcb`、`set_net_width`、`route_pcb`、`set_pour`、`draw_trace`）。
+- **自己检查自己的成果。** 运行设计规则检查和电气规则检查，并用 `look` 查看原理图、PCB 或 3D 视图：一张图片，外加背后的数据（重叠、穿过符号的导线、未连接的引脚、超出板外的器件、未布通的连接），从而在汇报前把看到的问题修好。
+- **把文件交到你手上。** 生产文件、BOM 和贴片坐标文件、KiCad 或 Altium 工程、STEP 模型、Circuit JSON 或项目文件，直接写入你的“下载”（Downloads）文件夹（`export_files`）。
+
+浏览器版的 MCP 服务器还提供需要依托 Cherry Blossom 服务的工具：用供应商数据创建的器件、替 AI 阅读的数据手册（`find_part`、`read_datasheet`），以及版本历史（`save_version`、`restore_version`）。在桌面版中，库里没有的芯片由你的 AI 助手自行绘制，并标记为未验证；大改之前，它会先复制一份项目。
+
+### 为什么板子能做对
+
+- **网络连接不容破坏。** 每次工具调用都会与网表比对。如果某次编辑会把两个没人要求相连的网络连到一起，或让某个引脚悬空，就会被拒绝，并指明涉及的引脚和网络，且不做任何改动（[`src/model/merges.ts`](src/model/merges.ts)）。
+- **用真实器件，而不是凭记忆。** 凭记忆创建的器件会被标记为未验证，检查结果中也会注明。
+- **它看得见自己做了什么。** `look` 会按你看到的样子绘制原理图或 PCB，检查结果则精确指出每个问题所在的器件、引脚和位置。
+- **所有 AI 共用一份设计指南。** Sakura 的提示词（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）和 MCP 服务器交给你的 AI 助手的指南（`read_guide`）讲的是同一套规则：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的 AI 助手和 Sakura 遵循同样的设计规则。
+- **AI 的编辑就是你的编辑。** 与你的手动编辑使用同一个文档模型、遵守同样的规则。你的 AI 助手的修改会像协作者的编辑一样实时呈现，它做出来的东西，从来不是只能全盘接受或整个丢弃的黑盒。
+
+## 浏览器版 Cherry Blossom，内置 Sakura
+
+同一个编辑器也运行在 **[trycherryblossom.com](https://www.trycherryblossom.com/app)** 上，无需安装任何东西。在浏览器中，它拥有桌面应用单靠自己无法具备的功能：
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔌 通过 MCP 接入你自己的 AI</h3>
-      <b>Claude、ChatGPT、Claude Code、Codex、Cursor</b> 或任何 MCP 客户端，都可以通过在线版的 MCP 服务器，在你的项目上使用 Sakura 的全部工具。它用的是你已经付费的 AI 订阅，因此<b>所有套餐均可免费使用</b>，Free 套餐也不例外。
-      <br><br>
-      它的修改会像协作者的编辑一样，实时出现在所有打开了该项目的编辑器标签页中，你可以看着板子一步步成形。
-      <br><br>
-      <a href="https://www.trycherryblossom.com/docs/mcp"><b>配置指南 →</b></a>
-    </td>
-    <td width="50%" valign="top">
       <h3>🌸 Sakura：编辑器内置的 AI 助手</h3>
-      无需安装或连接任何东西：打开项目直接提问即可。Sakura 会上网搜索、阅读数据手册，用供应商数据创建库里没有的器件，连线并整理原理图，完成布局布线，运行检查，并在汇报之前亲自检查自己的成果。
+      打开项目直接提问即可。Sakura 会上网搜索、阅读数据手册，用供应商数据创建库里没有的器件，连线并整理原理图，完成布局布线，运行检查，并在汇报之前亲自检查自己的成果。
       <br><br>
       保持 <b>Agent</b> 模式让它动手设计，或切换到 <b>Ask</b> 模式让它只读取并回答。可以附上草图、数据手册 PDF 或 BOM，并选择 Claude 或 GPT，也可以交给 Auto 自动选择。
       <br><br>
       它做的每处修改都能像你自己的修改一样撤销，聊天记录随项目保存。<b>Pro</b> 及以上套餐提供。
+    </td>
+    <td width="50%" valign="top">
+      <h3>☁️ 云端项目，多人协同编辑</h3>
+      项目保存在你的账户中，在任何电脑上都能打开。可以通过邮件邀请他人以编辑者或查看者身份共享项目，也可以向所有持有链接的人开放；所有打开该项目的人都能实时看到彼此的光标、选中对象和编辑。
       <br><br>
-      <a href="https://www.trycherryblossom.com/app"><b>打开应用 →</b></a>
+      可以为版本命名，并随时回到其中任意一个。芯片用供应商数据创建，其引脚和封装焊盘会与这些数据逐一核对；3D 视图会显示 KiCad 的模型库和供应商提供的模型。完成的板子可以直接发送到 PCBWay 或 OSH Park，在对方网站下单。
+      <br><br>
+      完整的编辑器<b>免费</b>使用，项目保存在你的账户中；Sakura 从 Pro 套餐起提供。
     </td>
   </tr>
 </table>
 
-### 一分钟接入你的 AI
+<p align="center">
+  <a href="https://www.trycherryblossom.com/app"><b>打开应用 →</b></a> ·
+  <a href="https://www.trycherryblossom.com/pricing"><b>套餐 →</b></a>
+</p>
 
-**Claude Code、Codex 和 Cursor：** [Cherry Blossom 插件](https://github.com/cherryblossomhq/skills)会添加 MCP 服务器，以及一个技能（skill），让你的智能体先阅读 Cherry Blossom 的设计指南。
+### 在浏览器版中使用你自己的 AI
+
+你的 AI 助手也可以通过浏览器版的 MCP 服务器，在你的云端项目上做设计，所有套餐均可使用，Free 套餐也不例外。它的修改会实时出现在所有打开了该项目的标签页中。
+
+**Claude Code、Codex 和 Cursor：** [Cherry Blossom 插件](https://github.com/cherryblossomhq/skills)会添加该服务器，以及一个技能（skill），让你的智能体先阅读 Cherry Blossom 的设计指南。
 
 ```bash
 # Claude Code：安装后在 Claude Code 中运行 /mcp 登录
@@ -129,36 +201,28 @@ codex plugin add cherryblossom@cherryblossom
 git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cherryblossom
 ```
 
-**Claude、ChatGPT 及其他 MCP 客户端：** 将下面的 URL 添加为自定义连接器（远程 MCP 服务器，Streamable HTTP，OAuth 登录）。你的 AI 助手会打开 Cherry Blossom 的登录页面，登录并授权即可，无需创建或粘贴任何 API 密钥。
+**Claude、ChatGPT 及其他 MCP 客户端：** 将下面的 URL 添加为自定义连接器（远程 MCP 服务器，Streamable HTTP，OAuth 登录），无需创建或粘贴任何 API 密钥。[配置指南](https://www.trycherryblossom.com/docs/mcp)中有各个客户端的详细步骤。
 
 ```text
 https://www.trycherryblossom.com/api/mcp
 ```
 
-[配置指南](https://www.trycherryblossom.com/docs/mcp)中有各个客户端的详细步骤。然后这样提问：
+### 桌面版还是浏览器版？
 
-> 新建一个 Cherry Blossom 项目，做一个 555 LED 闪烁电路，完成 PCB 布局和布线，再检查一遍。
+| | 桌面应用（本仓库） | 在浏览器中 |
+|---|---|---|
+| **安装** | macOS、Windows、Linux | 无需安装：任意新版浏览器均可 |
+| **价格** | 免费开源 | 编辑器免费；Sakura 从 Pro 起 |
+| **离线可用** | ✅ | — |
+| **你的项目** | 你电脑上某个文件夹中的文件 | 保存在你的账户中，任何电脑都能打开 |
+| **通过 MCP 接入你自己的 AI** | ✅ 运行在你电脑上的服务器，无需登录 | ✅ Claude、ChatGPT、Cursor 等，需要登录 |
+| **Sakura：编辑器内置的 AI 助手** | — | ✅ Pro |
+| **多人协作** | 你电脑上的多个窗口彼此同步 | ✅ 通过邮件或链接共享，实时协作 |
+| **版本历史** | — | ✅ |
+| **供应商器件数据和数据手册** | — | ✅ |
+| **KiCad 的 3D 模型库** | — | ✅ |
 
-> 导出我那个 LED 闪烁电路的 Gerber 文件。
-
-### AI 能做什么
-
-- **从一句话开始。** 创建项目，按参数值、封装或料号查找真实器件，阅读数据手册；库里没有的器件就用供应商数据创建，其引脚和封装焊盘会与供应商的数据逐一核对（`find_part`、`search_parts`、`read_datasheet`、`create_part`）。
-- **绘制原理图。** 放置器件、连接引脚并为网络命名，把电路编组为模块，再把图纸整理成工程师一看就懂的样子，支持层次原理图（`add_component`、`connect`、`group_parts`、`tidy_schematic`）。
-- **完成 PCB 布局和布线。** 设置板框和叠层，按功能摆放器件（每个去耦电容都放在它所服务的引脚旁），按电流确定线宽，自动布线，铺地，并在关键位置手动画线（`set_board`、`layout_pcb`、`set_net_width`、`route_pcb`、`set_pour`、`draw_trace`）。
-- **自己检查自己的成果。** 运行设计规则检查和电气规则检查，并用 `look` 查看原理图或 PCB：一张图片，外加背后的数据（重叠、穿过符号的导线、未连接的引脚、超出板外的器件、未布通的连接），从而在汇报前把看到的问题修好。
-- **保存与回退。** 大改之前先命名保存一个版本，改坏了随时恢复（`save_version`、`restore_version`）。
-- **把文件交到你手上。** 生产文件、BOM 和贴片坐标文件、带 3D 模型的 KiCad 或 Altium 工程、STEP 模型或项目文件，以下载链接的形式提供（`export_files`，通过 MCP）。
-
-### 为什么板子能做对
-
-- **网络连接不容破坏。** 每次工具调用都会与网表比对。如果某次编辑会把两个没人要求相连的网络连到一起，或让某个引脚悬空，就会被拒绝，并指明涉及的引脚和网络，且不做任何改动（[`src/model/merges.ts`](src/model/merges.ts)）。
-- **用真实器件，而不是凭记忆。** 只要供应商有这个器件，就使用供应商数据；凭记忆创建的器件会被标记为未验证，检查结果中也会注明。
-- **它看得见自己做了什么。** `look` 会按你看到的样子绘制原理图或 PCB，检查结果则精确指出每个问题所在的器件、引脚和位置。
-- **所有 AI 共用一份设计指南。** Sakura 的提示词（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）和 MCP 服务器交给你的 AI 助手的指南（`read_guide`）讲的是同一套规则：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的 AI 助手和 Sakura 遵循同样的设计规则。
-- **AI 的编辑就是你的编辑。** 与你的手动编辑使用同一个文档模型、遵守同样的规则。Sakura 的每一步都在你的撤销栈里；你自己的 AI 助手的修改则像协作者一样实时同步，并会在大改之前保存一个可以回退的版本。AI 做出来的东西，从来不是只能全盘接受或整个丢弃的黑盒。
-
-Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`](src/ai)），在浏览器里运行；它们调用的模型、MCP 服务器和供应商数据则由在线版提供。本地构建没有登录会话，因此其 Sakura 面板会提示你去在线版登录，而不会发起任何调用。
+项目以文件的形式在两者之间迁移：从一边下载，再导入另一边即可。
 
 ## 功能特性
 
@@ -180,7 +244,7 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
       <br>
       <sub>双层板，已布线并铺铜，位号都避开了焊盘。</sub>
       <h3>繁琐的布局工作交给它</h3>
-      自动布局会把每个去耦电容放在它所服务的引脚旁，把稳压器的电容、电感和反馈分压电阻放在对应引脚处。自动布线器在所有铜层上运行 A* 算法，支持过孔、按网络区分的间距、KiCad 的孔间距规则和按网络设置的线宽；能对 BGA 扇出，保持电源平面完整，对挡住未布通连接的走线拆线重布，并保留你手动布好的铜。它在 Web Worker 中运行，边布边统计剩余连接数，即使是高密度板，编辑器也不会卡死。
+      自动布局会把每个去耦电容放在它所服务的引脚旁，把稳压器的电容、电感和反馈分压电阻放在对应引脚处。自动布线器在所有铜层上运行 A* 算法，支持过孔、按网络区分的间距、KiCad 的孔间距规则和按网络设置的线宽；能对 BGA 扇出，保持电源平面完整，对挡住未布通连接的走线拆线重布，并保留你手动布好的铜。它在 worker 线程中运行，边布边统计剩余连接数，即使是高密度板，编辑器也不会卡死。
       <br><br>
       交互式布线支持 45° 转角、圆弧和过孔，拖动线段和拐角即可调整走线；最多 32 层铜，支持盲孔和埋孔、底面器件、任意板框形状、安装孔、使用 KiCad 自带字体的文字、尺寸标注，以及带热焊盘辐条和缝合过孔的铺铜和覆铜区。
       <br><br>
@@ -191,13 +255,13 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
     <td width="50%" valign="top">
       <img src="docs/images/3d.jpg" alt="Node-328 LED 灯条的 3D 视图：绿色电路板上有镀金焊盘、金属化孔、丝印和安装孔，下方是带毫米刻度的深色网格，并提示其 13 个元件的模型无法在此显示，因此只显示焊盘" width="100%">
       <br>
-      <sub>在这里，元件没有模型时只显示焊盘；在线版会显示 KiCad 的 3D 模型。</sub>
+      <sub>在这里，元件没有模型时只显示焊盘；浏览器版会显示 KiCad 的 3D 模型。</sub>
       <h3>投产之前，先看成品</h3>
       以 3D 方式显示电路板：光亮的阻焊层、金属化孔、盖油或开窗的过孔，表面处理、阻焊颜色和丝印颜色都可自选。元件只用真实模型绘制，绝不凭空捏造外形。
       <br><br>
       可以把各层分离展开查看叠层，单独显示某一层，或追踪一个网络穿过的每一层。
       <br><br>
-      可以为任意元件拖入模型（STEP、OBJ、WRL、STL 或 GLB）。STEP 文件由 OpenCascade 在 Web Worker 中解析，数据不会离开你的电脑。在线版还能显示 KiCad 的 3D 库和供应商提供的模型。
+      可以为任意元件拖入模型（STEP、OBJ、WRL、STL 或 GLB）。STEP 文件由 OpenCascade 在 worker 线程中解析，数据不会离开你的电脑。浏览器版还能显示 KiCad 的 3D 库和供应商提供的模型。
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/checks.jpg" alt="ESP32 机器人控制器的 PCB，检查面板（Checks）已打开，显示一条警告：C4 距 U2 第 24 脚（VM1）7.1 mm，建议小于 3 mm" width="100%">
@@ -215,7 +279,7 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
       <br>
       <sub>板厂、贴片厂或其他工具需要的一切，以及板子还缺什么，下载前一目了然。</sub>
       <h3>导出到哪里都行</h3>
-      包含铺铜、阻焊层和锡膏层的 RS-274X Gerber 文件，含槽孔的 Excellon 钻孔文件，BOM、贴片坐标文件和生产说明，统一打包为 zip。JLCPCB 专用格式的文件：Gerber、按 LCSC 料号整理的 BOM，以及每个元件都按 JLCPCB 封装方向旋转好的 CPL 坐标文件。保留规则和网络类的 KiCad 9 工程、Altium Designer 工程（beta），两者都附带元件的 3D 模型；面向 tscircuit 的 Circuit JSON；以及供机械 CAD 使用的整板 STEP 装配体。导出对话框会说明每个文件包含什么、板子投产前还缺什么；在线版还能把板子直接发送到 PCBWay 或 OSH Park，在对方网站下单。
+      包含铺铜、阻焊层和锡膏层的 RS-274X Gerber 文件，含槽孔的 Excellon 钻孔文件，BOM、贴片坐标文件和生产说明，统一打包为 zip。JLCPCB 专用格式的文件：Gerber、按 LCSC 料号整理的 BOM，以及每个元件都按 JLCPCB 封装方向旋转好的 CPL 坐标文件。保留规则和网络类的 KiCad 9 工程、Altium Designer 工程（beta），两者都附带元件的 3D 模型；面向 tscircuit 的 Circuit JSON；以及供机械 CAD 使用的整板 STEP 装配体。导出对话框会说明每个文件包含什么、板子投产前还缺什么。
       <br><br>
       <b>导入 KiCad、Altium 和 EAGLE。</b>一个导入（Import）菜单即可打开 KiCad 工程、PCB 或原理图（KiCad 6 及以上版本，以及 KiCad 4 和 5 的原理图）、Altium Designer 工程、PCB 或原理图，或者 EAGLE 的 PCB 和原理图，连同其中的图纸、总线、覆铜区、网络类和规则一并导入。编辑器暂时还无法承载的内容会在报告中逐项列出，绝不会悄悄丢弃。
     </td>
@@ -223,12 +287,12 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
       <img src="docs/images/dashboard.jpg" alt="项目面板：Import、Import KiCad 和 New project 按钮，一个空白项目和五个以预览图显示的示例板：ESP32 robot controller、Node-328 LED bar、555 LED blinker、3.3 V supply 和 ATmega328P minimal" width="100%">
       <br>
       <sub>五个已布线的示例可作为起点，每次打开的都是你自己的副本。</sub>
-      <h3>你的项目，就在你的浏览器里</h3>
-      项目在你编辑时自动保存在浏览器中，也可以下载为一个带版本号的单一文件，在任何地方打开。旧版文件打开时会自动迁移；来自更新版本的文件会被拒绝打开，而不会被损坏。
+      <h3>你的项目，就在你的电脑上</h3>
+      项目在你编辑时自动保存，每个项目都是一个带版本号的单一文件，可以在任何地方打开，浏览器版也不例外。旧版文件打开时会自动迁移；来自更新版本的文件会被拒绝打开，而不会被损坏。
       <br><br>
-      在两个标签页中打开同一个项目，彼此都能看到对方的编辑、光标和选中对象，撤销只会撤回你自己的操作：这正是在线版多人实时协作所用的同一套机制。
+      在两个窗口中打开同一个项目，彼此都能看到对方的编辑、光标和选中对象，撤销只会撤回你自己的操作：这正是浏览器版多人实时协作所用的同一套机制。
       <br><br>
-      面板像 VS Code 那样以标签页的形式停靠在右侧：属性（Inspect）、元件（Parts）、规则检查（Rule checks）和版本历史（Version history），可以并排或堆叠。支持浅色和深色主题，首次打开项目时有新手提示，指向元件（Parts）、连线工具和 Sakura，每个工具都有快捷键（按 <code>?</code> 查看全部），每次修改都可撤销。
+      面板像 VS Code 那样以标签页的形式停靠在右侧：属性（Inspect）、元件（Parts）和规则检查（Rule checks），可以并排或堆叠。支持浅色和深色主题，有新手提示，每个工具都有快捷键（按 <code>?</code> 查看全部），每次修改都可撤销。
     </td>
   </tr>
 </table>
@@ -257,7 +321,7 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
       <h4>⌨️ 快捷键</h4>
       原理图：<code>W</code> 导线 · <code>L</code> 标签 · <code>B</code> 模块 · <code>R</code> 旋转 · <code>T</code> Tidy 整理 · <code>⌘G</code> 编组。<br>
       PCB：<code>W</code> 布线 · <code>V</code> 过孔 · <code>L</code> 切换层 · <code>F</code> 翻面 · <code>⇧S</code> 其他层显示。<br>
-      通用：<code>⌘Z</code> 撤销 · <code>⌃L</code> Sakura · <code>⌘B</code> 图纸 · <code>?</code> 全部快捷键。
+      通用：<code>⌘Z</code> 撤销 · <code>⌘B</code> 图纸 · <code>?</code> 全部快捷键。
     </td>
   </tr>
 </table>
@@ -266,57 +330,45 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
 
 ## 技术细节
 
+- **基于真正编辑器的桌面应用。** [`desktop/`](desktop) 是 Electron 应用：主进程负责项目文件夹和 MCP 服务器，页面就是 [`src/`](src) 中的编辑器，运行在沙箱中，无法访问 Node。trycherryblossom.com 上的浏览器版运行的也是同一份 `src/`。
+- **一个写入者，多个窗口。** 只有主进程会写入项目文件夹。编辑器窗口和你的 AI 助手的工具调用都会把每次编辑的改动发给它，所有打开的窗口随之同步，就像浏览器版的标签页同步协作者的编辑一样。
+- **工具调用运行在编辑器自己的代码上。** MCP 服务器把每次调用交给一个隐藏的编辑器窗口处理，因此 `look` 画出的是真实的图片，布线器也在该窗口的 worker 线程中运行，与浏览器中的 Sakura 完全一样。
 - **自有的文档模型。** 强类型的 ECAD 项目，由纯函数进行编辑，从你绘制的内容到屏幕显示之间没有任何编译步骤。连接关系、检查和导出都读取同一个模型。
 - **网络连接不容破坏。** 每次移动、旋转、粘贴、拖动和 Tidy 都会与网表核对；会短接两个网络或让引脚脱离网络的编辑会被拒绝，并用一句话说明原因，且不做任何改动。
-- **该快的地方够快。** 空间索引、带缓存的分析；自动布线器、Tidy 和 STEP 解析都在 Web Worker 中运行；3D 视图以及 KiCad、Altium 和 EAGLE 转换器只在你需要时才加载。
+- **该快的地方够快。** 空间索引、带缓存的分析；自动布线器、Tidy 和 STEP 解析都在 worker 线程中运行；3D 视图以及 KiCad、Altium 和 EAGLE 转换器只在你需要时才加载。
 - **真正的文件格式。** 带版本号，读取时自动迁移，能容忍不认识的字段，而且这些字段保存后依然保留。
-- **编辑以变更的形式传递。** 每次编辑都会被记录为针对项目条目的一组变更（`host/project-changes.ts`），每个打开的副本都以完全相同的方式应用，因此两个人（或两个标签页）可以同时编辑一个项目，而不会互相覆盖。
+- **编辑以变更的形式传递。** 每次编辑都会被记录为针对项目条目的一组变更（`host/project-changes.ts`），每个打开的副本都以完全相同的方式应用，因此两个窗口（或浏览器版中的两个人）可以同时编辑一个项目，而不会互相覆盖。
 - **免费工具背后的引擎。** trycherryblossom.com 上无需登录的免费工具——[KiCad 查看器](https://www.trycherryblossom.com/tools/kicad-viewer)、[PCB 设计检查器](https://www.trycherryblossom.com/tools/pcb-design-checker)、[BOM 生成器](https://www.trycherryblossom.com/tools/bom-generator)、[自动布线器](https://www.trycherryblossom.com/tools/pcb-autorouter)和 [KiCad 转 Altium 转换器](https://www.trycherryblossom.com/tools/kicad-to-altium-converter)——都在访问者的浏览器中运行本编辑器的导入、检查、布线和导出功能（[`src/freetools.ts`](src/freetools.ts)）；板子数据从不离开本机。
-- **经过严格测试。** 超过 5000 个单元测试，包括：对随机图纸施加随机编辑的模糊测试；经 Circuit JSON 和 KiCad 的往返转换测试；导出的 STEP 和 KiCad 文件回读校验；Altium 和 EAGLE 设计的导入比对；以及语料库测试——指定一份本地副本后，会导入约 1500 块开源 KiCad 板（`npm run test:corpus`）。此外还有一套 Playwright 测试，在真实浏览器中驱动编辑器。
+- **经过严格测试。** 超过 5000 个单元测试，包括：对随机图纸施加随机编辑的模糊测试；经 Circuit JSON 和 KiCad 的往返转换测试；导出的 STEP 和 KiCad 文件回读校验；Altium 和 EAGLE 设计的导入比对；以及语料库测试——指定一份本地副本后，会导入约 1500 块开源 KiCad 板（`npm run test:corpus`）。此外还有一套在真实浏览器中驱动编辑器的 Playwright 测试，以及一套启动应用并通过 MCP 驱动它的 Electron 测试。
 
-## 快速开始
+## 从源码构建
 
 需要 **Node 24**（见 [`.nvmrc`](.nvmrc)）。
 
 ```bash
 git clone https://github.com/cherryblossomhq/pcb-editor
 cd pcb-editor
-npm install
-npm run dev          # http://localhost:5173
+npm install && npm --prefix desktop install
+npm run desktop        # 构建并打开应用
+npm run desktop:dist   # 在 desktop/release/ 中生成本系统的安装包
 ```
 
-无需环境变量，无需 API 密钥，也无需部署任何服务。
+无需环境变量，无需 API 密钥，也无需部署任何服务。应用自己的说明见 [`desktop/README.md`](desktop/README.md)。
+
+编辑器也可以在浏览器标签页中运行；修改 `src/` 时，这是最快的开发循环：
 
 ```bash
+npm run dev          # 编辑器运行在 http://localhost:5173
 npm run check        # 类型检查、单元测试和生产构建
 npm run test:e2e     # 浏览器测试（首次运行前先执行一次 npm run test:e2e:install）
-npm run build        # 在 dist/ 中生成静态站点
+npm --prefix desktop run check      # 桌面应用的类型检查、测试和构建
+npm --prefix desktop run test:e2e   # 启动应用并通过 MCP 驱动它
 ```
 
-构建产物是一个静态单页应用：`dist/` 可以托管在任何地方，只需让所有路径都回退到 `index.html`，这样项目链接（`/p/<id>`）就能直接打开。
-
-新贡献者和 AI 智能体：请从 [`AGENTS.md`](AGENTS.md) 开始。其中介绍了架构、文件格式、Tidy 和布线器的工作原理，以及各种容易踩坑的地方。
+新贡献者和 AI 智能体：请从 [`AGENTS.md`](AGENTS.md) 开始。其中介绍了架构、桌面应用、文件格式、Tidy 和布线器的工作原理，以及各种容易踩坑的地方。
 
 > [!IMPORTANT]
-> **早期阶段。** 原理图和 PCB 编辑器已经能完整走通全流程，示例也能一路做到 Gerber，但仍会有不完善之处和破坏性变更。对于高密度板，自动布线器可能会把最后几条连接留给你手动完成；目前也还不支持仿真。提交 issue 时请附上复现步骤和浏览器信息，方便的话再附上项目文件。
-
-## 桌面应用（测试版）
-
-[`desktop/`](desktop) 把编辑器做成了 macOS、Windows 和 Linux 上的桌面应用，基于 Electron：
-
-- **离线可用。** 项目就是文件夹里的文件（默认 `~/Documents/Cherry Blossom`），使用编辑器自己的项目文件格式。
-- **用你自己的 AI。** 应用会在你的电脑上运行一个 MCP 服务器，Claude Code、Claude Desktop、Cursor 或任何 MCP 客户端都能在你的项目上使用 Sakura 的工具，修改会实时显示在应用里。各客户端的设置见 **Help > Connect Your AI**。
-
-安装包附在 [Releases](https://github.com/cherryblossomhq/pcb-editor/releases) 中。它们暂未签名：macOS 首次打开时需要在「系统设置 > 隐私与安全性 > 仍要打开」中允许一次。自己构建：
-
-```bash
-npm install          # 在仓库根目录
-cd desktop && npm install
-npm start            # 构建并打开应用
-npm run dist         # 在 desktop/release/ 中生成本系统的安装包
-```
-
-详见 [`desktop/README.md`](desktop/README.md)。
+> **测试版。** 原理图和 PCB 编辑器已经能完整走通全流程，示例也能一路做到 Gerber，但仍会有不完善之处和破坏性变更。对于高密度板，自动布线器可能会把最后几条连接留给你手动完成；目前也还不支持仿真。提交 issue 时请附上复现步骤和操作系统信息，方便的话再附上项目文件。
 
 ## 参与贡献
 
@@ -334,7 +386,7 @@ Bug 报告非常有用：欢迎[提交 issue](https://github.com/cherryblossomhq
 
 第三方组件沿用各自的许可证，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。“Cherry Blossom” 名称和樱花标志是商标，不在授权范围内；fork 时请更换名称和品牌标识。
 
-<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park 及其他产品名称均为其各自所有者的商标。Cherry Blossom 是独立项目，与上述公司没有关联，也未获得其认可；文中提及这些名称仅用于说明兼容的工作流程和文件格式。</sub>
+<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park、Claude、ChatGPT、Cursor 及其他产品名称均为其各自所有者的商标。Cherry Blossom 是独立项目，与上述公司没有关联，也未获得其认可；文中提及这些名称仅用于说明兼容的工作流程、工具和文件格式。</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>
