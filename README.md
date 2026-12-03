@@ -113,6 +113,8 @@ There are two ways to bring the AI:
       <h3>🌸 Sakura, the copilot in the editor</h3>
       Nothing to install or connect: open a project and ask. Sakura searches the web and reads datasheets, builds the parts the library doesn't have from supplier data, wires and tidies the sheet, places and routes the board, runs the checks and looks at its own work before it reports.
       <br><br>
+      Leave it in <b>Agent</b> to build, or switch to <b>Ask</b> to have it only read and answer. Attach a sketch, a datasheet PDF or a BOM, and pick Claude or GPT, or leave it on Auto.
+      <br><br>
       Every change it makes can be undone like your own, and your chats are kept with each project. Included from the <b>Pro</b> plan.
       <br><br>
       <a href="https://www.trycherryblossom.com/app"><b>Open the app →</b></a>
@@ -123,7 +125,7 @@ There are two ways to bring the AI:
 ### Connect your AI in a minute
 
 **Claude Code, Codex and Cursor:** the [Cherry Blossom plugin](https://github.com/cherryblossomhq/skills)
-adds the MCP server and skills that teach your agent how to work in Cherry Blossom.
+adds the MCP server and a skill that has your agent read Cherry Blossom's design guides first.
 
 ```bash
 # Claude Code: then run /mcp in Claude Code to sign in
@@ -190,9 +192,9 @@ steps. Then ask:
   checks say so.
 - **It sees what it made.** `look` draws the sheet or the board as you see it,
   and the checks point at each problem by part, pin and place.
-- **One design guide for every AI.** Sakura's prompt and the MCP server's
-  instructions are built from the same guide
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)): how to group a circuit,
+- **One design guide for every AI.** Sakura's prompt
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)) and the guides the MCP
+  server hands your assistant (`read_guide`) teach the same rules: how to group a circuit,
   decouple a chip, wire a block a reader can follow, and route a board, so your
   own assistant designs by the same rules as Sakura.
 - **Its edits are your edits.** The same document model and the same rules as
@@ -275,7 +277,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br><br>
       Open a project in two tabs and each sees the other's edits, cursor and selection, and undo takes back only your own: the same live editing the hosted app runs between people.
       <br><br>
-      Panels dock as tabs on the right, as in VS Code: Inspect, Parts, Rule checks and Version history, side by side or stacked. Light and dark themes, shortcuts for every tool (<code>?</code> lists them), and undo for every change.
+      Panels dock as tabs on the right, as in VS Code: Inspect, Parts, Rule checks and Version history, side by side or stacked. Light and dark themes, first-time tips that point at Parts, the Wire tool and Sakura, shortcuts for every tool (<code>?</code> lists them), and undo for every change.
     </td>
   </tr>
 </table>

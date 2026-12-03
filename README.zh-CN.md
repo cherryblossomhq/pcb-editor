@@ -102,6 +102,8 @@ Cherry Blossom 是一款专为 AI 做设计而打造的编辑器，而不是在�
       <h3>🌸 Sakura：编辑器内置的 AI 助手</h3>
       无需安装或连接任何东西：打开项目直接提问即可。Sakura 会上网搜索、阅读数据手册，用供应商数据创建库里没有的器件，连线并整理原理图，完成布局布线，运行检查，并在汇报之前亲自检查自己的成果。
       <br><br>
+      保持 <b>Agent</b> 模式让它动手设计，或切换到 <b>Ask</b> 模式让它只读取并回答。可以附上草图、数据手册 PDF 或 BOM，并选择 Claude 或 GPT，也可以交给 Auto 自动选择。
+      <br><br>
       它做的每处修改都能像你自己的修改一样撤销，聊天记录随项目保存。<b>Pro</b> 及以上套餐提供。
       <br><br>
       <a href="https://www.trycherryblossom.com/app"><b>打开应用 →</b></a>
@@ -111,7 +113,7 @@ Cherry Blossom 是一款专为 AI 做设计而打造的编辑器，而不是在�
 
 ### 一分钟接入你的 AI
 
-**Claude Code、Codex 和 Cursor：** [Cherry Blossom 插件](https://github.com/cherryblossomhq/skills)会添加 MCP 服务器，以及教你的智能体如何使用 Cherry Blossom 的技能（skills）。
+**Claude Code、Codex 和 Cursor：** [Cherry Blossom 插件](https://github.com/cherryblossomhq/skills)会添加 MCP 服务器，以及一个技能（skill），让你的智能体先阅读 Cherry Blossom 的设计指南。
 
 ```bash
 # Claude Code：安装后在 Claude Code 中运行 /mcp 登录
@@ -152,7 +154,7 @@ https://www.trycherryblossom.com/api/mcp
 - **网络连接不容破坏。** 每次工具调用都会与网表比对。如果某次编辑会把两个没人要求相连的网络连到一起，或让某个引脚悬空，就会被拒绝，并指明涉及的引脚和网络，且不做任何改动（[`src/model/merges.ts`](src/model/merges.ts)）。
 - **用真实器件，而不是凭记忆。** 只要供应商有这个器件，就使用供应商数据；凭记忆创建的器件会被标记为未验证，检查结果中也会注明。
 - **它看得见自己做了什么。** `look` 会按你看到的样子绘制原理图或 PCB，检查结果则精确指出每个问题所在的器件、引脚和位置。
-- **所有 AI 共用一份设计指南。** Sakura 的提示词和 MCP 服务器的说明都由同一份指南生成（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的 AI 助手和 Sakura 遵循同样的设计规则。
+- **所有 AI 共用一份设计指南。** Sakura 的提示词（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）和 MCP 服务器交给你的 AI 助手的指南（`read_guide`）讲的是同一套规则：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的 AI 助手和 Sakura 遵循同样的设计规则。
 - **AI 的编辑就是你的编辑。** 与你的手动编辑使用同一个文档模型、遵守同样的规则。Sakura 的每一步都在你的撤销栈里；你自己的 AI 助手的修改则像协作者一样实时同步，并会在大改之前保存一个可以回退的版本。AI 做出来的东西，从来不是只能全盘接受或整个丢弃的黑盒。
 
 Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`](src/ai)），在浏览器里运行；它们调用的模型、MCP 服务器和供应商数据则由在线版提供。本地构建没有登录会话，因此其 Sakura 面板会提示你去在线版登录，而不会发起任何调用。
@@ -225,7 +227,7 @@ Sakura 的工具、智能体循环和设计指南都在本仓库中（[`src/ai`]
       <br><br>
       在两个标签页中打开同一个项目，彼此都能看到对方的编辑、光标和选中对象，撤销只会撤回你自己的操作：这正是在线版多人实时协作所用的同一套机制。
       <br><br>
-      面板像 VS Code 那样以标签页的形式停靠在右侧：属性（Inspect）、元件（Parts）、规则检查（Rule checks）和版本历史（Version history），可以并排或堆叠。支持浅色和深色主题，每个工具都有快捷键（按 <code>?</code> 查看全部），每次修改都可撤销。
+      面板像 VS Code 那样以标签页的形式停靠在右侧：属性（Inspect）、元件（Parts）、规则检查（Rule checks）和版本历史（Version history），可以并排或堆叠。支持浅色和深色主题，首次打开项目时有新手提示，指向元件（Parts）、连线工具和 Sakura，每个工具都有快捷键（按 <code>?</code> 查看全部），每次修改都可撤销。
     </td>
   </tr>
 </table>

@@ -114,6 +114,8 @@ AI를 쓰는 방법은 두 가지입니다.
       <h3>🌸 에디터 속 코파일럿, Sakura</h3>
       설치할 것도, 연결할 것도 없습니다. 프로젝트를 열고 물어보면 됩니다. Sakura는 웹을 검색하고 데이터시트를 읽고, 라이브러리에 없는 부품은 공급사 데이터로 만들고, 시트를 연결하고 정리하며, 보드를 배치·배선하고, 검사를 실행하고, 보고하기 전에 자기 결과물을 직접 살펴봅니다.
       <br><br>
+      <b>Agent</b> 모드에서는 직접 설계하고, <b>Ask</b> 모드로 바꾸면 읽기만 하고 답합니다. 스케치, 데이터시트 PDF, BOM을 첨부할 수 있고, 모델은 Claude나 GPT 중에서 고르거나 Auto에 맡길 수 있습니다.
+      <br><br>
       Sakura가 한 모든 변경은 내 편집처럼 실행 취소할 수 있고, 채팅은 프로젝트별로 저장됩니다. <b>Pro</b> 플랜부터 포함됩니다.
       <br><br>
       <a href="https://www.trycherryblossom.com/app"><b>앱 열기 →</b></a>
@@ -124,7 +126,7 @@ AI를 쓰는 방법은 두 가지입니다.
 ### 1분 만에 AI 연결하기
 
 **Claude Code, Codex, Cursor:** [Cherry Blossom 플러그인](https://github.com/cherryblossomhq/skills)이
-MCP 서버와 함께, 에이전트에게 Cherry Blossom에서 작업하는 법을 알려 주는 스킬을 추가합니다.
+MCP 서버와 함께, 에이전트가 먼저 Cherry Blossom의 설계 가이드를 읽게 하는 스킬을 추가합니다.
 
 ```bash
 # Claude Code: 설치 후 Claude Code에서 /mcp를 실행해 로그인
@@ -188,8 +190,9 @@ https://www.trycherryblossom.com/api/mcp
   의존해 만든 부품은 미검증으로 표시되고, 검사에서도 그렇게 알려 줍니다.
 - **자기가 만든 결과를 직접 봅니다.** `look`은 사용자가 보는 그대로 시트나 보드를 그려
   주고, 검사는 각 문제를 부품, 핀, 위치로 짚어 줍니다.
-- **모든 AI에 하나의 설계 가이드.** Sakura의 프롬프트와 MCP 서버의 지침은 같은 가이드
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))에서 만들어집니다. 회로를 묶는 법,
+- **모든 AI에 하나의 설계 가이드.** Sakura의 프롬프트
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))와 MCP 서버가 어시스턴트에게 건네는 가이드
+  (`read_guide`)는 같은 규칙을 가르칩니다. 회로를 묶는 법,
   칩을 디커플링하는 법, 읽는 사람이 따라갈 수 있게 블록을 연결하는 법, 보드를 배선하는
   법이 담겨 있어, 내 어시스턴트도 Sakura와 같은 규칙으로 설계합니다.
 - **AI의 편집이 곧 내 편집입니다.** 내 편집과 같은 문서 모델, 같은 규칙을 씁니다.
@@ -270,7 +273,7 @@ Sakura의 도구, 에이전트 루프, 설계 가이드는 이 저장소([`src/a
       <br><br>
       한 프로젝트를 두 탭에서 열면 서로의 편집, 커서, 선택을 볼 수 있고, 실행 취소는 내 편집만 되돌립니다. 호스팅 앱이 사람들 사이에서 제공하는 것과 같은 실시간 공동 편집입니다.
       <br><br>
-      패널은 VS Code처럼 오른쪽에 탭으로 도킹됩니다. Inspect, Parts, Rule checks, Version history를 나란히 또는 위아래로 쌓아 배치할 수 있습니다. 라이트·다크 테마, 모든 도구의 단축키(<code>?</code>로 목록 표시), 모든 변경에 대한 실행 취소를 지원합니다.
+      패널은 VS Code처럼 오른쪽에 탭으로 도킹됩니다. Inspect, Parts, Rule checks, Version history를 나란히 또는 위아래로 쌓아 배치할 수 있습니다. 라이트·다크 테마, Parts·와이어 도구·Sakura를 가리키는 첫 사용 팁, 모든 도구의 단축키(<code>?</code>로 목록 표시), 모든 변경에 대한 실행 취소를 지원합니다.
     </td>
   </tr>
 </table>
