@@ -15,6 +15,8 @@ import { ago } from "./assistantActivity"
 import { ProOffer } from "./ProOffer"
 import { SuggestionCards } from "./SuggestionCards"
 import type { Suggestion } from "./suggestions"
+import { ToolSteps } from "./ToolSteps"
+import { chatRows } from "./chatRows"
 import { UsageMenu } from "./UsageMenu"
 
 /** Why Sakura can't run here, if it can't: no session, a plan without the copilot, or a project shared to view. */
@@ -235,9 +237,17 @@ export function CopilotPanel() {
           />
         ) : (
           <div className="flex flex-col gap-2.5">
-            {entries.map((entry) => (
-              <EntryView key={entry.id} entry={entry} projectId={projectId} busy={running} />
-            ))}
+            {chatRows(entries, runningHere).map((row) =>
+              row.kind === "entry" ? (
+                <EntryView key={row.entry.id} entry={row.entry} projectId={projectId} busy={running} />
+              ) : (
+                <ToolSteps key={`steps-${row.entries[0].id}`} entries={row.entries}>
+                  {row.entries.map((entry) => (
+                    <EntryView key={entry.id} entry={entry} projectId={projectId} busy={running} />
+                  ))}
+                </ToolSteps>
+              ),
+            )}
             {waiting && (
               <div className="flex items-center gap-2 text-[12px] text-ink-3" aria-live="polite">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />

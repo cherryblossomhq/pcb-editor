@@ -18,7 +18,8 @@ import { useUi } from "./uiStore"
 export type Entry =
   | { kind: "user"; id: number; text: string; attachments?: AttachmentInfo[] }
   | { kind: "assistant"; id: number; text: string }
-  | { kind: "tool"; id: number; toolId: string; label: string; status: "running" | "ok" | "error"; changed: boolean }
+  /** `name`: the tool's, for the icons of a folded turn; chats stored before it have none. */
+  | { kind: "tool"; id: number; toolId: string; name?: string; label: string; status: "running" | "ok" | "error"; changed: boolean }
   /** `offer`: what a plan limit's refusal offered when it happened (the next plan up, credits). */
   | { kind: "error"; id: number; text: string; failure?: FailureKind; offer?: LimitOffer }
   /** The blocks Clean up with AI proposes, waiting for the user's word. */
@@ -187,7 +188,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       case "tool_start":
         update(chatId, (entries) => [
           ...entries,
-          { kind: "tool", id: nextEntryId++, toolId: e.id, label: toolActivityLabel(e.name, e.input), status: "running", changed: false },
+          { kind: "tool", id: nextEntryId++, toolId: e.id, name: e.name, label: toolActivityLabel(e.name, e.input), status: "running", changed: false },
         ])
         set({ activity: toolPhase(e.name) })
         break

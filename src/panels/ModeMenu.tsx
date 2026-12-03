@@ -43,14 +43,14 @@ export function ModeMenu({ disabled }: { disabled: boolean }) {
             setOpen(true)
           }
         }}
-        className={`inline-flex h-[26px] shrink-0 items-center gap-[5px] rounded-[7px] px-2 text-[12px] font-medium text-ink transition-colors disabled:opacity-50 ${
-          open ? "bg-chrome-2" : "bg-chrome hover:bg-chrome-2"
+        className={`inline-flex h-[26px] shrink-0 items-center gap-[5px] rounded-[6px] px-2 text-[12px] font-medium text-ink transition-colors disabled:opacity-50 ${
+          open ? "bg-chrome-2" : "hover:bg-chrome-2"
         }`}
       >
         <span className="sr-only">Mode: </span>
-        <Icon size={12} aria-hidden />
+        <Icon size={12} aria-hidden className="text-ink-2" />
         {label}
-        <ChevronDown size={11} aria-hidden className={`text-ink-3 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={11} aria-hidden className={`text-ink-2 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div
