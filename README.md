@@ -59,8 +59,8 @@
 > and an MCP server for the AI you already use. The same editor runs
 > [trycherryblossom.com](https://www.trycherryblossom.com) in the browser,
 > where it adds **Sakura** (an AI copilot inside the editor), projects in the
-> cloud that you share and edit together, version history, supplier part data
-> and KiCad's 3D models. A project file opens in both.
+> cloud that you share and edit together, version history and supplier part
+> data. A project file opens in both.
 > [Compare them](#desktop-or-browser).
 
 <p align="center">
@@ -224,7 +224,7 @@ on its own:
       <h3>☁️ Projects in the cloud, edited together</h3>
       Projects are saved to your account and open on any computer. Share one by email as an editor or a viewer, or open it to anyone with its link, and everyone with it open sees the others' cursors, selections and edits live.
       <br><br>
-      Name versions and go back to any of them. Chips are built from supplier data, their pins and land patterns checked against it, and the 3D view draws KiCad's model library and the supplier's models. Send a finished board on to PCBWay or OSH Park to order it there.
+      Name versions and go back to any of them. Chips are built from supplier data, their pins and land patterns checked against it, and the 3D view draws the supplier's models too. Send a finished board on to PCBWay or OSH Park to order it there.
       <br><br>
       The whole editor is <b>free</b>, with projects in your account; Sakura starts at Pro.
     </td>
@@ -281,7 +281,7 @@ https://www.trycherryblossom.com/api/mcp
 | **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
 | **Version history** | — | ✅ |
 | **Supplier part data and datasheets** | — | ✅ |
-| **KiCad's 3D model library** | — | ✅ |
+| **KiCad's 3D model library** | ✅ Fetched once, then kept for offline use | ✅ |
 
 A project moves between them as a file: download it from one and import it in
 the other.
@@ -315,15 +315,15 @@ Every screenshot here is the editor in this repository, on its shipped examples.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/3d.jpg" alt="The Node-328 LED bar in 3D: a green board with gold pads, plated holes, silkscreen and mounting holes, over a dark grid with millimetre marks, and a notice that its 13 parts' models couldn't be drawn here, so they show their pads" width="100%">
+      <img src="docs/images/3d.jpg" alt="The Node-328 LED bar in 3D in the desktop app: a green board with its ATmega328P, 74HC595, LM7805, crystal, LEDs, resistors and capacitors drawn with KiCad's 3D models, over a dark grid with millimetre marks" width="100%">
       <br>
-      <sub>Here a part shows its pads until it has a model; the browser app draws KiCad's.</sub>
+      <sub>Parts drawn with KiCad's own 3D models; the notice names the two it has none for.</sub>
       <h3>See it before it's made</h3>
       The board in 3D with glossy mask, plated holes, tented or open vias and your choice of finish, mask and silkscreen colour. Parts are drawn only with real models, never made-up bodies.
       <br><br>
       Pull the layers apart to see the stackup, isolate one, or trace a net through every layer it crosses.
       <br><br>
-      Drop in a model (STEP, OBJ, WRL, STL or GLB) for any part. STEP files are read by OpenCascade in a worker, so nothing leaves your machine. The browser app also draws KiCad's 3D library and the supplier's models.
+      Parts are drawn with KiCad's own 3D models, fetched from KiCad's library the first time and kept for offline use. Drop in a model (STEP, OBJ, WRL, STL or GLB) for any other part. STEP files are read by OpenCascade in a worker, so nothing leaves your machine. The browser app also draws the supplier's models.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/checks.jpg" alt="The ESP32 robot controller's PCB with the Checks panel open, showing one warning: C4 is 7.1 mm from U2 pin 24 (VM1); aim for under 3 mm" width="100%">
