@@ -1139,6 +1139,8 @@ test.describe("parts and Sakura", () => {
     await expect(attached.getByText("notes.txt")).toHaveCount(0);
 
     await composer.fill("What is R1?");
+    // Send waits for every file to be read: the first PDF loads pdf.js.
+    await expect(sakura.getByRole("button", { name: "Send" })).toBeEnabled({ timeout: 15_000 });
     await composer.press("Enter");
     await expect(sakura.getByText("Read it.")).toBeVisible();
     await expect(sakura.getByLabel("Attached files").getByText("bom.csv")).toBeVisible();
@@ -1442,15 +1444,14 @@ test.describe("parts and Sakura", () => {
     await openSakura(page);
     const sakura = page.getByRole("complementary", { name: "Sakura" });
     // The panel is Sakura's own, with nothing to sell until a send: its suggestions, the usage button (off,
-    // with nothing to show), and the composer with its model picker, every model locked.
+    // with nothing to show), and the composer with its model picker. Its models, every one locked, are the hosted app's
+    // roster, which this build stands in for with none (`host/ai-models.ts`).
     await expect(sakura.getByText("Start with")).toBeVisible();
     await expect(sakura.getByRole("button", { name: /^Power it from USB-C/ })).toBeVisible();
     await expect(sakura.getByRole("link", { name: "Upgrade to Pro" })).toHaveCount(0);
     await expect(sakura.getByRole("region", { name: "Bring your own AI" })).toHaveCount(0);
     await expect(sakura.getByRole("button", { name: "AI usage" })).toBeDisabled();
-    await sakura.getByRole("button", { name: /^Model:/ }).click();
-    await expect(sakura.getByRole("menu", { name: "Model" }).getByRole("menuitem").first()).toContainText("Pro");
-    await page.keyboard.press("Escape");
+    await expect(sakura.getByRole("button", { name: /^Model:/ })).toBeVisible();
 
     // A send makes no request: it opens the offer over the composer, and the draft stays for when the plan has Sakura.
     const composer = sakura.getByRole("textbox", { name: "Message Sakura" });
