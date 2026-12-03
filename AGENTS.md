@@ -8,8 +8,14 @@ This file covers how it is built and the parts that are easy to get wrong.
 
 ## What this is
 
-A browser-based schematic and PCB editor: **the editor** of
-[Cherry Blossom](https://www.trycherryblossom.com), on its own.
+**Cherry Blossom for desktop**: the schematic and PCB editor of
+[Cherry Blossom](https://www.trycherryblossom.com) as an Electron app for
+macOS, Windows and Linux, offline, with projects as files and an MCP server
+for the user's own AI. The app is `desktop/` (see
+[The desktop app](#the-desktop-app-desktop)); the editor it runs is `src/`,
+which also runs in a browser tab here (`npm run dev`, mounted by `host/`) and
+is the same editor the hosted app at trycherryblossom.com mounts. Most work is
+in `src/`, and everything below about the editor holds in both.
 
 - **It owns its document model.** `src/model` is a typed ECAD project —
   components, wires, labels, blocks, drawings, traces, vias, pours — edited by
@@ -196,6 +202,7 @@ it builds from `../src` with the root's `node_modules`, so install the root
 first. `desktop/README.md` is the user's guide; this is how it works.
 
 ```bash
+npm run desktop        # from the root: the same as `npm start` in desktop/
 cd desktop
 npm start              # production build, then the app
 npm run check          # tsc + vitest (tests/) + build

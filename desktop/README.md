@@ -2,6 +2,13 @@
 
 The editor as a desktop app for macOS, Windows and Linux, built with Electron.
 
+**Download:**
+[macOS (Apple silicon)](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg) ·
+[macOS (Intel)](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg) ·
+[Windows](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe) ·
+[Linux](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage) ·
+[all releases](https://github.com/cherryblossomhq/pcb-editor/releases)
+
 - **Offline.** Everything in the editor works with no network: schematic,
   layout, routing, pours, checks, imports and exports.
 - **Projects are files.** Each one is a `.json` file in a folder
@@ -53,7 +60,8 @@ window.
   Before a big rework, ask it to copy the project first.
 - **Sakura**, the editor's own copilot, runs on Cherry Blossom's managed AI,
   which the desktop app doesn't have. Her panel offers to sign in to the
-  hosted app.
+  browser app at [trycherryblossom.com](https://www.trycherryblossom.com/app),
+  where she's included from the Pro plan.
 
 ## Build from source
 
