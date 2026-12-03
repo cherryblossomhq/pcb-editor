@@ -14,11 +14,17 @@ const hostedApp: ManagedAiHost = {
 }
 
 /**
+ * The first-time tips, the first time a project opens in this browser. Not under automation (the
+ * browser suite) unless the address has `?tips`, so no other test meets a card.
+ */
+const tips = !navigator.webdriver || new URLSearchParams(window.location.search).has("tips")
+
+/**
  * The editor on its own: projects in this browser's storage, 3D model files in its IndexedDB, and
  * the editor's own dashboard as the home page.
  */
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App managedAi={hostedApp} />
+    <App managedAi={hostedApp} tips={tips} />
   </StrictMode>,
 )
