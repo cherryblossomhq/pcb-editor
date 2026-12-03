@@ -68,11 +68,18 @@ export interface DesktopConnect {
   copy(text: string): void
 }
 
+/** The 3D models parts come with, fetched by the main process (`main/kicadModels.ts`). */
+export interface DesktopModels {
+  /** A model of KiCad's 3D library by its id, `<release>/<Library.3dshapes>/<name>.step`: its STEP file, or why there is none. */
+  kicad(id: string): Promise<{ bytes: Uint8Array } | { error: string }>
+}
+
 export interface DesktopApi {
   platform: string
   projects: DesktopProjects
   tools: DesktopTools
   connect: DesktopConnect
+  models: DesktopModels
   openExternal(url: string): void
   /** Show another page of the app in this window (a project, from a link that opened the app). */
   onNavigate(listener: (path: string) => void): () => void
@@ -93,6 +100,7 @@ export const CHANNELS = {
   toolResult: "tools:result",
   toolsReady: "tools:ready",
   saveExport: "tools:save-export",
+  kicadModel: "models:kicad",
   connectInfo: "connect:info",
   connectEnable: "connect:enable",
   connectClaudeDesktop: "connect:claude-desktop",

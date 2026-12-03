@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App, type ManagedAiHost } from "../../src"
+import { desktopPartModels } from "./partModels"
 import { desktopStorage } from "./storage"
 import "./desktop.css"
 
@@ -21,9 +22,9 @@ window.desktop.onNavigate((path) => {
   window.dispatchEvent(new PopStateEvent("popstate"))
 })
 
-/** The editor, its projects in the projects folder and its 3D model files in this app's storage. */
+/** The editor, its projects in the projects folder, the 3D model files the user adds in this app's storage, and KiCad's fetched by the main process. */
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App managedAi={sakura} storage={desktopStorage(window.desktop.projects)} tips />
+    <App managedAi={sakura} storage={desktopStorage(window.desktop.projects)} partModels={desktopPartModels(window.desktop.models)} tips />
   </StrictMode>,
 )

@@ -2,8 +2,9 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
 import { CHANNELS, type ConnectInfo } from "../shared/api"
+import { kicadModels } from "./kicadModels"
 import { startMcpServer, type RunningMcpServer } from "./mcpServer"
 import { fileVersion, ProjectFolder, summaryOf } from "./projects"
 import { serveRenderer } from "./serve"
@@ -221,6 +222,9 @@ function handleIpc() {
   handle(CHANNELS.remove, (_e, id: string) => projects.remove(id))
   handle(CHANNELS.since, (_e, id: string, after: number) => projects.since(id, after))
   handle(CHANNELS.saveExport, (_e, name: string, bytes: Uint8Array) => saveExport(name, bytes))
+  // Through Chromium's network stack, so the system's proxy and certificates apply.
+  const kicadModel = kicadModels({ cacheDir: path.join(app.getPath("userData"), "models", "kicad"), fetch: (url, init) => net.fetch(url, init) })
+  handle(CHANNELS.kicadModel, (_e, id: string) => kicadModel(id))
   handle(CHANNELS.connectInfo, () => connectInfo())
   handle(CHANNELS.connectEnable, async (_e, enabled: boolean) => {
     settings.mcpEnabled = enabled

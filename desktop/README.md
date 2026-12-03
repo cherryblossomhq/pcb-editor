@@ -10,7 +10,9 @@ The editor as a desktop app for macOS, Windows and Linux, built with Electron.
 [all releases](https://github.com/cherryblossomhq/pcb-editor/releases)
 
 - **Offline.** Everything in the editor works with no network: schematic,
-  layout, routing, pours, checks, imports and exports.
+  layout, routing, pours, checks, imports and exports. Parts are drawn in 3D
+  with KiCad's own models, fetched from KiCad's library the first time one is
+  needed and kept on your computer after that.
 - **Projects are files.** Each one is a `.json` file in a folder
   (`~/Documents/Cherry Blossom` by default), in the same format as the editor's
   "Project file" download. Back the folder up, sync it, or keep it in git. The
@@ -90,7 +92,8 @@ and attached to each GitHub release.
 main/        the main process: the projects folder (projects.ts), the pages'
              app://cherryblossom origin (serve.ts), the MCP server
              (mcpServer.ts), the hidden window tool calls run in
-             (toolRunner.ts), menus, links and settings (main.ts)
+             (toolRunner.ts), KiCad's 3D models (kicadModels.ts), menus,
+             links and settings (main.ts)
 preload/     window.desktop, the only way a page reaches the main process
 renderer/    the pages, built by Vite: the editor (index.html), the tools
              window (tools.html), Connect Your AI (connect.html)

@@ -255,6 +255,14 @@ npm run dist           # installers for this OS in desktop/release/
   scopes (`model/scope.ts`) for one call at a time, which is why calls are
   never run side by side. `mcp/calls.ts` also runs in Node, for the tests,
   with an `AsyncLocalStorage`.
+- **KiCad's 3D models** (`main/kicadModels.ts`): the host's `PartModelSource`
+  (`renderer/partModels.ts`, given to the editor and to the tools window) asks
+  the main process for a model by its id, and it fetches the STEP file from
+  KiCad's 3D repository on GitLab at the id's release, as the hosted app's
+  server does (the same id rule, `KICAD_MODEL_ID`, the same size cap and STEP
+  check), through Chromium's network stack (`net.fetch`, so the system's proxy
+  applies), and keeps it under `models/kicad/` in the user data: a model drawn
+  once draws offline. The supplier's models are the hosted app's only.
 - **The stdio bridge** (`mcp/stdio.ts`, `out/mcp-stdio.cjs`, unpacked from the
   archive) is for clients that only start local commands (Claude Desktop):
   the app's own executable runs it as Node (`ELECTRON_RUN_AS_NODE=1`), and it

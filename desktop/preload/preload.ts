@@ -55,6 +55,9 @@ const api: DesktopApi = {
     addToClaudeDesktop: () => ipcRenderer.invoke(CHANNELS.connectClaudeDesktop),
     copy: (text) => ipcRenderer.send(CHANNELS.copy, text),
   },
+  models: {
+    kicad: (id) => ipcRenderer.invoke(CHANNELS.kicadModel, id),
+  },
   openExternal: (url) => ipcRenderer.send(CHANNELS.openExternal, url),
   onNavigate(listener) {
     const handler = (_event: unknown, path: string) => listener(path)

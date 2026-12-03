@@ -1,15 +1,18 @@
 import { registerBrowserRenderer } from "../../src/ai/vision/encode"
 import { useScopeStorage, type Scope } from "../../src/model/scope"
 import { browserModelFiles, connectModelFiles } from "../../src/store/modelFiles"
+import { connectPartModels } from "../../src/store/partModels"
 import { callTool, type CallHost } from "../mcp/calls"
+import { desktopPartModels } from "./partModels"
 import "./desktop.css"
 
 // The hidden window the MCP server's tool calls run in (`main/toolRunner.ts`): the editor's code on
 // a page, with no editor shown. `look` draws on this page, as Sakura's does in the editor's.
 
 registerBrowserRenderer(async () => (await import("../../src/ai/vision/browserRenderer")).browserRenderer)
-// The 3D model files the user added, which `look`'s 3D board and the STEP export read.
+// The 3D model files the user added, and KiCad's, which `look`'s 3D board and the STEP export read.
 connectModelFiles(browserModelFiles())
+connectPartModels(desktopPartModels(window.desktop.models))
 
 /**
  * Scopes for one call at a time: the main process sends the next call only once this one has
