@@ -19,7 +19,12 @@ on:
 jobs:
   check:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The app is driven on Linux and on Windows; macOS is where it is built and tried by hand.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,14 +45,19 @@ jobs:
         working-directory: desktop
 
       # Electron's sandbox needs user namespaces, which Ubuntu's AppArmor keeps from unprivileged programs.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: xvfb-run --auto-servernum npm run test:e2e
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:e2e
+        working-directory: desktop
+      - if: runner.os == 'Windows'
+        run: npm run test:e2e
         working-directory: desktop
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: desktop-test-results
+          name: desktop-test-results-${{ matrix.os }}
           path: desktop/test-results/
           retention-days: 7
 
