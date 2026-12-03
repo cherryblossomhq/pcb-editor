@@ -1,0 +1,39 @@
+# How the app is packaged: `npm run dist` here, and the Desktop workflow on each release.
+appId: com.trycherryblossom.desktop
+productName: Cherry Blossom
+copyright: Copyright © Cherry Blossom contributors. AGPL-3.0-or-later.
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# The stdio bridge is run by the app's executable as Node, which reads it outside the archive.
+asarUnpack:
+  - out/mcp-stdio.cjs
+extraMetadata:
+  main: out/main.cjs
+protocols:
+  - name: Cherry Blossom project link
+    schemes: [cherryblossom]
+mac:
+  category: public.app-category.developer-tools
+  # Signed ad hoc until the app has a Developer ID: an unsigned app from the web won't open on
+  # Apple silicon at all, and an ad hoc one opens once allowed in System Settings > Privacy & Security.
+  identity: "-"
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  category: Development
+  target: [AppImage]
+artifactName: Cherry-Blossom-${version}-${os}-${arch}.${ext}
+publish: null
