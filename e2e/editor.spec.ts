@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
+import { makePdf } from "./pdf";
 
 /** The editor's own dashboard: this build mounts the editor at the site's root. */
 const HOME = "/";
@@ -39,7 +40,7 @@ type EditorHook = {
       upgradeUrl?: string;
       accountUrl?: string;
       assistantsUrl?: string;
-      assistantGuides?: Record<string, string>;
+      assistantPrompt?: string;
       watchAssistant?: (listener: (activity: Record<string, unknown> | null) => void) => () => void;
     }) => void;
     connectSupplierParts: (source: { search: (q: string) => Promise<unknown>; part: (id: string) => Promise<unknown> }) => void;
@@ -392,6 +393,58 @@ test.describe("editor smoke", () => {
 
   // Send feedback, in the Settings menu, needs a host that takes what is sent, which this build has none of: the hosted app's
   // own suite covers it.
+
+  test("first-time tips point at Parts, the wire tool and Sakura once, without getting in the way", async ({ page }) => {
+    const tip = (name: string | RegExp) => page.getByRole("dialog", { name });
+    const box = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
+
+    // Off under automation unless asked, so no other test meets a card.
+    await newProject(page);
+    await expect(page.locator("[data-first-tip]")).toHaveCount(0);
+
+    await page.goto(`${page.url()}?tips`);
+    const parts = tip("Place a part");
+    await expect(parts).toBeVisible();
+    // Parts comes to the front of the right panel (Inspect is first), with the card to its left.
+    const search = page.getByRole("combobox", { name: "Search parts" });
+    await expect(search).toBeVisible();
+    expect((await box(parts)).x + (await box(parts)).width).toBeLessThan((await box(search)).x);
+
+    // Nothing is blocked meanwhile: the canvas's keys still work.
+    await page.keyboard.press("w");
+    const wireButton = page.getByRole("button", { name: "Wire", exact: true });
+    await expect(wireButton).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("v");
+
+    await parts.getByRole("button", { name: "Next" }).click();
+    const wire = tip("Wire it up");
+    await expect(wire).toBeVisible();
+    expect((await box(wire)).y).toBeGreaterThan((await box(wireButton)).y + (await box(wireButton)).height);
+
+    await wire.getByRole("button", { name: "Next" }).click();
+    const sakura = tip(/^Ask Sakura/);
+    await expect(sakura).toBeVisible();
+    const pill = page.getByRole("button", { name: "Ask Sakura" });
+    expect((await box(sakura)).y + (await box(sakura)).height).toBeLessThan((await box(pill)).y);
+    await sakura.getByRole("button", { name: "Back" }).click();
+    await expect(wire).toBeVisible();
+    await wire.getByRole("button", { name: "Next" }).click();
+    await sakura.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("[data-first-tip]")).toHaveCount(0);
+
+    // Once per browser: not again on the next visit, but the Settings menu brings them back.
+    await page.reload();
+    await expect(search).toBeVisible();
+    await expect(page.locator("[data-first-tip]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("menu", { name: "Settings" }).getByRole("menuitem", { name: "Show tips" }).click();
+    await expect(parts).toBeVisible();
+    await parts.getByRole("button", { name: "Close tips" }).click();
+    await expect(page.locator("[data-first-tip]")).toHaveCount(0);
+  });
+
+  // The tips waiting while a prompt is handed to Sakura need the hosted app's hand-off (`?prompt=`), which this build
+  // doesn't have: the hosted app's own suite covers it.
 });
 
 test.describe("reshaping a trace", () => {
@@ -984,6 +1037,125 @@ test.describe("parts and Sakura", () => {
   // The model picker's names, its locked models and the usage gauge need the hosted app's model roster, which this build stands in
   // for with none (`host/ai-models.ts`): the hosted app's own suite covers them.
 
+  test("a new chat suggests what the board needs, each sent in its own mode", async ({ page }) => {
+    const requests: { tools: { function: { name: string } }[]; messages: { role: string; content: unknown }[] }[] = [];
+    await page.route("**/api/v1/me", (route) =>
+      route.fulfill({
+        json: {
+          user: { id: "user_e2e", email: null, name: null },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
+          usage: { monthlyTokens: 0, monthResetsAt: null },
+          credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
+        },
+      }),
+    );
+    await page.route("**/api/v1/chat/completions", (route) => {
+      requests.push(route.request().postDataJSON());
+      const reply = [{ choices: [{ delta: { content: "Reviewed." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }];
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: [...reply.map((c) => `data: ${JSON.stringify(c)}\n\n`), "data: [DONE]\n\n"].join(""),
+      });
+    });
+    await page.goto(HOME);
+    await page.getByRole("button", { name: /555 LED blinker/ }).click();
+    await expect(page.getByRole("textbox", { name: "Project name" })).toBeVisible();
+    await page.waitForFunction(() => "__cherryblossom" in window);
+    await page.evaluate(() => (window as unknown as EditorHook).__cherryblossom.connectManagedAi({ getAccessToken: async () => "e2e-token" }));
+    await openSakura(page);
+    const sakura = page.getByRole("complementary", { name: "Sakura" });
+    await expect(sakura.getByText("Suggested for this board")).toBeVisible();
+    await expect(sakura.getByRole("button", { name: /^Power it from USB-C/ })).toHaveCount(0);
+
+    // A review only reads: it goes in Ask, and the composer stays in the mode the user picked.
+    await sakura.getByRole("button", { name: /^Review it before ordering/ }).click();
+    await expect(sakura.getByText("Reviewed.")).toBeVisible();
+    expect(requests).toHaveLength(1);
+    const names = requests[0].tools.map((t) => t.function.name);
+    expect(names).toContain("run_checks");
+    expect(names).not.toContain("add_component");
+    await expect(sakura.getByRole("button", { name: /^Mode:/ })).toHaveText(/Agent/);
+  });
+
+  test("Ask sends only the tools that read and changes nothing; files attach from the paperclip and a drop", async ({ page }) => {
+    const requests: { body: { model: string; reasoning: { effort: string }; tools: { function: { name: string } }[]; messages: { role: string; content: unknown }[] } }[] = [];
+    await page.route("**/api/v1/me", (route) =>
+      route.fulfill({
+        json: {
+          user: { id: "user_e2e", email: null, name: null },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
+          limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
+          usage: { monthlyTokens: 0, monthResetsAt: null },
+          credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
+        },
+      }),
+    );
+    await page.route("**/api/v1/chat/completions", (route) => {
+      requests.push({ body: route.request().postDataJSON() });
+      const reply = [{ choices: [{ delta: { content: "Read it." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }];
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: [...reply.map((c) => `data: ${JSON.stringify(c)}\n\n`), "data: [DONE]\n\n"].join(""),
+      });
+    });
+    await newProject(page);
+    await page.evaluate(() =>
+      (window as unknown as EditorHook).__cherryblossom.connectManagedAi({ getAccessToken: async () => "e2e-token" }),
+    );
+    await openSakura(page);
+    const sakura = page.getByRole("complementary", { name: "Sakura" });
+    const composer = sakura.getByRole("textbox", { name: "Message Sakura" });
+
+    const modeButton = sakura.getByRole("button", { name: /^Mode:/ });
+    await expect(modeButton).toHaveText(/Agent/);
+    await modeButton.click();
+    await sakura.getByRole("menu", { name: "Mode" }).getByRole("menuitemradio", { name: /Ask/ }).click();
+    await expect(modeButton).toHaveText(/Ask/);
+    await expect(composer).toHaveAttribute("placeholder", "Ask about this design");
+
+    const pdf = makePdf([[[50, 700, "TPS61023 boost converter"]], [[50, 700, "Pin 1 is VIN"]]]);
+    await sakura.locator("input[type=file]").setInputFiles([
+      { name: "bom.csv", mimeType: "text/csv", buffer: Buffer.from("Ref,Value\nR1,10k\n") },
+      { name: "TPS61023.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) },
+    ]);
+    const attached = sakura.getByLabel("Attached files");
+    await expect(attached.getByText("bom.csv")).toBeVisible();
+    await expect(attached.getByText("TPS61023.pdf")).toBeVisible();
+    const drop = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["U1 is an LDO"], "notes.txt", { type: "text/plain" }));
+      return data;
+    });
+    const box = composer.locator("..");
+    await box.dispatchEvent("dragenter", { dataTransfer: drop });
+    await expect(sakura.getByText("Drop files to attach")).toBeVisible();
+    await box.dispatchEvent("drop", { dataTransfer: drop });
+    await expect(attached.getByText("notes.txt")).toBeVisible();
+    await expect(sakura.getByText("Drop files to attach")).toBeHidden();
+    await attached.getByRole("button", { name: "Remove notes.txt" }).click();
+    await expect(attached.getByText("notes.txt")).toHaveCount(0);
+
+    await composer.fill("What is R1?");
+    await composer.press("Enter");
+    await expect(sakura.getByText("Read it.")).toBeVisible();
+    await expect(sakura.getByLabel("Attached files").getByText("bom.csv")).toBeVisible();
+
+    expect(requests).toHaveLength(1);
+    const names = requests[0].body.tools.map((t) => t.function.name);
+    expect(names).toContain("get_design");
+    expect(names).not.toContain("add_component");
+    expect(names).not.toContain("connect");
+    expect(requests[0].body.model).toBe("anthropic/claude-sonnet-5.5");
+    expect(requests[0].body.reasoning).toEqual({ effort: "medium" });
+    const files = requests[0].body.messages[2].content as { type: string; text: string }[];
+    expect(files[1].text).toContain("[file text begins: bom.csv]");
+    expect(files[1].text).toContain("R1,10k");
+    expect(files[2].text).toMatch(/^\[file text begins: TPS61023\.pdf\]\n\[Page 1\]\nTPS61023 boost converter[\s\S]*\[Page 2\]\nPin 1 is VIN/);
+  });
+
   test("Sakura runs on managed AI and creates a part the library doesn't have", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -1001,7 +1173,7 @@ test.describe("parts and Sakura", () => {
       route.fulfill({
         json: {
           user: { id: "user_e2e", email: null, name: null },
-          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
           limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
           usage: { monthlyTokens: 0, monthResetsAt: null },
           credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
@@ -1054,6 +1226,9 @@ test.describe("parts and Sakura", () => {
     await composer.press("Enter");
 
     await expect(page.getByText("Added U1, a TPS7A0233 LDO.")).toBeVisible({ timeout: 15_000 });
+    // The finished turn's tools are one line, which opens to show them.
+    await expect(page.getByText("Created part TPS7A0233 from memory (unverified)")).toBeHidden();
+    await page.getByRole("button", { name: "2 tools", expanded: false }).click();
     // This build has no supplier source, so the part is made from memory, and says so.
     await expect(page.getByText("Created part TPS7A0233 from memory (unverified)")).toBeVisible();
     const p = await project(page);
@@ -1096,7 +1271,7 @@ test.describe("parts and Sakura", () => {
       route.fulfill({
         json: {
           user: { id: "user_e2e", email: null, name: null },
-          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
           limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
           usage: { monthlyTokens: 0, monthResetsAt: null },
           credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
@@ -1142,6 +1317,7 @@ test.describe("parts and Sakura", () => {
     await composer.press("Enter");
 
     await expect(page.getByText("Added U1 from LCSC data.")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "3 tools", expanded: false }).click();
     await expect(page.getByText(/Created part TPS61023DRL[RT] from LCSC C\d+/)).toBeVisible();
     expect(lookups[0]).toBe("/api/v1/parts/search?q=TPS61023");
     const p = await project(page);
@@ -1175,7 +1351,7 @@ test.describe("parts and Sakura", () => {
       route.fulfill({
         json: {
           user: { id: "user_e2e", email: null, name: null },
-          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
           limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
           usage: { monthlyTokens: 0, monthResetsAt: null },
           credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
@@ -1223,6 +1399,7 @@ test.describe("parts and Sakura", () => {
     await composer.press("Enter");
 
     await expect(page.getByText("R1 has its 3D model now.")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "3 tools", expanded: false }).click();
     await expect(page.getByText(/Searched the web for "0603 resistor 3D model"/)).toBeVisible();
     await expect(page.getByText("Gave R1 a 3D model (r0603.obj)")).toBeVisible();
     expect(web).toEqual(["/api/v1/web/search Bearer e2e-token", "/api/v1/web/file Bearer e2e-token"]);
@@ -1232,7 +1409,13 @@ test.describe("parts and Sakura", () => {
     expect(pageErrors, `unexpected page errors: ${pageErrors.join("\n")}`).toEqual([]);
   });
 
-  test("on Free, Sakura offers Pro and the user's own AI, each assistant linked to its steps", async ({ page }) => {
+  test("on Free, Sakura is the real panel, and a send offers Pro and the user's own AI", async ({ page }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const completions: string[] = [];
+    await page.route("**/api/v1/chat/completions", (route) => {
+      completions.push(route.request().url());
+      return route.abort();
+    });
     await page.route("**/api/v1/me", (route) =>
       route.fulfill({
         json: {
@@ -1251,27 +1434,48 @@ test.describe("parts and Sakura", () => {
         getAccessToken: async () => "e2e-token",
         upgradeUrl: "/pricing",
         assistantsUrl: "/docs/mcp",
-        assistantGuides: { claude: "/docs/mcp#claude", chatgpt: "/docs/mcp#chatgpt", claudeCode: "/docs/mcp#claude-code", codex: "/docs/mcp#codex", cursor: "/docs/mcp#cursor" },
+        assistantPrompt: "Connect yourself to Cherry Blossom (e2e).",
       }),
     );
     // The window's focus is what reloads the plan after a purchase in another tab.
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await openSakura(page);
     const sakura = page.getByRole("complementary", { name: "Sakura" });
-    await expect(sakura.getByRole("link", { name: "Upgrade to Pro" })).toHaveAttribute("href", "/pricing");
-    const own = sakura.getByRole("region", { name: "Bring your own AI" });
+    // The panel is Sakura's own, with nothing to sell until a send: its suggestions, the usage button (off,
+    // with nothing to show), and the composer with its model picker, every model locked.
+    await expect(sakura.getByText("Start with")).toBeVisible();
+    await expect(sakura.getByRole("button", { name: /^Power it from USB-C/ })).toBeVisible();
+    await expect(sakura.getByRole("link", { name: "Upgrade to Pro" })).toHaveCount(0);
+    await expect(sakura.getByRole("region", { name: "Bring your own AI" })).toHaveCount(0);
+    await expect(sakura.getByRole("button", { name: "AI usage" })).toBeDisabled();
+    await sakura.getByRole("button", { name: /^Model:/ }).click();
+    await expect(sakura.getByRole("menu", { name: "Model" }).getByRole("menuitem").first()).toContainText("Pro");
+    await page.keyboard.press("Escape");
+
+    // A send makes no request: it opens the offer over the composer, and the draft stays for when the plan has Sakura.
+    const composer = sakura.getByRole("textbox", { name: "Message Sakura" });
+    await expect(composer).toBeEnabled();
+    await composer.fill("Add a 3.3 V regulator");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("Add a 3.3 V regulator");
+    const offer = sakura.getByRole("dialog", { name: "Sakura comes with Pro" });
+    await expect(offer.getByRole("link", { name: "Upgrade to Pro" })).toHaveAttribute("href", "/pricing");
+    // Under it, the user's own AI: one button copies the prompt that has a coding agent connect itself, as on the homepage.
+    const own = offer.getByRole("region", { name: "Bring your own AI" });
     await expect(own).toContainText("Use the Claude or ChatGPT you already pay for");
-    for (const [name, href] of [
-      ["Claude", "/docs/mcp#claude"],
-      ["ChatGPT", "/docs/mcp#chatgpt"],
-      ["Claude Code", "/docs/mcp#claude-code"],
-      ["Codex", "/docs/mcp#codex"],
-      ["Cursor", "/docs/mcp#cursor"],
-    ]) {
-      await expect(own.getByRole("link", { name: `Connect ${name}`, exact: true })).toHaveAttribute("href", href);
-    }
+    await expect(own.getByRole("link", { name: /^Connect / })).toHaveCount(0);
+    await own.getByRole("button", { name: "Connect via MCP" }).click();
+    await expect(own.getByRole("button", { name: "Paste to your agent" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Connect yourself to Cherry Blossom (e2e).");
     await expect(own.getByRole("link", { name: "How it works" })).toHaveAttribute("href", "/docs/mcp");
-    await expect(sakura.getByRole("textbox", { name: "Message Sakura" })).toBeDisabled();
+
+    // Escape closes it; a suggestion becomes the draft and opens it again.
+    await page.keyboard.press("Escape");
+    await expect(offer).toHaveCount(0);
+    await sakura.getByRole("button", { name: /^Blink an LED/ }).click();
+    await expect(composer).toHaveValue("Blink an LED at about 1 Hz with a 555 timer");
+    await expect(offer).toBeVisible();
+    expect(completions).toEqual([]);
   });
 
   test("the user's own assistant shows above the composer, at work on this project", async ({ page }) => {
@@ -1306,9 +1510,8 @@ test.describe("parts and Sakura", () => {
     await expect(chip).toHaveAttribute("data-assistant-chip", "here");
     await expect(chip).toContainText("Claude Code");
     await expect(chip).toContainText("Routing in this project");
-    // On Free, beside the offers, with the composer still Sakura's and off.
-    await expect(sakura.getByRole("region", { name: "Bring your own AI" })).toBeVisible();
-    await expect(sakura.getByRole("textbox", { name: "Message Sakura" })).toBeDisabled();
+    // On Free too, above Sakura's own composer.
+    await expect(sakura.getByRole("textbox", { name: "Message Sakura" })).toBeVisible();
   });
 
   test("a Pro user out of credits is offered Ultra and credits to buy", async ({ page }) => {
@@ -1316,7 +1519,7 @@ test.describe("parts and Sakura", () => {
       route.fulfill({
         json: {
           user: { id: "user_e2e", email: null, name: null },
-          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
           limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
           usage: { monthlyTokens: 4000000, monthResetsAt: null },
           credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
@@ -1367,7 +1570,7 @@ test.describe("parts and Sakura", () => {
       route.fulfill({
         json: {
           user: { id: "user_e2e", email: null, name: null },
-          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5"] },
+          plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"] },
           limits: { maxTokensPerRequest: 64000, monthlyTokens: 4000000 },
           usage: { monthlyTokens: 0, monthResetsAt: null },
           credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
