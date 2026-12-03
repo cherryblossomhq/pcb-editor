@@ -53,6 +53,7 @@
   <a href="#功能一览">功能一览</a> ·
   <a href="#技术细节">技术细节</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="#桌面应用测试版">桌面应用</a> ·
   <a href="#参与贡献">参与贡献</a> ·
   <a href="#许可证与致谢">许可证</a>
 </p>
@@ -298,6 +299,24 @@ npm run build        # 在 dist/ 中生成静态站点
 
 > [!IMPORTANT]
 > **早期阶段。** 原理图和 PCB 编辑器已经能完整走通全流程，示例也能一路做到 Gerber，但仍会有不完善之处和破坏性变更。对于高密度板，自动布线器可能会把最后几条连接留给你手动完成；目前也还不支持仿真。提交 issue 时请附上复现步骤和浏览器信息，方便的话再附上项目文件。
+
+## 桌面应用（测试版）
+
+[`desktop/`](desktop) 把编辑器做成了 macOS、Windows 和 Linux 上的桌面应用，基于 Electron：
+
+- **离线可用。** 项目就是文件夹里的文件（默认 `~/Documents/Cherry Blossom`），使用编辑器自己的项目文件格式。
+- **用你自己的 AI。** 应用会在你的电脑上运行一个 MCP 服务器，Claude Code、Claude Desktop、Cursor 或任何 MCP 客户端都能在你的项目上使用 Sakura 的工具，修改会实时显示在应用里。各客户端的设置见 **Help > Connect Your AI**。
+
+安装包附在 [Releases](https://github.com/cherryblossomhq/pcb-editor/releases) 中。它们暂未签名：macOS 首次打开时需要在「系统设置 > 隐私与安全性 > 仍要打开」中允许一次。自己构建：
+
+```bash
+npm install          # 在仓库根目录
+cd desktop && npm install
+npm start            # 构建并打开应用
+npm run dist         # 在 desktop/release/ 中生成本系统的安装包
+```
+
+详见 [`desktop/README.md`](desktop/README.md)。
 
 ## 参与贡献
 

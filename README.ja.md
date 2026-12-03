@@ -59,6 +59,7 @@
   <a href="#機能一覧">機能一覧</a> ·
   <a href="#内部の仕組み">内部の仕組み</a> ·
   <a href="#クイックスタート">クイックスタート</a> ·
+  <a href="#デスクトップアプリベータ">デスクトップアプリ</a> ·
   <a href="#コントリビューション">コントリビューション</a> ·
   <a href="#ライセンスとクレジット">ライセンス</a>
 </p>
@@ -364,6 +365,24 @@ npm run build        # dist/ に静的サイトを出力
 > 出力まで通りますが、粗削りな部分や互換性のない変更があることをご承知おきください。
 > 高密度の基板では、自動配線が最後のいくつかの接続を残すことがあり、シミュレーション機能はまだありません。
 > Issue を立てる際は、再現手順、使用ブラウザ、そして共有可能であればプロジェクトファイルを添えてください。
+
+## デスクトップアプリ（ベータ）
+
+[`desktop/`](desktop) は、エディタを macOS・Windows・Linux 向けのデスクトップアプリにしたものです（Electron 製）。
+
+- **オフラインで動作。** プロジェクトはフォルダ内のファイル（既定は `~/Documents/Cherry Blossom`）で、エディタ独自のプロジェクトファイル形式です。
+- **自分の AI を使える。** アプリが PC 上で MCP サーバーを動かすので、Claude Code・Claude Desktop・Cursor など任意の MCP クライアントが、あなたのプロジェクトで Sakura のツールを使えます。編集はアプリにリアルタイムで反映されます。各クライアントの設定は **Help > Connect Your AI** にあります。
+
+インストーラーは [Releases](https://github.com/cherryblossomhq/pcb-editor/releases) に添付されています。まだ署名されていないため、macOS では初回に「システム設定 > プライバシーとセキュリティ > このまま開く」で一度許可してください。自分でビルドする場合：
+
+```bash
+npm install          # リポジトリのルートで
+cd desktop && npm install
+npm start            # ビルドしてアプリを開く
+npm run dist         # この OS 用のインストーラーを desktop/release/ に作成
+```
+
+詳しくは [`desktop/README.md`](desktop/README.md) を参照してください。
 
 ## コントリビューション
 

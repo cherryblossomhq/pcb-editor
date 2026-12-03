@@ -29,6 +29,19 @@ a worker only when a STEP model is first drawn, and is never inlined into the
 editor's bundle — so it stays a separate, replaceable library, as the LGPL asks.
 Its source is at <https://github.com/kovacsv/occt-import-js>.
 
+## In the desktop app
+
+The desktop app (`desktop/`) bundles the editor above, and these:
+
+| Package | Used for | License |
+|---|---|---|
+| [Electron](https://github.com/electron/electron), with Chromium and Node.js | The app itself; Chromium's own notices ship with it as `LICENSES.chromium.html` | MIT (Chromium: BSD-3-Clause and others) |
+| [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) | The MCP server and its stdio bridge | MIT |
+| [Hono](https://github.com/honojs/hono) and [`@hono/node-server`](https://github.com/honojs/node-server) | The MCP server's HTTP transport | MIT |
+| [Zod](https://github.com/colinhacks/zod), [Ajv](https://github.com/ajv-validator/ajv) and `ajv-formats` | Checking MCP messages | MIT |
+| [fast-uri](https://github.com/fastify/fast-uri) | URIs in Ajv | BSD-3-Clause |
+| `zod-to-json-schema`, `eventsource-parser`, `pkce-challenge`, `content-type`, `fast-deep-equal`, `json-schema-traverse` | Within the MCP SDK | ISC / MIT |
+
 ## From KiCad
 
 The KiCad import and export draw text and read files exactly as KiCad does, so

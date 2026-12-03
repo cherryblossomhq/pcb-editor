@@ -59,6 +59,7 @@
   <a href="#전체-기능-목록">전체 기능 목록</a> ·
   <a href="#내부-구조">내부 구조</a> ·
   <a href="#시작하기">시작하기</a> ·
+  <a href="#데스크톱-앱-베타">데스크톱 앱</a> ·
   <a href="#기여하기">기여하기</a> ·
   <a href="#라이선스-및-크레딧">라이선스</a>
 </p>
@@ -372,6 +373,24 @@ npm run build        # dist/에 정적 사이트 생성
 > 오토라우터가 밀집한 보드의 마지막 몇 개 연결을 사용자에게 남길 수 있고, 시뮬레이션은
 > 아직 없습니다. 이슈를 등록할 때는 재현 절차, 사용 중인 브라우저, 그리고 공유할 수
 > 있다면 프로젝트 파일을 함께 올려 주세요.
+
+## 데스크톱 앱 (베타)
+
+[`desktop/`](desktop)은 에디터를 macOS, Windows, Linux용 데스크톱 앱으로 만든 것입니다(Electron 기반).
+
+- **오프라인 동작.** 프로젝트는 폴더 안의 파일(기본값 `~/Documents/Cherry Blossom`)이며, 에디터 고유의 프로젝트 파일 형식을 사용합니다.
+- **내 AI 사용.** 앱이 컴퓨터에서 MCP 서버를 실행하므로 Claude Code, Claude Desktop, Cursor 등 어떤 MCP 클라이언트든 내 프로젝트에서 Sakura의 도구를 쓸 수 있고, 편집 내용은 앱에 실시간으로 반영됩니다. 클라이언트별 설정은 **Help > Connect Your AI**에 있습니다.
+
+설치 파일은 [Releases](https://github.com/cherryblossomhq/pcb-editor/releases)에 첨부됩니다. 아직 서명되지 않았으므로 macOS에서는 처음 한 번 "시스템 설정 > 개인정보 보호 및 보안 > 그래도 열기"로 허용해야 합니다. 직접 빌드하려면:
+
+```bash
+npm install          # 저장소 루트에서
+cd desktop && npm install
+npm start            # 빌드 후 앱 열기
+npm run dist         # 이 OS용 설치 파일을 desktop/release/에 생성
+```
+
+자세한 내용은 [`desktop/README.md`](desktop/README.md)를 참고하세요.
 
 ## 기여하기
 

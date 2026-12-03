@@ -58,6 +58,7 @@
   <a href="#everything-in-the-box">Everything in the box</a> ·
   <a href="#under-the-hood">Under the hood</a> ·
   <a href="#get-started">Get started</a> ·
+  <a href="#desktop-app-beta">Desktop app</a> ·
   <a href="#contributing">Contributing</a> ·
   <a href="#license-and-credits">License</a>
 </p>
@@ -375,6 +376,31 @@ architecture, the file format, how Tidy and the router work, and the sharp edges
 > autorouter can leave a dense board's last connections to you, and there is no
 > simulation yet. Please file issues with the steps, your browser,
 > and a project file if you can share one.
+
+## Desktop app (beta)
+
+[`desktop/`](desktop) is the editor as a desktop app for macOS, Windows and
+Linux, built with Electron:
+
+- **Offline.** Projects are files in a folder (`~/Documents/Cherry Blossom` by
+  default), in the editor's own project file format.
+- **Your own AI.** The app runs an MCP server on your computer, so Claude Code,
+  Claude Desktop, Cursor or any MCP client gets Sakura's tools on your projects,
+  with edits showing live in the app. **Help > Connect Your AI** has each
+  client's setup.
+
+Installers are attached to the [releases](https://github.com/cherryblossomhq/pcb-editor/releases).
+They aren't signed yet: macOS asks you to allow the app once (System Settings >
+Privacy & Security > Open Anyway). To build it yourself:
+
+```bash
+npm install          # at the repository root
+cd desktop && npm install
+npm start            # build and open the app
+npm run dist         # installers for this OS in desktop/release/
+```
+
+More in [`desktop/README.md`](desktop/README.md).
 
 ## Contributing
 

@@ -86,6 +86,9 @@ host/       the standalone host: main.tsx mounts App; contract.ts and
             ai-models.ts stand in for two packages of the hosted app, and
             project-changes.ts is a copy of a third
 e2e/        the browser suite (Playwright), driving the dev server
+desktop/    the desktop app (Electron): a host of its own, with projects as
+            files and an MCP server for the user's own AI; its own package
+            (see The desktop app)
 public/     the logo and icons, served at the site's root
 docs/       images for the README
 ```
@@ -179,6 +182,92 @@ What that arrangement relies on:
 - **Workers are invisible to Vite's dependency scan**, so `optimizeDeps.entries`
   lists them; without it the first STEP file or Tidy in a fresh dev server
   re-optimises mid-request and the worker fails.
+
+## The desktop app (`desktop/`)
+
+The editor as a desktop app, built with Electron: offline, projects kept as
+files, and an MCP server on the user's computer that gives an assistant of
+their own Sakura's tools. It is a host like `host/main.tsx`, and nothing in
+`src/` knows about it: desktop code lives in `desktop/`, never in `src/` or
+`tests/`, and an editor change it needs is a host prop or a seam made for any
+host. Its own package (`desktop/package.json`, with Electron, electron-builder,
+esbuild and the MCP SDK), so the web build and its CI never install Electron;
+it builds from `../src` with the root's `node_modules`, so install the root
+first. `desktop/README.md` is the user's guide; this is how it works.
+
+```bash
+cd desktop
+npm start              # production build, then the app
+npm run check          # tsc + vitest (tests/) + build
+npm run test:e2e       # a development build, launched and driven by Playwright's Electron driver
+npm run dist           # installers for this OS in desktop/release/
+```
+
+- **The main process is the only writer of the projects folder**
+  (`main/projects.ts`). Each project is `<id>.json`, the editor's project
+  file as `serializeProject` writes it. The windows reach it through IPC
+  (`renderer/storage.ts`, a `ProjectStorage` over `window.desktop.projects`)
+  and send each edit as a batch, which it applies with `applyChanges` and
+  numbers, one at a time; every window that has the project open is told and
+  asks for what came after its revision (`since`), as a browser's tabs do with
+  `browserProjectStorage`. Revisions and the last 200 batches per project are
+  kept outside the folder (an index in the app's user data, the batches in
+  memory), so the folder holds nothing but project files.
+- **The folder is the truth.** `rescan` (on a change `fs.watch` sees, and when
+  a window takes focus) lists a project file another program added, follows
+  one it changed as a whole new version (`changes: null`: open copies load it
+  again), and drops one it deleted. A `.json` that isn't a project file is left
+  alone and not listed. The app's own writes go through a temporary file and a
+  rename, and are told from another program's by size and modification time.
+- **The pages** (`renderer/`: the editor, the hidden tools window, Connect Your
+  AI) are built by Vite from the editor's own code, served from
+  `app://cherryblossom` (a privileged standard scheme, so routes, module
+  workers and WebAssembly work as on the web; `main/serve.ts` falls back to
+  `index.html` for `/p/<id>`), sandboxed with context isolation, and reach the
+  main process only through `window.desktop` (`preload/preload.ts`, typed in
+  `shared/api.ts`). The main process answers only frames from that origin. A
+  page never navigates away: a web link opens in the browser.
+- **The MCP server** (`main/mcpServer.ts`) is Streamable HTTP, stateless, JSON
+  responses, at `http://127.0.0.1:47821/mcp` (the next free port when that one
+  is taken; the address is written to `mcp.json` in the user data). It listens
+  on 127.0.0.1 only and refuses a request with an `Origin` (a web page) or a
+  `Host` other than its own address (DNS rebinding). Its tools
+  (`mcp/tools.ts`) are Sakura's `TOOL_SPECS` with `project_id` added, minus
+  the ones that can't work here: the web tools, `show_sheet` and `undo`
+  (the editor's own), the supplier and parts-database lookups (`find_part`,
+  `get_part_data`, `read_datasheet`, `verify_parts`) and version history.
+  Beside them: `read_guide` (the design guide Sakura is given, from
+  `ai/designGuide.ts`), `list_projects`, `create_project` (empty, or a copy),
+  `update_project` and `export_files` (written to Downloads).
+- **Tool calls run in a hidden window** (`main/toolRunner.ts`,
+  `renderer/tools.ts`), one at a time: a page has what the tools were written
+  for (`look` draws on its canvas and WebGL, the router runs in its worker).
+  A call (`mcp/calls.ts`) reads the project, runs `executeTool` with
+  `standalone: true`, settles the edit and pushes what changed as one batch,
+  so the user's open window follows it live. The page carries the model's
+  scopes (`model/scope.ts`) for one call at a time, which is why calls are
+  never run side by side. `mcp/calls.ts` also runs in Node, for the tests,
+  with an `AsyncLocalStorage`.
+- **The stdio bridge** (`mcp/stdio.ts`, `out/mcp-stdio.cjs`, unpacked from the
+  archive) is for clients that only start local commands (Claude Desktop):
+  the app's own executable runs it as Node (`ELECTRON_RUN_AS_NODE=1`), and it
+  passes each request on to the app's server, so there is still one writer.
+  Installed, it opens the app when it isn't running (`--launch`). It retries a
+  call only when the app couldn't be reached, never one it received.
+- **Links.** A project's link for the assistant and the user is
+  `cherryblossom://p/<id>`, registered by the installed app only; it opens the
+  project in the window in front, through the editor's own route (a
+  `popstate`), keeping what is open.
+- **Sakura** has no managed AI here: her panel asks to sign in, which opens
+  the hosted app. The dashboard's storage copy says "this browser"
+  (`ProjectStorage.location` has no value for a folder yet).
+- **Packaging** is electron-builder (`electron-builder.yml`): a DMG for
+  macOS (arm64 and x64, signed ad hoc until there is a Developer ID), an NSIS
+  installer for Windows (x64 and arm64) and an AppImage for Linux. The
+  Desktop workflow (`.github/workflows/desktop.yml`) runs the checks and the
+  Electron suite (under `xvfb`) on a pull request that touches `desktop/` or
+  the editor, and builds the installers on each published release and
+  attaches them to it. Keep `desktop/package.json`'s version with the root's.
 
 ## Tests
 
@@ -2193,7 +2282,9 @@ it is here: a call there is a request of its own (`ToolContext.standalone` in
 told instead (`tidy_schematic` with neither `blocks` nor `whole_sheet` tidies
 nothing on a sheet with parts), `look` draws with the `ToolContext.renderer`
 the server gives it, and the model's per-project state is scoped (see
-[The host](#the-host)).
+[The host](#the-host)). The desktop app runs an MCP server of its own, on the
+user's computer, with the same tools (see
+[The desktop app](#the-desktop-app-desktop)).
 
 - **Not every tool is on it.** `show_sheet` only changes which sheet the
   user's editor shows; `undo` takes back steps on the editor's undo stack,
