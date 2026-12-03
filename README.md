@@ -4,62 +4,73 @@
   </a>
 </p>
 
-<h1 align="center">Cherry Blossom</h1>
+<h1 align="center">Cherry Blossom for desktop</h1>
 
 <p align="center">
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
 <p align="center">
-  <b>Build PCBs with AI, in an open-source editor that runs in your browser.</b><br>
-  Describe a board to Claude, ChatGPT, Cursor, Codex or Sakura, our copilot: it picks real parts,<br>
-  draws the schematic, lays out and routes the board, and checks its own work.<br>
-  Then take it from there by hand: import KiCad, Altium and EAGLE, and export Gerbers, KiCad, Altium and STEP.
+  <b>Open-source PCB design on your own computer, built for AI.</b><br>
+  A schematic and PCB editor for macOS, Windows and Linux that works offline and keeps your projects as files.<br>
+  Connect Claude Code, Claude Desktop, Cursor or any MCP client, and your AI picks parts, draws the schematic,<br>
+  lays out and routes the board, and checks its own work, live in the app.<br>
+  Import KiCad, Altium and EAGLE; export Gerbers, KiCad, Altium and STEP.
 </p>
 
 <p align="center">
+  <img alt="macOS, Windows, Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
+  <img alt="Works offline" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
+  <img alt="MCP server for your own AI" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript, strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black">
-  <img alt="Vite 7" src="https://img.shields.io/badge/Vite-7-646cff?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
   <img alt="5,000+ tests" src="https://img.shields.io/badge/tests-5%2C000%2B-2f8a57?style=flat-square">
-  <img alt="MCP server for your own AI" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
-  <img alt="Status: early" src="https://img.shields.io/badge/status-early-d69e2e?style=flat-square">
+  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-d69e2e?style=flat-square">
 </p>
 
+<h3 align="center">
+  ⬇️ Download:
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg">macOS (Apple silicon)</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg">macOS (Intel)</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe">Windows</a> ·
+  <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage">Linux</a>
+</h3>
+
 <p align="center">
-  <a href="https://www.trycherryblossom.com/app"><b>Open the hosted app</b></a> ·
-  <a href="https://www.trycherryblossom.com/docs/mcp"><b>Connect your AI</b></a> ·
-  <a href="https://www.trycherryblossom.com">trycherryblossom.com</a> ·
+  Free and open source · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">All releases</a> ·
+  <a href="#design-with-your-own-ai">Connect your AI</a> ·
   <a href="https://github.com/cherryblossomhq/pcb-editor/issues">Report a bug</a>
+  <br>
+  Rather not install anything? <a href="https://www.trycherryblossom.com/app"><b>Open Cherry Blossom in your browser</b></a>, with <b>Sakura</b>, our AI copilot, built in.
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/hero.jpg" alt="The Cherry Blossom editor showing an ESP32 robot controller in 3D: an ESP32 DevKit, a motor driver, an OLED module, screw terminals and tact switches on a green board, with the parts library on the left and the Checks panel on the right" width="100%">
+  <img src="docs/images/desktop.png" alt="Cherry Blossom for desktop on macOS: the ESP32 robot controller's PCB, routed in red top and blue bottom copper, with the toolbar, the layer switch and the Parts panel" width="100%">
   <br>
-  <sub>The ESP32 robot controller example in the 3D view: 45 parts, routed and poured, with one decoupling warning in Checks.</sub>
+  <sub>The desktop app on macOS, with the ESP32 robot controller example: 45 parts, routed on two layers and poured.</sub>
 </p>
 
 > [!NOTE]
-> **This is the editor behind [trycherryblossom.com](https://www.trycherryblossom.com), and the tools AI designs with in it.**
-> Every action an AI takes on a board, from finding a part to routing the PCB,
-> is a tool in this repository ([`src/ai`](src/ai)), run on the same document
-> model and held to the same rules as your own edits. The hosted app connects
-> the AI (your own assistant over MCP, or Sakura) and adds accounts, projects in
-> the cloud that you share and edit together, version history, supplier part
-> data and KiCad's 3D models. Everything in this repository, the whole editor
-> by hand, runs locally with no backend.
+> **One editor, two places to run it.** This repository is Cherry Blossom for
+> desktop: the whole editor, offline, with projects as files on your computer
+> and an MCP server for the AI you already use. The same editor runs
+> [trycherryblossom.com](https://www.trycherryblossom.com) in the browser,
+> where it adds **Sakura** (an AI copilot inside the editor), projects in the
+> cloud that you share and edit together, version history, supplier part data
+> and KiCad's 3D models. A project file opens in both.
+> [Compare them](#desktop-or-browser).
 
 <p align="center">
-  <a href="#build-pcbs-with-ai">Build PCBs with AI</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#design-with-your-own-ai">Your own AI</a> ·
+  <a href="#cherry-blossom-in-your-browser-with-sakura">In your browser, with Sakura</a> ·
   <a href="#features">Features</a> ·
   <a href="#everything-in-the-box">Everything in the box</a> ·
   <a href="#under-the-hood">Under the hood</a> ·
-  <a href="#get-started">Get started</a> ·
-  <a href="#desktop-app-beta">Desktop app</a> ·
-  <a href="#contributing">Contributing</a> ·
+  <a href="#build-from-source">Build from source</a> ·
   <a href="#license-and-credits">License</a>
 </p>
 
@@ -68,12 +79,12 @@
 <table>
   <tr>
     <td width="25%" valign="top">
-      <h3>🤖 Built for AI</h3>
-      Describe a board and an AI picks real parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net. Every step is an ordinary edit you can see, change or roll back.
+      <h3>🖥️ Yours, offline</h3>
+      A real desktop app for macOS, Windows and Linux. Every tool works with no network, and each project is a file in a folder you choose: back it up, sync it, or keep it in git.
     </td>
     <td width="25%" valign="top">
-      <h3>📐 Drawn like a sheet</h3>
-      KiCad's proportions on a 50 mil grid, named blocks, net labels and power ports. Tidy redraws a messy sheet as an engineering drawing in one keystroke, without changing what's connected.
+      <h3>🤖 Built for AI</h3>
+      Your AI connects to the app's own MCP server, on your computer: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
     </td>
     <td width="25%" valign="top">
       <h3>⚡ Routed and checked</h3>
@@ -88,45 +99,152 @@
 
 <br>
 
-## Build PCBs with AI
+## Download
 
-Cherry Blossom is an editor made for AI to design in, not a chat box bolted onto
-one. The schematic, the board and the checks are one typed model, and every
-action an AI can take is a tool with rules it can't break: it can't short two
-nets, cut a pin loose or guess a pinout without saying so. When it tries, the
-tool refuses with a sentence saying why, and the AI tries again. What you get
-back is an ordinary project: a schematic you can read, a board you can edit,
-and files a fab will take.
+| | Download | |
+|---|---|---|
+| **macOS** | [Apple silicon](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg) · [Intel](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg) | `.dmg`: drag Cherry Blossom to Applications |
+| **Windows** | [x64](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe) · [Arm](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-arm64.exe) | Windows 10 and 11 |
+| **Linux** | [AppImage (x64)](https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-linux-x86_64.AppImage) | `chmod +x` it, then run it |
 
-There are two ways to bring the AI:
+Every version is on the [releases page](https://github.com/cherryblossomhq/pcb-editor/releases).
+
+> [!NOTE]
+> **The installers aren't signed with a developer certificate yet.** On macOS,
+> open the app once, then allow it in System Settings > Privacy & Security >
+> Open Anyway. On Windows, choose More info > Run anyway in SmartScreen.
+
+**Where your projects live.** Each project is a `.json` file in
+`~/Documents/Cherry Blossom`, in the same format as the editor's "Project file"
+download. File > Change Projects Folder… moves it anywhere, File > Open
+Project File… opens one from elsewhere, and the app follows changes other
+programs make to the folder, so it can live in Dropbox or iCloud Drive, or in git.
+
+## Design with your own AI
+
+<img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with a copy-ready command for Claude Code and an Add to Claude Desktop button" width="44%" align="right">
+
+The app runs an MCP server on your computer, so an assistant you already use
+gets Sakura's tools on your projects: the same tools the copilot in the
+browser app designs with. The model runs on your own subscription, there is
+nothing to sign in to and no API key to make, and its edits show live in the
+app as it works.
+
+Open **Help > Connect Your AI** in the app. It has each client's setup, ready
+to copy:
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Claude Desktop:** click **Add to Claude Desktop**, then restart Claude
+  Desktop. Claude Desktop then starts a small bridge that opens the app if it
+  isn't running.
+- **Cursor, VS Code, Windsurf and any other MCP client:** add a Streamable
+  HTTP server at `http://127.0.0.1:47821/mcp`.
+
+Then ask:
+
+> Design a USB-C powered LED driver in Cherry Blossom, lay out and route the board, and check it.
+
+> Export the Gerbers for my LED blinker.
+
+Your assistant starts with `list_projects` or `create_project`, reads the
+design guide (`read_guide`), and answers with a `cherryblossom://p/<id>` link
+that opens the project in the app. The server listens on `127.0.0.1` only and
+refuses requests from web pages; turn it off in the same window.
+
+<br clear="right">
+
+### What the AI can do
+
+- **Start from a sentence.** Create a project (empty or a copy of one), find
+  parts by value, package or part number, and make the parts the library
+  doesn't have (`create_project`, `search_parts`, `create_part`).
+- **Draw the schematic.** Place parts, connect pins and name nets, group a
+  circuit into blocks, and tidy the sheet into a drawing an engineer can read,
+  across hierarchical sheets (`add_component`, `connect`, `group_parts`,
+  `tidy_schematic`).
+- **Lay out and route the board.** Set the outline and the stackup, place parts
+  by what they do (each decoupling capacitor at the pin it serves), size traces
+  for their current, autoroute, pour ground, and draw a trace by hand where it
+  matters (`set_board`, `layout_pcb`, `set_net_width`, `route_pcb`, `set_pour`,
+  `draw_trace`).
+- **Check its own work.** Run the design rule and electrical checks, and `look`
+  at the schematic, the board or the 3D view: a picture with the numbers behind
+  it (overlaps, wires through symbols, unconnected pins, parts off the board,
+  unrouted connections), so it fixes what it sees before it reports.
+- **Hand you the files.** Fabrication files, the BOM and pick-and-place, a
+  KiCad or Altium project, a STEP model, Circuit JSON or the project file,
+  written to your Downloads folder (`export_files`).
+
+The browser app's MCP server also has the tools that need Cherry Blossom's
+services: parts built from supplier data, datasheets read for the AI
+(`find_part`, `read_datasheet`), and version history (`save_version`,
+`restore_version`). On the desktop, your assistant draws a chip the library
+doesn't have by itself, and the part is marked unverified; before a big
+rework, it copies the project.
+
+### Why the boards come out right
+
+- **Nets are sacred.** Every tool call is checked against the netlist. An edit
+  that would join two nets nobody asked to join, or leave a pin loose, is
+  refused with the pins and nets named, and changes nothing
+  ([`src/model/merges.ts`](src/model/merges.ts)).
+- **Real parts, not remembered ones.** A part made from memory is marked
+  unverified, and the checks say so.
+- **It sees what it made.** `look` draws the sheet or the board as you see it,
+  and the checks point at each problem by part, pin and place.
+- **One design guide for every AI.** Sakura's prompt
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)) and the guides the MCP
+  server hands your assistant (`read_guide`) teach the same rules: how to group
+  a circuit, decouple a chip, wire a block a reader can follow, and route a
+  board, so your own assistant designs by the same rules as Sakura.
+- **Its edits are your edits.** The same document model and the same rules as
+  your own. Your assistant's edits land live, like a collaborator's, and
+  nothing it makes is a black box you have to accept or throw away.
+
+## Cherry Blossom in your browser, with Sakura
+
+The same editor runs at **[trycherryblossom.com](https://www.trycherryblossom.com/app)**,
+with nothing to install. In the browser it gets what a desktop app can't have
+on its own:
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔌 Your own AI, over MCP</h3>
-      <b>Claude, ChatGPT, Claude Code, Codex, Cursor</b> or any MCP client gets Sakura's tools on your projects, through the hosted app's MCP server. It runs on the AI subscription you already pay for, so it's <b>free on every plan</b>, Free included.
-      <br><br>
-      Its edits land live in any editor tab that has the project open, like a collaborator's, so you can watch the board come together.
-      <br><br>
-      <a href="https://www.trycherryblossom.com/docs/mcp"><b>Setup guide →</b></a>
-    </td>
-    <td width="50%" valign="top">
       <h3>🌸 Sakura, the copilot in the editor</h3>
-      Nothing to install or connect: open a project and ask. Sakura searches the web and reads datasheets, builds the parts the library doesn't have from supplier data, wires and tidies the sheet, places and routes the board, runs the checks and looks at its own work before it reports.
+      Open a project and ask. Sakura searches the web and reads datasheets, builds the parts the library doesn't have from supplier data, wires and tidies the sheet, places and routes the board, runs the checks and looks at its own work before it reports.
       <br><br>
       Leave it in <b>Agent</b> to build, or switch to <b>Ask</b> to have it only read and answer. Attach a sketch, a datasheet PDF or a BOM, and pick Claude or GPT, or leave it on Auto.
       <br><br>
       Every change it makes can be undone like your own, and your chats are kept with each project. Included from the <b>Pro</b> plan.
+    </td>
+    <td width="50%" valign="top">
+      <h3>☁️ Projects in the cloud, edited together</h3>
+      Projects are saved to your account and open on any computer. Share one by email as an editor or a viewer, or open it to anyone with its link, and everyone with it open sees the others' cursors, selections and edits live.
       <br><br>
-      <a href="https://www.trycherryblossom.com/app"><b>Open the app →</b></a>
+      Name versions and go back to any of them. Chips are built from supplier data, their pins and land patterns checked against it, and the 3D view draws KiCad's model library and the supplier's models. Send a finished board on to PCBWay or OSH Park to order it there.
+      <br><br>
+      The whole editor is <b>free</b>, with projects in your account; Sakura starts at Pro.
     </td>
   </tr>
 </table>
 
-### Connect your AI in a minute
+<p align="center">
+  <a href="https://www.trycherryblossom.com/app"><b>Open the app →</b></a> ·
+  <a href="https://www.trycherryblossom.com/pricing"><b>Plans →</b></a>
+</p>
+
+### Your own AI, on the browser app
+
+Your assistant can design on your cloud projects too, through the browser
+app's MCP server, on every plan, Free included. Its edits land live in any tab
+that has the project open.
 
 **Claude Code, Codex and Cursor:** the [Cherry Blossom plugin](https://github.com/cherryblossomhq/skills)
-adds the MCP server and a skill that has your agent read Cherry Blossom's design guides first.
+adds the server and a skill that has your agent read Cherry Blossom's design
+guides first.
 
 ```bash
 # Claude Code: then run /mcp in Claude Code to sign in
@@ -142,77 +260,35 @@ git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cher
 ```
 
 **Claude, ChatGPT and any other MCP client:** add this URL as a custom
-connector (a remote MCP server, Streamable HTTP, with OAuth sign-in). Your
-assistant opens Cherry Blossom's sign-in; sign in and allow it. There is no API
-key to make or paste.
+connector (a remote MCP server, Streamable HTTP, with OAuth sign-in). There is
+no API key to make or paste. The [setup guide](https://www.trycherryblossom.com/docs/mcp)
+has every client's steps.
 
 ```text
 https://www.trycherryblossom.com/api/mcp
 ```
 
-The [setup guide](https://www.trycherryblossom.com/docs/mcp) has every client's
-steps. Then ask:
+### Desktop or browser?
 
-> Make a new Cherry Blossom project for a 555 LED blinker, lay out and route the board, and check it.
+| | Desktop app (this repository) | In your browser |
+|---|---|---|
+| **Install** | macOS, Windows, Linux | Nothing: any current browser |
+| **Price** | Free and open source | The editor free; Sakura from Pro |
+| **Works offline** | ✅ | — |
+| **Your projects** | Files in a folder on your computer | In your account, on any computer |
+| **Your own AI over MCP** | ✅ A server on your computer, no sign-in | ✅ Claude, ChatGPT, Cursor and more, with sign-in |
+| **Sakura, the copilot in the editor** | — | ✅ Pro |
+| **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
+| **Version history** | — | ✅ |
+| **Supplier part data and datasheets** | — | ✅ |
+| **KiCad's 3D model library** | — | ✅ |
 
-> Export the Gerbers for my LED blinker.
-
-### What the AI can do
-
-- **Start from a sentence.** Create a project, find real parts by value, package
-  or part number, read their datasheets, and build any part the library doesn't
-  have from supplier data, its pins and land pattern checked against the
-  supplier's (`find_part`, `search_parts`, `read_datasheet`, `create_part`).
-- **Draw the schematic.** Place parts, connect pins and name nets, group a
-  circuit into blocks, and tidy the sheet into a drawing an engineer can read,
-  across hierarchical sheets (`add_component`, `connect`, `group_parts`,
-  `tidy_schematic`).
-- **Lay out and route the board.** Set the outline and the stackup, place parts
-  by what they do (each decoupling capacitor at the pin it serves), size traces
-  for their current, autoroute, pour ground, and draw a trace by hand where it
-  matters (`set_board`, `layout_pcb`, `set_net_width`, `route_pcb`, `set_pour`,
-  `draw_trace`).
-- **Check its own work.** Run the design rule and electrical checks, and `look`
-  at the schematic or the board: a picture with the numbers behind it
-  (overlaps, wires through symbols, unconnected pins, parts off the board,
-  unrouted connections), so it fixes what it sees before it reports.
-- **Save and go back.** Name a version before a big change and restore it if
-  the change goes wrong (`save_version`, `restore_version`).
-- **Hand you the files.** Fabrication files, the BOM and pick-and-place, a KiCad
-  or Altium project with its 3D models, a STEP model or the project file, as a
-  download link (`export_files`, over MCP).
-
-### Why the boards come out right
-
-- **Nets are sacred.** Every tool call is checked against the netlist. An edit
-  that would join two nets nobody asked to join, or leave a pin loose, is
-  refused with the pins and nets named, and changes nothing
-  ([`src/model/merges.ts`](src/model/merges.ts)).
-- **Real parts, not remembered ones.** Parts come from supplier data when a
-  supplier has them; a part made from memory is marked unverified, and the
-  checks say so.
-- **It sees what it made.** `look` draws the sheet or the board as you see it,
-  and the checks point at each problem by part, pin and place.
-- **One design guide for every AI.** Sakura's prompt
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)) and the guides the MCP
-  server hands your assistant (`read_guide`) teach the same rules: how to group a circuit,
-  decouple a chip, wire a block a reader can follow, and route a board, so your
-  own assistant designs by the same rules as Sakura.
-- **Its edits are your edits.** The same document model and the same rules as
-  your own. Sakura's steps are on your undo stack; your own assistant's land
-  live like a collaborator's, and it saves a version before a big change that
-  you can go back to. Nothing the AI makes is a black box you have to accept or
-  throw away.
-
-Sakura's tools, agent loop and design guide are in this repository
-([`src/ai`](src/ai)) and run in the browser; the models, the MCP server and the
-supplier data they call are the hosted app's. A local build has no session, so
-its Sakura panel offers to sign in at the hosted app instead of calling
-anything.
+A project moves between them as a file: download it from one and import it in
+the other.
 
 ## Features
 
-Every screenshot here is the editor as it runs from this repository, on its shipped examples.
+Every screenshot here is the editor in this repository, on its shipped examples.
 
 <table>
   <tr>
@@ -241,13 +317,13 @@ Every screenshot here is the editor as it runs from this repository, on its ship
     <td width="50%" valign="top">
       <img src="docs/images/3d.jpg" alt="The Node-328 LED bar in 3D: a green board with gold pads, plated holes, silkscreen and mounting holes, over a dark grid with millimetre marks, and a notice that its 13 parts' models couldn't be drawn here, so they show their pads" width="100%">
       <br>
-      <sub>Here a part shows its pads until it has a model; the hosted app draws KiCad's.</sub>
+      <sub>Here a part shows its pads until it has a model; the browser app draws KiCad's.</sub>
       <h3>See it before it's made</h3>
       The board in 3D with glossy mask, plated holes, tented or open vias and your choice of finish, mask and silkscreen colour. Parts are drawn only with real models, never made-up bodies.
       <br><br>
       Pull the layers apart to see the stackup, isolate one, or trace a net through every layer it crosses.
       <br><br>
-      Drop in a model (STEP, OBJ, WRL, STL or GLB) for any part. STEP files are read by OpenCascade in a Web Worker, so nothing leaves your machine. The hosted app also draws KiCad's 3D library and the supplier's models.
+      Drop in a model (STEP, OBJ, WRL, STL or GLB) for any part. STEP files are read by OpenCascade in a worker, so nothing leaves your machine. The browser app also draws KiCad's 3D library and the supplier's models.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/checks.jpg" alt="The ESP32 robot controller's PCB with the Checks panel open, showing one warning: C4 is 7.1 mm from U2 pin 24 (VM1); aim for under 3 mm" width="100%">
@@ -265,7 +341,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <br>
       <sub>Everything a fab, an assembler or another tool needs, and what the board still lacks, before you download.</sub>
       <h3>Take it anywhere</h3>
-      RS-274X Gerbers with pours, mask and paste, Excellon drill with slots, a BOM, pick-and-place and fabrication notes, zipped. JLCPCB's files in its own formats: the Gerbers, a BOM by LCSC part number and a CPL with each part turned the way JLCPCB draws it. A KiCad 9 project with the rules and net classes carried over, an Altium Designer project (beta), each with the parts' 3D models, Circuit JSON for tscircuit, and the whole board as a STEP assembly for mechanical CAD. The Export dialog says what each file holds and what the board still needs before it's made, and the hosted app sends the board on to PCBWay or OSH Park to order there.
+      RS-274X Gerbers with pours, mask and paste, Excellon drill with slots, a BOM, pick-and-place and fabrication notes, zipped. JLCPCB's files in its own formats: the Gerbers, a BOM by LCSC part number and a CPL with each part turned the way JLCPCB draws it. A KiCad 9 project with the rules and net classes carried over, an Altium Designer project (beta), each with the parts' 3D models, Circuit JSON for tscircuit, and the whole board as a STEP assembly for mechanical CAD. The Export dialog says what each file holds and what the board still needs before it's made.
       <br><br>
       <b>KiCad, Altium and EAGLE in.</b> One Import menu takes a KiCad project, board or schematic (KiCad 6 and later, and the schematics of KiCad 4 and 5), an Altium Designer project, board or schematic, or an EAGLE board and schematic, with their sheets, buses, zones, net classes and rules. What the editor can't hold yet is named in a report, never dropped quietly.
     </td>
@@ -273,12 +349,12 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <img src="docs/images/dashboard.jpg" alt="The projects dashboard: Import, Import KiCad and New project buttons, a blank project and five example boards drawn as previews, ESP32 robot controller, Node-328 LED bar, 555 LED blinker, 3.3 V supply and ATmega328P minimal" width="100%">
       <br>
       <sub>Five routed examples to start from, each opening as your own copy.</sub>
-      <h3>Yours, in your browser</h3>
-      Projects save as you work, in your browser, and download as a single versioned file you can open anywhere. Older files are migrated when they open, and a file from a newer version is refused rather than damaged.
+      <h3>Yours, on your computer</h3>
+      Projects save as you work, each one a single versioned file you can open anywhere, the browser app included. Older files are migrated when they open, and a file from a newer version is refused rather than damaged.
       <br><br>
-      Open a project in two tabs and each sees the other's edits, cursor and selection, and undo takes back only your own: the same live editing the hosted app runs between people.
+      Open a project in two windows and each sees the other's edits, cursor and selection, and undo takes back only your own: the same live editing the browser app runs between people.
       <br><br>
-      Panels dock as tabs on the right, as in VS Code: Inspect, Parts, Rule checks and Version history, side by side or stacked. Light and dark themes, first-time tips that point at Parts, the Wire tool and Sakura, shortcuts for every tool (<code>?</code> lists them), and undo for every change.
+      Panels dock as tabs on the right, as in VS Code: Inspect, Parts and Rule checks, side by side or stacked. Light and dark themes, first-time tips, shortcuts for every tool (<code>?</code> lists them), and undo for every change.
     </td>
   </tr>
 </table>
@@ -307,7 +383,7 @@ Every screenshot here is the editor as it runs from this repository, on its ship
       <h4>⌨️ Shortcuts</h4>
       Schematic: <code>W</code> wire · <code>L</code> label · <code>B</code> block · <code>R</code> rotate · <code>T</code> tidy · <code>⌘G</code> group.<br>
       PCB: <code>W</code> route · <code>V</code> via · <code>L</code> layer · <code>F</code> flip · <code>⇧S</code> other layers.<br>
-      Both: <code>⌘Z</code> undo · <code>⌃L</code> Sakura · <code>⌘B</code> sheets · <code>?</code> every shortcut.
+      Both: <code>⌘Z</code> undo · <code>⌘B</code> sheets · <code>?</code> every shortcut.
     </td>
   </tr>
 </table>
@@ -316,20 +392,32 @@ Every screenshot here is the editor as it runs from this repository, on its ship
 
 ## Under the hood
 
-- **Its own document model.** A typed ECAD project edited by pure functions, with
-  no compile step between what you draw and what's on screen. Connectivity, checks
-  and exports all read the same model.
-- **Nets are sacred.** Every move, turn, paste, drag and Tidy is checked against the
-  netlist; an edit that would short two nets or cut a pin loose is refused, with
-  a sentence saying why, and changes nothing.
-- **Fast where it matters.** Spatial indexes, memoised analysis,
-  the autorouter, Tidy and STEP reading in Web Workers, and the 3D view and the
-  KiCad, Altium and EAGLE converters loaded only when you ask for them.
-- **A real file format.** Versioned, migrated on read, and tolerant of fields it
-  doesn't know, which survive a save.
-- **Edits travel as changes.** Every edit is written as a list of changes to the
-  project's items (`host/project-changes.ts`), applied the same way by every open
-  copy, so two people, or two tabs, edit one project without overwriting each other.
+- **A desktop app around a real editor.** [`desktop/`](desktop) is the
+  Electron app: the main process owns the projects folder and the MCP server,
+  and the pages are the editor in [`src/`](src), sandboxed with no Node access.
+  The same `src/` runs the browser app at trycherryblossom.com.
+- **One writer, many windows.** The main process is the only one that writes
+  the projects folder. Editor windows and your assistant's tool calls send it
+  what an edit changed, and every open window follows, as the browser app's
+  tabs follow a collaborator's.
+- **Tool calls run on the editor's own code.** The MCP server hands each call
+  to a hidden editor window, so `look` draws real pictures and the router runs
+  in its worker, exactly as for Sakura in the browser.
+- **Its own document model.** A typed ECAD project edited by pure functions,
+  with no compile step between what you draw and what's on screen.
+  Connectivity, checks and exports all read the same model.
+- **Nets are sacred.** Every move, turn, paste, drag and Tidy is checked
+  against the netlist; an edit that would short two nets or cut a pin loose is
+  refused, with a sentence saying why, and changes nothing.
+- **Fast where it matters.** Spatial indexes, memoised analysis, the
+  autorouter, Tidy and STEP reading in workers, and the 3D view and the KiCad,
+  Altium and EAGLE converters loaded only when you ask for them.
+- **A real file format.** Versioned, migrated on read, and tolerant of fields
+  it doesn't know, which survive a save.
+- **Edits travel as changes.** Every edit is written as a list of changes to
+  the project's items (`host/project-changes.ts`), applied the same way by
+  every open copy, so two windows, or two people in the browser app, edit one
+  project without overwriting each other.
 - **The engine of the free tools.** The no-login tools on trycherryblossom.com,
   a [KiCad viewer](https://www.trycherryblossom.com/tools/kicad-viewer), a
   [PCB design checker](https://www.trycherryblossom.com/tools/pcb-design-checker),
@@ -338,69 +426,50 @@ Every screenshot here is the editor as it runs from this repository, on its ship
   [KiCad to Altium converter](https://www.trycherryblossom.com/tools/kicad-to-altium-converter),
   run this editor's import, checks, router and exports in the visitor's browser
   ([`src/freetools.ts`](src/freetools.ts)); the board never leaves the machine.
-- **Tested hard.** More than 5,000 unit tests, including fuzzers that throw random
-  edits at random sheets, round trips through Circuit JSON and KiCad, STEP and
-  KiCad exports read back and checked, Altium and EAGLE designs imported and
-  compared, and corpus tests that import some 1,500 open-source KiCad boards when
-  you point them at a copy (`npm run test:corpus`); plus a Playwright suite that
-  drives the editor in a real browser.
+- **Tested hard.** More than 5,000 unit tests, including fuzzers that throw
+  random edits at random sheets, round trips through Circuit JSON and KiCad,
+  STEP and KiCad exports read back and checked, Altium and EAGLE designs
+  imported and compared, and corpus tests that import some 1,500 open-source
+  KiCad boards when you point them at a copy (`npm run test:corpus`); a
+  Playwright suite that drives the editor in a real browser, and an Electron
+  suite that launches the app and drives it over MCP.
 
-## Get started
+## Build from source
 
 Requires **Node 24** (see [`.nvmrc`](.nvmrc)).
 
 ```bash
 git clone https://github.com/cherryblossomhq/pcb-editor
 cd pcb-editor
-npm install
-npm run dev          # http://localhost:5173
+npm install && npm --prefix desktop install
+npm run desktop        # build the app and open it
+npm run desktop:dist   # installers for this OS in desktop/release/
 ```
 
 No environment variables, no API keys, no services to provision.
+[`desktop/README.md`](desktop/README.md) has the app's own guide.
+
+The editor also runs in a browser tab, which is the quickest loop when you
+work on `src/`:
 
 ```bash
+npm run dev          # the editor at http://localhost:5173
 npm run check        # typecheck, unit tests and a production build
 npm run test:e2e     # the browser suite (run npm run test:e2e:install once first)
-npm run build        # a static site in dist/
+npm --prefix desktop run check      # the desktop app's typecheck, tests and build
+npm --prefix desktop run test:e2e   # launches the app and drives it over MCP
 ```
-
-The build is a static single-page app: host `dist/` anywhere, with every path
-falling back to `index.html` so a link to a project (`/p/<id>`) opens it.
 
 New contributors and AI agents: start with [`AGENTS.md`](AGENTS.md). It covers the
-architecture, the file format, how Tidy and the router work, and the sharp edges.
+architecture, the desktop app, the file format, how Tidy and the router work,
+and the sharp edges.
 
 > [!IMPORTANT]
-> **Early stage.** The schematic and PCB editors work end to end and the examples
-> go all the way to Gerbers, but expect rough edges and breaking changes. The
-> autorouter can leave a dense board's last connections to you, and there is no
-> simulation yet. Please file issues with the steps, your browser,
-> and a project file if you can share one.
-
-## Desktop app (beta)
-
-[`desktop/`](desktop) is the editor as a desktop app for macOS, Windows and
-Linux, built with Electron:
-
-- **Offline.** Projects are files in a folder (`~/Documents/Cherry Blossom` by
-  default), in the editor's own project file format.
-- **Your own AI.** The app runs an MCP server on your computer, so Claude Code,
-  Claude Desktop, Cursor or any MCP client gets Sakura's tools on your projects,
-  with edits showing live in the app. **Help > Connect Your AI** has each
-  client's setup.
-
-Installers are attached to the [releases](https://github.com/cherryblossomhq/pcb-editor/releases).
-They aren't signed yet: macOS asks you to allow the app once (System Settings >
-Privacy & Security > Open Anyway). To build it yourself:
-
-```bash
-npm install          # at the repository root
-cd desktop && npm install
-npm start            # build and open the app
-npm run dist         # installers for this OS in desktop/release/
-```
-
-More in [`desktop/README.md`](desktop/README.md).
+> **Beta.** The schematic and PCB editors work end to end and the examples go
+> all the way to Gerbers, but expect rough edges and breaking changes. The
+> autorouter can leave a dense board's last connections to you, and there is
+> no simulation yet. Please file issues with the steps, your OS, and a
+> project file if you can share one.
 
 ## Contributing
 
@@ -429,7 +498,7 @@ Third-party components keep their own licenses; see
 cherry blossom logo are trademarks and are not licensed — please rename and
 re-brand forks.
 
-<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows and file formats.</sub>
+<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Cursor and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows, tools and file formats.</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>
