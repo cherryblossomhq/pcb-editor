@@ -52,7 +52,7 @@
 > desktop: the whole editor, offline, with projects as files on your computer
 > and an MCP server for the AI you already use. The same editor runs
 > [trycherryblossom.com](https://www.trycherryblossom.com) in the browser,
-> where it adds **Sakura** (an AI copilot inside the editor), projects in the
+> where it adds **Sakura** (an AI agent inside the editor), projects in the
 > cloud that you share and edit together, version history and supplier part
 > data. A project file opens in both.
 > [Compare them](#desktop-or-browser).
@@ -119,7 +119,7 @@ programs make to the folder, so it can live in Dropbox or iCloud Drive, or in gi
 <img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with a copy-ready command for Claude Code and an Add to Claude Desktop button" width="44%" align="right">
 
 The app runs an MCP server on your computer, so an assistant you already use
-gets Sakura's tools on your projects: the same tools the copilot in the
+gets Sakura's tools on your projects: the same tools the agent in the
 browser app designs with. The model runs on your own subscription, there is
 nothing to sign in to and no API key to make, and its edits show live in the
 app as it works.
@@ -207,7 +207,7 @@ on its own:
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🌸 Sakura, the copilot in the editor</h3>
+      <h3>🌸 Sakura, the AI agent in the editor</h3>
       Open a project and ask. Sakura searches the web and reads datasheets, builds the parts the library doesn't have from supplier data, wires and tidies the sheet, places and routes the board, runs the checks and looks at its own work before it reports.
       <br><br>
       Leave it in <b>Agent</b> to build, or switch to <b>Ask</b> to have it only read and answer. Attach a sketch, a datasheet PDF or a BOM, and pick Claude or GPT, or leave it on Auto.
@@ -271,7 +271,7 @@ https://www.trycherryblossom.com/api/mcp
 | **Works offline** | ✅ | — |
 | **Your projects** | Files in a folder on your computer | In your account, on any computer |
 | **Your own AI over MCP** | ✅ A server on your computer, no sign-in | ✅ Claude, ChatGPT, Cursor and more, with sign-in |
-| **Sakura, the copilot in the editor** | — | ✅ Pro |
+| **Sakura, the AI agent in the editor** | — | ✅ Pro |
 | **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
 | **Version history** | — | ✅ |
 | **Supplier part data and datasheets** | — | ✅ |

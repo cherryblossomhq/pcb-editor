@@ -60,7 +60,7 @@ window.
   need the hosted app's services; a chip is made from its datasheet and marked
   unverified), and version history (`save_version`, `restore_version`).
   Before a big rework, ask it to copy the project first.
-- **Sakura**, the editor's own copilot, runs on Cherry Blossom's managed AI,
+- **Sakura**, the editor's own AI agent, runs on Cherry Blossom's managed AI,
   which the desktop app doesn't have. Her panel offers to sign in to the
   browser app at [trycherryblossom.com](https://www.trycherryblossom.com/app),
   where she's included from the Pro plan.
