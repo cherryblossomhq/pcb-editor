@@ -72,19 +72,15 @@
 
 <table>
   <tr>
-    <td width="25%" valign="top">
-      <h3>🖥️ Yours, offline</h3>
-      A real desktop app for macOS, Windows and Linux. Every tool works with no network, and each project is a file in a folder you choose: back it up, sync it, or keep it in git.
-    </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>🤖 Built for AI</h3>
       Your AI connects to the app's own MCP server, on your computer: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>⚡ Routed and checked</h3>
       Placement that knows a regulator's power stage, an autorouter with net classes, per-net widths and fine-pitch escapes, copper pours with thermals, and design rule and electrical checks before you order.
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>📦 Any design in, fab files out</h3>
       Import a KiCad, Altium Designer or EAGLE design. Export Gerbers, drill, BOM and pick-and-place in one zip, JLCPCB's own files, or the board for other tools: KiCad, Altium, Circuit JSON and STEP.
     </td>
