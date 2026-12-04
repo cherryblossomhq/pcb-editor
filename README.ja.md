@@ -21,8 +21,6 @@
 </p>
 
 <p align="center">
-  <img alt="macOS、Windows、Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
-  <img alt="オフラインで動作" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
   <img alt="お手持ちの AI 向け MCP サーバー" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="ライセンス: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript（strict）" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
@@ -40,11 +38,7 @@
 </h3>
 
 <p align="center">
-  無料のオープンソース · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">すべてのリリース</a> ·
-  <a href="#お手持ちの-ai-で設計する">AI を接続する</a> ·
-  <a href="https://github.com/cherryblossomhq/pcb-editor/issues">バグを報告</a>
-  <br>
-  何もインストールしたくない場合は、<a href="https://www.trycherryblossom.com/app"><b>ブラウザで Cherry Blossom を開く</b></a>こともできます。AI コパイロットの <b>Sakura</b> も内蔵しています。
+  何もインストールしたくない場合は、<a href="https://www.trycherryblossom.com/app"><b>ブラウザで Cherry Blossom を開く</b></a>こともできます。エージェントの <b>Sakura</b> も内蔵しています。
 </p>
 
 <br>

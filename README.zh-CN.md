@@ -21,8 +21,6 @@
 </p>
 
 <p align="center">
-  <img alt="macOS、Windows、Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
-  <img alt="离线可用" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
   <img alt="为你自己的 AI 提供 MCP 服务器" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="许可证：AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript 严格模式" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
@@ -40,11 +38,7 @@
 </h3>
 
 <p align="center">
-  免费开源 · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">所有版本</a> ·
-  <a href="#用你自己的-ai-设计">接入你的 AI</a> ·
-  <a href="https://github.com/cherryblossomhq/pcb-editor/issues">反馈 Bug</a>
-  <br>
-  不想安装任何东西？<a href="https://www.trycherryblossom.com/app"><b>在浏览器中打开 Cherry Blossom</b></a>，内置我们的 AI 助手 <b>Sakura</b>。
+  不想安装任何东西？<a href="https://www.trycherryblossom.com/app"><b>在浏览器中打开 Cherry Blossom</b></a>，内置我们的智能体 <b>Sakura</b>。
 </p>
 
 <br>

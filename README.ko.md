@@ -21,8 +21,6 @@
 </p>
 
 <p align="center">
-  <img alt="macOS, Windows, Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
-  <img alt="오프라인 동작" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
   <img alt="내 AI를 위한 MCP 서버" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="라이선스: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript strict 모드" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
@@ -40,11 +38,7 @@
 </h3>
 
 <p align="center">
-  무료 오픈소스 · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">모든 릴리스</a> ·
-  <a href="#내-ai로-설계하기">내 AI 연결하기</a> ·
-  <a href="https://github.com/cherryblossomhq/pcb-editor/issues">버그 신고</a>
-  <br>
-  아무것도 설치하고 싶지 않으신가요? <a href="https://www.trycherryblossom.com/app"><b>브라우저에서 Cherry Blossom을 여세요</b></a>. 저희 AI 코파일럿 <b>Sakura</b>가 기본으로 들어 있습니다.
+  아무것도 설치하고 싶지 않으신가요? <a href="https://www.trycherryblossom.com/app"><b>브라우저에서 Cherry Blossom을 여세요</b></a>. 저희 내장 에이전트 <b>Sakura</b>가 함께합니다.
 </p>
 
 <br>

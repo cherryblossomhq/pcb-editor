@@ -19,8 +19,6 @@
 </p>
 
 <p align="center">
-  <img alt="macOS, Windows, Linux" src="https://img.shields.io/badge/macOS%20·%20Windows%20·%20Linux-desktop-1f1d1a?style=flat-square">
-  <img alt="Works offline" src="https://img.shields.io/badge/works-offline-2f8a57?style=flat-square">
   <img alt="MCP server for your own AI" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript, strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
@@ -38,11 +36,7 @@
 </h3>
 
 <p align="center">
-  Free and open source · <a href="https://github.com/cherryblossomhq/pcb-editor/releases">All releases</a> ·
-  <a href="#design-with-your-own-ai">Connect your AI</a> ·
-  <a href="https://github.com/cherryblossomhq/pcb-editor/issues">Report a bug</a>
-  <br>
-  Rather not install anything? <a href="https://www.trycherryblossom.com/app"><b>Open Cherry Blossom in your browser</b></a>, with <b>Sakura</b>, our AI copilot, built in.
+  Rather not install anything? <a href="https://www.trycherryblossom.com/app"><b>Open Cherry Blossom in your browser</b></a>, with <b>Sakura</b>, our built-in agent.
 </p>
 
 <br>
