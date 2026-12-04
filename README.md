@@ -36,7 +36,7 @@
 </h3>
 
 <p align="center">
-  Rather not install anything? <a href="https://www.trycherryblossom.com/app"><b>Open Cherry Blossom in your browser</b></a>, with <b>Sakura</b>, our built-in agent.
+  Rather not install anything? Open <a href="https://www.trycherryblossom.com"><b>Cherry Blossom in your browser</b></a>, with <b>Sakura</b>, our built-in agent.
 </p>
 
 <br>
