@@ -13,7 +13,7 @@
 <p align="center">
   <b>Open-source PCB design on your own computer, built for AI.</b><br>
   A schematic and PCB editor for macOS, Windows and Linux that works offline and keeps your projects as files.<br>
-  Connect Claude Code, Claude Desktop, Cursor or any MCP client, and your AI picks parts, draws the schematic,<br>
+  Connect Claude Code, Codex, Claude Desktop, Cursor or any MCP client, and your AI picks parts, draws the schematic,<br>
   lays out and routes the board, and checks its own work, live in the app.<br>
   Import KiCad, Altium and EAGLE; export Gerbers, KiCad, Altium and STEP.
 </p>
@@ -116,7 +116,7 @@ programs make to the folder, so it can live in Dropbox or iCloud Drive, or in gi
 
 ## Design with your own AI
 
-<img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with a copy-ready command for Claude Code and an Add to Claude Desktop button" width="44%" align="right">
+<img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with copy-ready commands for Claude Code and Codex and an Add to Claude Desktop button" width="44%" align="right">
 
 The app runs an MCP server on your computer, so an assistant you already use
 gets Sakura's tools on your projects: the same tools the agent in the
@@ -130,6 +130,10 @@ to copy:
 - **Claude Code:**
   ```bash
   claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Codex** (the CLI, the app and the IDE extension share their settings):
+  ```bash
+  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
   ```
 - **Claude Desktop:** click **Add to Claude Desktop**, then restart Claude
   Desktop. Claude Desktop then starts a small bridge that opens the app if it
@@ -270,7 +274,7 @@ https://www.trycherryblossom.com/api/mcp
 | **Price** | Free and open source | The editor free; Sakura from Pro |
 | **Works offline** | ✅ | — |
 | **Your projects** | Files in a folder on your computer | In your account, on any computer |
-| **Your own AI over MCP** | ✅ A server on your computer, no sign-in | ✅ Claude, ChatGPT, Cursor and more, with sign-in |
+| **Your own AI over MCP** | ✅ A server on your computer, no sign-in | ✅ Claude, ChatGPT, Codex, Cursor and more, with sign-in |
 | **Sakura, the AI agent in the editor** | — | ✅ Pro |
 | **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
 | **Version history** | — | ✅ |
@@ -492,7 +496,7 @@ Third-party components keep their own licenses; see
 cherry blossom logo are trademarks and are not licensed — please rename and
 re-brand forks.
 
-<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Cursor and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows, tools and file formats.</sub>
+<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Codex, Cursor and other product names are trademarks of their respective owners. Cherry Blossom is an independent project, not affiliated with or endorsed by them; the names are used only to describe compatible workflows, tools and file formats.</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>

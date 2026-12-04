@@ -15,7 +15,7 @@
 <p align="center">
   <b>在你自己的电脑上设计 PCB——开源，为 AI 而生。</b><br>
   一款适用于 macOS、Windows 和 Linux 的原理图与 PCB 编辑器，可离线使用，项目以文件形式保存。<br>
-  接入 Claude Code、Claude Desktop、Cursor 或任何 MCP 客户端，你的 AI 就会选用器件、画好原理图、<br>
+  接入 Claude Code、Codex、Claude Desktop、Cursor 或任何 MCP 客户端，你的 AI 就会选用器件、画好原理图、<br>
   完成 PCB 布局和布线，并自己检查一遍，一切都实时显示在应用中。<br>
   支持导入 KiCad、Altium 和 EAGLE 设计，导出 Gerber、KiCad、Altium 和 STEP。
 </p>
@@ -105,7 +105,7 @@
 
 ## 用你自己的 AI 设计
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI 窗口：MCP 服务器已在 http://127.0.0.1:47821/mcp 上开启，带一条可直接复制的 Claude Code 命令和一个 Add to Claude Desktop 按钮" width="44%" align="right">
+<img src="docs/images/desktop-connect.png" alt="Connect your AI 窗口：MCP 服务器已在 http://127.0.0.1:47821/mcp 上开启，带可直接复制的 Claude Code 和 Codex 命令，以及一个 Add to Claude Desktop 按钮" width="44%" align="right">
 
 应用会在你的电脑上运行一个 MCP 服务器，让你已经在用的 AI 助手可以在你的项目上使用 Sakura 的工具，也就是浏览器版内置的 AI 智能体做设计时所用的同一套工具。模型用的是你自己的订阅，无需登录，也无需创建 API 密钥；它工作时，修改会实时显示在应用中。
 
@@ -114,6 +114,10 @@
 - **Claude Code：**
   ```bash
   claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Codex**（CLI、Codex 应用和 IDE 扩展共用同一份设置）：
+  ```bash
+  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
   ```
 - **Claude Desktop：** 点击 **Add to Claude Desktop**，然后重启 Claude Desktop。Claude Desktop 随后会启动一个小型桥接程序，应用未运行时会自动将其打开。
 - **Cursor、VS Code、Windsurf 及其他任何 MCP 客户端：** 添加一个 Streamable HTTP 服务器，地址为 `http://127.0.0.1:47821/mcp`。
@@ -209,7 +213,7 @@ https://www.trycherryblossom.com/api/mcp
 | **价格** | 免费开源 | 编辑器免费；Sakura 从 Pro 起 |
 | **离线可用** | ✅ | — |
 | **你的项目** | 你电脑上某个文件夹中的文件 | 保存在你的账户中，任何电脑都能打开 |
-| **通过 MCP 接入你自己的 AI** | ✅ 运行在你电脑上的服务器，无需登录 | ✅ Claude、ChatGPT、Cursor 等，需要登录 |
+| **通过 MCP 接入你自己的 AI** | ✅ 运行在你电脑上的服务器，无需登录 | ✅ Claude、ChatGPT、Codex、Cursor 等，需要登录 |
 | **Sakura：编辑器内置的 AI 智能体** | — | ✅ Pro |
 | **多人协作** | 你电脑上的多个窗口彼此同步 | ✅ 通过邮件或链接共享，实时协作 |
 | **版本历史** | — | ✅ |
@@ -380,7 +384,7 @@ Bug 报告非常有用：欢迎[提交 issue](https://github.com/cherryblossomhq
 
 第三方组件沿用各自的许可证，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。“Cherry Blossom” 名称和樱花标志是商标，不在授权范围内；fork 时请更换名称和品牌标识。
 
-<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park、Claude、ChatGPT、Cursor 及其他产品名称均为其各自所有者的商标。Cherry Blossom 是独立项目，与上述公司没有关联，也未获得其认可；文中提及这些名称仅用于说明兼容的工作流程、工具和文件格式。</sub>
+<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park、Claude、ChatGPT、Codex、Cursor 及其他产品名称均为其各自所有者的商标。Cherry Blossom 是独立项目，与上述公司没有关联，也未获得其认可；文中提及这些名称仅用于说明兼容的工作流程、工具和文件格式。</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>

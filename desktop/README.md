@@ -18,8 +18,8 @@ The editor as a desktop app for macOS, Windows and Linux, built with Electron.
   "Project file" download. Back the folder up, sync it, or keep it in git. The
   app follows changes other programs make to it.
 - **Your own AI.** The app runs an MCP server on your computer, so an
-  assistant you already use (Claude Code, Claude Desktop, Cursor or any MCP
-  client) gets Sakura's tools on your projects. The model runs on your own
+  assistant you already use (Claude Code, Codex, Claude Desktop, Cursor or
+  any MCP client) gets Sakura's tools on your projects. The model runs on your own
   subscription, and its edits show live in the app.
 
 > [!NOTE]
@@ -36,6 +36,7 @@ each client's setup, ready to copy:
 | Client | How |
 |---|---|
 | Claude Code | `claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp` |
+| Codex | `codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp` (the CLI, the app and the IDE extension share their settings) |
 | Claude Desktop | **Add to Claude Desktop** in the app, then restart Claude Desktop. It runs a small bridge (stdio) that opens the app if it isn't running. |
 | Cursor, VS Code, Windsurf, others | A Streamable HTTP server at `http://127.0.0.1:47821/mcp` |
 

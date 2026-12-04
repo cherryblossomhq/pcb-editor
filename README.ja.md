@@ -15,7 +15,7 @@
 <p align="center">
   <b>手元のコンピューターで動く、AI のために作られたオープンソースのプリント基板設計ツール。</b><br>
   macOS、Windows、Linux 向けの回路図・基板エディタで、オフラインで動作し、プロジェクトはファイルとして保存されます。<br>
-  Claude Code、Claude Desktop、Cursor など任意の MCP クライアントを接続すれば、AI が部品を選び、回路図を描き、<br>
+  Claude Code、Codex、Claude Desktop、Cursor など任意の MCP クライアントを接続すれば、AI が部品を選び、回路図を描き、<br>
   基板のレイアウトと配線を行い、自分の仕事をチェックするところまで、アプリ上でリアルタイムにこなします。<br>
   KiCad、Altium、EAGLE のデータを読み込み、ガーバーデータ、KiCad、Altium、STEP で書き出せます。
 </p>
@@ -116,7 +116,7 @@
 
 ## お手持ちの AI で設計する
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI ウィンドウ。MCP サーバーが http://127.0.0.1:47821/mcp でオンになっており、Claude Code 用のすぐにコピーできるコマンドと Add to Claude Desktop ボタンが表示されている" width="44%" align="right">
+<img src="docs/images/desktop-connect.png" alt="Connect your AI ウィンドウ。MCP サーバーが http://127.0.0.1:47821/mcp でオンになっており、Claude Code 用と Codex 用のすぐにコピーできるコマンド、Add to Claude Desktop ボタンが表示されている" width="44%" align="right">
 
 アプリが手元のコンピューター上で MCP サーバーを動かすので、すでにお使いのアシスタントが、
 あなたのプロジェクト上で Sakura のツールを使えます。ブラウザ版アプリのエージェントが設計に使うのと
@@ -129,6 +129,10 @@
 - **Claude Code:**
   ```bash
   claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Codex**（CLI、Codex アプリ、IDE 拡張機能は同じ設定を共有します）:
+  ```bash
+  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
   ```
 - **Claude Desktop:** **Add to Claude Desktop** をクリックしてから、Claude Desktop を再起動します。
   すると Claude Desktop が小さなブリッジを起動し、アプリが起動していなければアプリを開きます。
@@ -260,7 +264,7 @@ https://www.trycherryblossom.com/api/mcp
 | **価格** | 無料のオープンソース | エディタは無料、Sakura は Pro から |
 | **オフラインで動作** | ✅ | — |
 | **プロジェクトの保存先** | 手元のコンピューター上のフォルダ内のファイル | アカウント内。どのコンピューターからでも |
-| **MCP 経由のお手持ちの AI** | ✅ 手元のコンピューター上のサーバー、サインイン不要 | ✅ Claude、ChatGPT、Cursor など、サインインあり |
+| **MCP 経由のお手持ちの AI** | ✅ 手元のコンピューター上のサーバー、サインイン不要 | ✅ Claude、ChatGPT、Codex、Cursor など、サインインあり |
 | **エディタ内蔵の AI エージェント Sakura** | — | ✅ Pro |
 | **共同作業** | 同じコンピューター上のウィンドウ同士が互いに追従 | ✅ メールやリンクで共有、リアルタイム |
 | **バージョン履歴** | — | ✅ |
@@ -471,7 +475,7 @@ npm --prefix desktop run test:e2e   # アプリを起動して MCP 経由で操�
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照してください。「Cherry Blossom」の名称と
 桜のロゴは商標であり、ライセンスの対象外です。フォークする場合は名称とブランドを変更してください。
 
-<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park、Claude、ChatGPT、Cursor およびその他の製品名は、各所有者の商標です。Cherry Blossom は独立したプロジェクトであり、これらの所有者と提携関係になく、承認も受けていません。これらの名称は、互換性のあるワークフロー、ツール、ファイル形式を説明する目的でのみ使用しています。</sub>
+<sub>KiCad、Altium、EAGLE、JLCPCB、PCBWay、OSH Park、Claude、ChatGPT、Codex、Cursor およびその他の製品名は、各所有者の商標です。Cherry Blossom は独立したプロジェクトであり、これらの所有者と提携関係になく、承認も受けていません。これらの名称は、互換性のあるワークフロー、ツール、ファイル形式を説明する目的でのみ使用しています。</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>

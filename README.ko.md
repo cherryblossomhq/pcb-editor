@@ -15,7 +15,7 @@
 <p align="center">
   <b>AI를 위해 만든, 내 컴퓨터에서 하는 오픈소스 PCB 설계.</b><br>
   오프라인에서 동작하고 프로젝트를 파일로 보관하는 macOS, Windows, Linux용 회로도·PCB 에디터입니다.<br>
-  Claude Code, Claude Desktop, Cursor 또는 어떤 MCP 클라이언트든 연결하면, AI가 앱 안에서 실시간으로 부품을 고르고 회로도를 그리며,<br>
+  Claude Code, Codex, Claude Desktop, Cursor 또는 어떤 MCP 클라이언트든 연결하면, AI가 앱 안에서 실시간으로 부품을 고르고 회로도를 그리며,<br>
   보드를 배치·배선하고, 스스로 결과를 검사합니다.<br>
   KiCad, Altium, EAGLE 설계를 가져오고, 거버 파일, KiCad, Altium, STEP으로 내보낼 수 있습니다.
 </p>
@@ -117,7 +117,7 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
 
 ## 내 AI로 설계하기
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI 창: MCP 서버가 http://127.0.0.1:47821/mcp에서 켜져 있고, 바로 복사할 수 있는 Claude Code용 명령과 Add to Claude Desktop 버튼이 있음" width="44%" align="right">
+<img src="docs/images/desktop-connect.png" alt="Connect your AI 창: MCP 서버가 http://127.0.0.1:47821/mcp에서 켜져 있고, 바로 복사할 수 있는 Claude Code용, Codex용 명령과 Add to Claude Desktop 버튼이 있음" width="44%" align="right">
 
 앱이 내 컴퓨터에서 MCP 서버를 실행하므로, 이미 쓰고 있는 어시스턴트가 내
 프로젝트에서 Sakura의 도구를 쓸 수 있습니다. 브라우저 앱의 에이전트가 설계할 때
@@ -130,6 +130,10 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
 - **Claude Code:**
   ```bash
   claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
+  ```
+- **Codex** (CLI, Codex 앱, IDE 확장 프로그램이 같은 설정을 함께 씁니다):
+  ```bash
+  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
   ```
 - **Claude Desktop:** **Add to Claude Desktop**을 클릭한 뒤 Claude Desktop을 다시
   시작하세요. 그러면 Claude Desktop이 작은 브리지를 시작하며, 앱이 실행 중이 아니면
@@ -267,7 +271,7 @@ https://www.trycherryblossom.com/api/mcp
 | **가격** | 무료 오픈소스 | 에디터는 무료, Sakura는 Pro부터 |
 | **오프라인 동작** | ✅ | — |
 | **내 프로젝트** | 내 컴퓨터 폴더 안의 파일 | 내 계정에, 어느 컴퓨터에서든 |
-| **MCP로 연결하는 내 AI** | ✅ 내 컴퓨터의 서버, 로그인 불필요 | ✅ Claude, ChatGPT, Cursor 등, 로그인 필요 |
+| **MCP로 연결하는 내 AI** | ✅ 내 컴퓨터의 서버, 로그인 불필요 | ✅ Claude, ChatGPT, Codex, Cursor 등, 로그인 필요 |
 | **에디터 속 AI 에이전트 Sakura** | — | ✅ Pro |
 | **함께 작업하기** | 내 컴퓨터의 창끼리 서로의 편집을 따라감 | ✅ 이메일이나 링크로 공유, 실시간 |
 | **버전 기록** | — | ✅ |
@@ -488,7 +492,7 @@ npm --prefix desktop run test:e2e   # 앱을 실행해 MCP로 조작
 이름과 벚꽃 로고는 상표이며 라이선스 대상이 아닙니다. 포크할 때는 이름과 브랜드를
 바꿔 주세요.
 
-<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Cursor 및 기타 제품명은 각 소유자의 상표입니다. Cherry Blossom은 독립 프로젝트로, 이들과 제휴 관계가 없으며 보증을 받지도 않았습니다. 이 이름들은 호환되는 작업 흐름, 도구, 파일 형식을 설명하기 위해서만 사용됩니다.</sub>
+<sub>KiCad, Altium, EAGLE, JLCPCB, PCBWay, OSH Park, Claude, ChatGPT, Codex, Cursor 및 기타 제품명은 각 소유자의 상표입니다. Cherry Blossom은 독립 프로젝트로, 이들과 제휴 관계가 없으며 보증을 받지도 않았습니다. 이 이름들은 호환되는 작업 흐름, 도구, 파일 형식을 설명하기 위해서만 사용됩니다.</sub>
 
 <p align="center">
   <a href="https://www.trycherryblossom.com"><img src="public/logo.svg" width="28" alt="Cherry Blossom"></a><br>

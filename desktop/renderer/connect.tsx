@@ -78,7 +78,7 @@ function Connect() {
       <header>
         <h1 className="text-[20px] font-[650] text-ink">Connect your AI</h1>
         <p className="mt-1.5 text-[13.5px] leading-[1.5] text-ink-2">
-          An assistant you already use (Claude, Cursor, any MCP client) gets Sakura&apos;s tools on the projects on this computer. The model runs on your
+          An assistant you already use (Claude, Codex, Cursor, any MCP client) gets Sakura&apos;s tools on the projects on this computer. The model runs on your
           own subscription; your projects never leave this computer through this app. Its edits show live in the app.
         </p>
       </header>
@@ -96,6 +96,13 @@ function Connect() {
       <Section title="Claude Code">
         Run this once in a terminal:
         <Snippet text={`claude mcp add --transport http ${NAME} ${url}`} />
+      </Section>
+
+      <Section title="Codex">
+        Run this once in a terminal. The Codex app and its IDE extension read the same settings:
+        <Snippet text={`codex mcp add ${NAME} --url ${url}`} />
+        <p className="mt-3">Or add it to ~/.codex/config.toml yourself:</p>
+        <Snippet text={`[mcp_servers.${NAME}]\nurl = "${url}"`} />
       </Section>
 
       <Section title="Claude Desktop">
