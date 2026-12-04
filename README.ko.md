@@ -73,19 +73,15 @@
 
 <table>
   <tr>
-    <td width="25%" valign="top">
-      <h3>🖥️ 내 컴퓨터에서, 오프라인으로</h3>
-      macOS, Windows, Linux용 진짜 데스크톱 앱입니다. 모든 도구가 네트워크 없이 동작하고, 각 프로젝트는 내가 고른 폴더 안의 파일입니다. 백업하든, 동기화하든, git으로 관리하든 자유입니다.
-    </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>🤖 AI를 위해 만든 에디터</h3>
       내 AI가 내 컴퓨터에서 실행되는 앱 자체의 MCP 서버에 연결됩니다. 계정도, API 키도 필요 없습니다. AI가 부품을 고르고, 회로도를 연결하고, PCB를 배치·배선하고, 검사까지 실행합니다. 도구 자체가 넷 단락을 거부합니다.
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>⚡ 배선과 검사까지</h3>
       레귤레이터 전원단을 이해하는 배치, 넷 클래스·넷별 트레이스 폭·파인 피치 이스케이프 배선을 지원하는 오토라우터, 서멀 릴리프를 갖춘 카퍼 푸어, 그리고 주문 전 디자인 룰 체크(DRC)와 전기 규칙 검사(ERC).
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>📦 어떤 설계든 가져오고, 제조 파일로 내보내기</h3>
       KiCad, Altium Designer, EAGLE 설계를 가져올 수 있습니다. 거버, 드릴, BOM, 픽앤플레이스를 zip 하나로 묶거나, JLCPCB 전용 파일로, 또는 다른 도구용(KiCad, Altium, Circuit JSON, STEP)으로 보드를 내보냅니다.
     </td>

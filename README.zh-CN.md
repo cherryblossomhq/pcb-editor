@@ -67,19 +67,15 @@
 
 <table>
   <tr>
-    <td width="25%" valign="top">
-      <h3>🖥️ 属于你，离线可用</h3>
-      一款真正的桌面应用，支持 macOS、Windows 和 Linux。所有工具无需联网即可使用，每个项目都是你所选文件夹中的一个文件：可以备份、同步，也可以放进 git 管理。
-    </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>🤖 为 AI 而生</h3>
       你的 AI 直接连接应用自带的 MCP 服务器，就在你的电脑上：无需账户，无需 API 密钥。它会选用器件、连好原理图、完成 PCB 布局布线并运行检查；工具本身会拒绝任何短接网络的操作。
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>⚡ 布线与检查</h3>
       懂得稳压器功率级的自动布局；支持网络类、按网络设置线宽和细间距器件扇出的自动布线器；带花焊盘连接的铺铜；下单前还有设计规则检查和电气规则检查。
     </td>
-    <td width="25%" valign="top">
+    <td width="33%" valign="top">
       <h3>📦 导入任意设计，导出生产文件</h3>
       可导入 KiCad、Altium Designer 或 EAGLE 设计。可将 Gerber、钻孔文件、BOM 和贴片坐标文件打包成一个 zip 导出，也可导出 JLCPCB 专用格式的文件，或导出给其他工具使用：KiCad、Altium、Circuit JSON 和 STEP。
     </td>
