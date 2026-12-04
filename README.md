@@ -13,8 +13,8 @@
 <p align="center">
   <b>Open-source PCB design on your own computer, built for AI.</b><br>
   A schematic and PCB editor for macOS, Windows and Linux that works offline and keeps your projects as files.<br>
-  Connect Claude Code, Codex, Claude Desktop, Cursor or any MCP client, and your AI picks parts, draws the schematic,<br>
-  lays out and routes the board, and checks its own work, live in the app.<br>
+  Connect Claude Code, Codex, Claude Desktop, Cursor or any MCP client, and your AI picks parts,<br>
+  draws the schematic, lays out and routes the board, and checks its own work, live in the app.<br>
   Import KiCad, Altium and EAGLE; export Gerbers, KiCad, Altium and STEP.
 </p>
 
