@@ -30,7 +30,7 @@
 </p>
 
 <h3 align="center">
-  ⬇️ 下载：
+  下载：
   <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-arm64.dmg">macOS（Apple 芯片）</a> ·
   <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-mac-x64.dmg">macOS（Intel）</a> ·
   <a href="https://github.com/cherryblossomhq/pcb-editor/releases/latest/download/Cherry-Blossom-win-x64.exe">Windows</a> ·
