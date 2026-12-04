@@ -8,7 +8,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test"
 
-const APP = fileURLToPath(new URL("..", import.meta.url))
+// Without a trailing separator: on Windows a quoted argument ending in a backslash escapes its closing quote.
+const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 // The binary `electron` resolves to, the way its own CLI finds it.
 const ELECTRON = (await import("electron")).default as unknown as string
 
