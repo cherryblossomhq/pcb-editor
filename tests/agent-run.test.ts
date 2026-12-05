@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { agentTools, runAgent } from "../src/ai/agentRun"
+import { connectAgents, type AgentHandlers, type AgentRequest, type AgentSource } from "../src/ai/agents"
+import { ASK_REFUSAL } from "../src/ai/askMode"
+import { clearHistory, type CopilotEvent } from "../src/ai/copilot"
+import { addComponent, createProject } from "../src/model/ops"
+import { connectProjectStorage, settleSaves, useProjectStore } from "../src/store/projectStore"
+import { openStoredProject, projectRecord } from "../src/store/storage"
+import { memoryStorage } from "./memoryStorage"
+
+/**
+ * A request to an agent of the user's own (the desktop app's Claude Code, Codex...): the agent runs
+ * the conversation, and its calls to Sakura's tools run here as Sakura's do, on the open project,
+ * each change one of Sakura's undo steps, refused in Ask mode.
+ */
+
+const api = () => useProjectStore.getState()
+const refs = () => api().project!.components.map((c) => c.ref)
+
+async function setup() {
+  const memory = memoryStorage()
+  connectProjectStorage(memory.storage)
+  const { id } = await memory.storage.create(projectRecord(addComponent(createProject("Blinky"), "resistor").project))
+  const stored = (await memory.storage.load(id))!
+  api().open(openStoredProject(stored), stored)
+  clearHistory(id)
+}
+
+/** An agent that does what `script` says with the request it is given. */
+function scripted(script: (request: AgentRequest, handlers: AgentHandlers) => Promise<void>) {
+  const requests: AgentRequest[] = []
+  const source: AgentSource = {
+    watch: (listener) => {
+      listener([{ id: "claude-code", name: "Claude Code", status: "ready", models: [] }])
+      return () => {}
+    },
+    refresh: () => {},
+    run: async (request, handlers) => {
+      requests.push(request)
+      await script(request, handlers)
+    },
+  }
+  connectAgents(source)
+  return requests
+}
+
+const text = (result: { content: { type: string; text?: string }[] }) => result.content.map((c) => c.text ?? "").join("")
+
+afterEach(() => {
+  connectAgents(null)
+  api().close()
+  connectProjectStorage(null)
+})
+
+describe("an agent's tools", () => {
+  it("are Sakura's that work on this host: no web, supplier or version tools without them", () => {
+    const names = agentTools().map((t) => t.name)
+    expect(names).toEqual(expect.arrayContaining(["get_design", "add_component", "connect", "look", "route_pcb", "undo"]))
+    for (const missing of ["web_search", "read_web_page", "find_part", "get_part_data", "verify_parts", "read_datasheet", "save_version", "restore_version"]) expect(names).not.toContain(missing)
+    for (const tool of agentTools()) expect(tool.inputSchema.type).toBe("object")
+  })
+})
+
+describe("a request to an agent", () => {
+  it("runs its tool calls on the open project as Sakura's undo steps, and shows its words and its own tools", async () => {
+    await setup()
+    const answers: string[] = []
+    const requests = scripted(async (_request, h) => {
+      h.onEvent({ type: "text", delta: "Adding an LED." })
+      answers.push(text(await h.callTool("add_component", { part_id: "led", ref: "D1" }, h.signal)))
+      h.onEvent({ type: "tool_start", id: "w1", name: "WebSearch", label: 'Searching the web for "LED"' })
+      h.onEvent({ type: "tool_end", id: "w1", summary: 'Searched the web for "LED"', isError: false })
+      answers.push(text(await h.callTool("no_such_tool", {}, h.signal)))
+      h.onEvent({ type: "text", delta: " Done." })
+    })
+    const events: CopilotEvent[] = []
+    await runAgent("add an LED", { agent: "claude-code", model: "sonnet", signal: new AbortController().signal, onEvent: (e) => events.push(e), chat: "chat-1" })
+    await settleSaves()
+
+    expect(refs()).toEqual(["R1", "D1"])
+    expect(api().past.at(-1)).toMatchObject({ by: "sakura" })
+    expect(answers[0]).toMatch(/D1/)
+    expect(answers[1]).toBe("Error: There is no tool no_such_tool here.")
+
+    const [request] = requests
+    expect(request).toMatchObject({ agent: "claude-code", model: "sonnet", chat: "chat-1", content: [{ type: "text", text: "add an LED" }] })
+    expect(request.instructions).toMatch(/^You are working inside Cherry Blossom/)
+    expect(request.instructions).toMatch(/no supplier lookup/)
+    expect(request.tools.map((t) => t.name)).toEqual(agentTools().map((t) => t.name))
+
+    expect(events.map((e) => e.type)).toEqual(["text", "tool_start", "tool_end", "tool_start", "tool_end", "tool_start", "tool_end", "text", "done"])
+    expect(events[2]).toMatchObject({ type: "tool_end", name: "add_component", isError: false, changed: true })
+    expect(events[3]).toMatchObject({ type: "tool_start", id: "w1", name: "web_search", label: 'Searching the web for "LED"' })
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: null })
+
+    // The user's Undo takes the agent's change back.
+    api().undo()
+    expect(refs()).toEqual(["R1"])
+  })
+
+  it("only reads in Ask mode: a change is refused before it runs", async () => {
+    await setup()
+    const answers: string[] = []
+    const requests = scripted(async (_request, h) => {
+      answers.push(text(await h.callTool("add_component", { part_id: "led" }, h.signal)))
+      answers.push(text(await h.callTool("get_design", {}, h.signal)))
+    })
+    await runAgent("what's here?", { agent: "claude-code", signal: new AbortController().signal, onEvent: () => {}, chat: "chat-2", mode: "ask" })
+    expect(refs()).toEqual(["R1"])
+    expect(answers[0]).toBe(`Error: ${ASK_REFUSAL}`)
+    expect(answers[1]).toMatch(/R1/)
+    expect(requests[0].content[0]).toMatchObject({ type: "text", text: expect.stringMatching(/Ask/) })
+  })
+
+  it("runs nothing once stopped", async () => {
+    await setup()
+    const controller = new AbortController()
+    const answers: string[] = []
+    scripted(async (_request, h) => {
+      controller.abort()
+      answers.push(text(await h.callTool("add_component", { part_id: "led" }, h.signal)))
+    })
+    const events: CopilotEvent[] = []
+    await runAgent("add an LED", { agent: "claude-code", signal: controller.signal, onEvent: (e) => events.push(e), chat: "chat-3" })
+    expect(refs()).toEqual(["R1"])
+    expect(answers[0]).toBe("Error: Stopped by the user before this ran.")
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "aborted" })
+  })
+})

@@ -1,16 +1,14 @@
 import { copilotAccess, limitOffer, useAccount, type LimitOffer } from "../store/accountStore"
-import { copilotVersions } from "../store/historyActions"
 import { editingPaused, editingResumes, useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
 import { ManagedAiError, streamChat, type ChatMessage, type FailureKind } from "./managedAi"
 import type { Project } from "../model/types"
 import type { ChatConversation } from "./chatFile"
 import { acquireBoard, wholeBoardAction, type BoardLease } from "../store/boardLease"
-import { supplierParts } from "./supplierParts"
-import { webSource } from "./webSource"
 import { createRepeatGuard } from "./repeatGuard"
 import { compactHistory, shouldCompact } from "./compact"
 import { executeTool, TOOL_DEFINITIONS, type FunctionTool, type ToolContext, type ToolOutcome } from "./tools"
+import { commitOutcome, editorToolContext, PAUSE_WAIT_MS } from "./toolCall"
 import type { LookImage } from "./vision/encode"
 import { KEEP_IMAGES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "./vision/limits"
 import { LOOK_LIMIT_SUMMARY } from "./lookTool"
@@ -26,15 +24,6 @@ export { hasKicadSymbols, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "./desi
 // A lookup is three or four rounds on its own (find_part, get_part_data, create_part, add_component),
 // so a board with a few specific parts spends a dozen before it is wired, placed and checked.
 export const MAX_ITERATIONS = 32
-/**
- * How long a change refused because editing is paused (`editingPaused`) waits for it to resume before Sakura gives up. Most
- * pauses are over by then (the session back, the connection back), and the change lands as if nothing happened.
- */
-const PAUSE_WAIT_MS = 120_000
-/** What a change refused because editing stayed paused tells the model: trying again is refused the same way. */
-const PAUSED_RESULT =
-  "Editing is paused because the user's latest changes haven't reached storage yet (offline, or the server isn't answering), so this change was not applied. Don't call more tools: tell the user to ask again once the strip under the top bar is gone."
-
 const SYSTEM_PROMPT = `You are Sakura, the design copilot inside Cherry Blossom, a browser-based schematic and PCB editor. You change the user's open project only through the tools; every tool call is applied immediately and can be undone by the user, and by you with undo.
 
 ${DESIGN_GUIDE}
@@ -69,7 +58,8 @@ export function systemMessageFor(project: Project, mode: CopilotMode = "agent"):
 
 export type CopilotEvent =
   | { type: "text"; delta: string }
-  | { type: "tool_start"; id: string; name: string; input: unknown }
+  /** `label`: what to show, for a tool that isn't one of Sakura's (an agent's own web search). */
+  | { type: "tool_start"; id: string; name: string; input: unknown; label?: string }
   | { type: "tool_end"; id: string; name: string; summary: string; isError: boolean; changed: boolean }
   | { type: "error"; message: string; kind?: FailureKind; offer?: LimitOffer }
   | { type: "done"; stopReason: string | null }
@@ -310,19 +300,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           held = lease
           leases.add(lease)
         }
-        const context: ToolContext = {
-          parts: supplierParts(),
-          web: webSource(),
-          // Reading a model file needs three.js, loaded only when Sakura first fetches one.
-          addModelFile: (file, footprint, signal) => import("../editor/three/files/addModelFile").then((m) => m.addModelFile(file, footprint, signal)),
-          signal,
-          looks,
-          selection: () => useUi.getState().selection,
-          start: project,
-          sheet: { shown: () => useUi.getState().sheet, show: (path) => useUi.getState().setSheet(path) },
-          versions: copilotVersions(projectId),
-          undo: mode === "ask" ? undefined : (steps) => useProjectStore.getState().undoOwn("sakura", steps),
-        }
+        const context = editorToolContext({ projectId, start: project, mode, signal, looks })
         // A request's own tool set works on the project alone and runs at once; the whole kit's tools
         // with lookups await them first, then make their change to the project as it is then: an
         // edit the user made meanwhile stays.
@@ -345,22 +323,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           outcome.summary = "Not applied: Sakura is in Ask mode"
           outcome.isError = true
         } else if (changed && together) working = outcome.project
-        else if (changed) {
-          const base = outcome.base
-          // Commit only onto the project the change was made to; a newer edit can't be overwritten. Marked as Sakura's, so its `undo` may take it back.
-          const apply = () => useProjectStore.getState().commit((p) => (p === base ? outcome.project : p), { by: "sakura", label: outcome.summary })
-          apply()
-          // Refused with the project as it was: editing is paused, or was a moment ago. Wait for it, then make the change as meant.
-          if (useProjectStore.getState().project === base && (await editingResumes(PAUSE_WAIT_MS, signal))) apply()
-          if (useProjectStore.getState().project !== outcome.project) {
-            changed = false
-            // Refused, not overtaken: calling again would be refused the same way until the edits already made land.
-            const paused = editingPaused(useProjectStore.getState())
-            outcome.result = paused ? `Error: ${PAUSED_RESULT}` : "Error: The project changed while this ran, so the change was not applied. Call the tool again."
-            outcome.summary = paused ? "Not applied: editing is paused" : "Not applied: the project changed meanwhile"
-            outcome.isError = true
-          }
-        }
+        else if (changed) changed = await commitOutcome(outcome, signal)
         history.push({ role: "tool", tool_call_id: call.id, content: outcome.result })
         // An undo changed the project itself, with nothing to commit, and is still a change in the transcript.
         onEvent({ type: "tool_end", id: call.id, name, summary: outcome.summary, isError: outcome.isError, changed: changed || (outcome.applied === true && !outcome.isError) })

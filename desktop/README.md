@@ -17,10 +17,11 @@ The editor as a desktop app for macOS, Windows and Linux, built with Electron.
   (`~/Documents/Cherry Blossom` by default), in the same format as the editor's
   "Project file" download. Back the folder up, sync it, or keep it in git. The
   app follows changes other programs make to it.
-- **Your own AI.** The app runs an MCP server on your computer, so an
-  assistant you already use (Claude Code, Codex, Claude Desktop, Cursor or
-  any MCP client) gets Sakura's tools on your projects. The model runs on your own
-  subscription, and its edits show live in the app.
+- **Your own AI, in the app.** The AI panel runs the coding agent you already
+  have (Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code or Goose) on your
+  own plan, with Sakura's tools on the open project. Nothing to connect: pick
+  it in the panel and ask. Assistants that run elsewhere (Claude Desktop,
+  Cursor) reach the same tools through the app's MCP server.
 
 > [!NOTE]
 > **Beta.** The installers aren't signed with a developer certificate yet.
@@ -28,9 +29,37 @@ The editor as a desktop app for macOS, Windows and Linux, built with Electron.
 > Security > Open Anyway. On Windows, choose More info > Run anyway in
 > SmartScreen.
 
+## Your agent in the AI panel
+
+Open the AI panel (the pill at the bottom left, or `⌃L`) and pick an agent from
+the menu beside Send. The app finds the agents installed on your computer:
+
+| Agent | Needs | Models |
+|---|---|---|
+| Claude Code | `claude`, signed in with your Claude plan or an API key | Default, Opus, Sonnet, Haiku |
+| Codex | `codex`, signed in with ChatGPT or an API key | Your account's models |
+| Gemini CLI, OpenCode, Qwen Code, Goose | The agent's command, signed in; listed only when installed | The agent's default |
+
+An agent that isn't installed or signed in says how to fix it, with the
+command to copy; **Look again** in the menu finds it once it's ready.
+
+- **It works on the open project.** The agent gets Sakura's tools and nothing
+  else that reaches your computer: no shell and no file tools, only its own web
+  search and page reading for datasheets. Each change is applied at once and is
+  one undo step, which **Undo** takes back. **Ask** mode only reads.
+- **Each chat is a session.** A chat carries on the agent's own session, so it
+  remembers what was said; deleting the chat forgets it.
+- **Your plan, your limits.** The requests go from the agent to its maker, on
+  your subscription. Nothing passes through Cherry Blossom.
+- **Sakura**, the editor's own AI agent, is in the same menu. She runs on
+  Cherry Blossom's managed AI, which the desktop app doesn't have: picked, she
+  offers to sign in to the browser app at
+  [trycherryblossom.com](https://www.trycherryblossom.com/app), where she's
+  included from the Pro plan.
+
 ## Connect your AI
 
-Open **Help > Connect Your AI** in the app. It shows the server's address and
+For an assistant that runs outside the app, open **Help > Connect Your AI**. It shows the server's address and
 each client's setup, ready to copy:
 
 | Client | How |
@@ -61,11 +90,6 @@ window.
   need the hosted app's services; a chip is made from its datasheet and marked
   unverified), and version history (`save_version`, `restore_version`).
   Before a big rework, ask it to copy the project first.
-- **Sakura**, the editor's own AI agent, runs on Cherry Blossom's managed AI,
-  which the desktop app doesn't have. Her panel offers to sign in to the
-  browser app at [trycherryblossom.com](https://www.trycherryblossom.com/app),
-  where she's included from the Pro plan.
-
 ## Build from source
 
 Requires Node 24. The app is built from the editor in `../src`, so install the
@@ -93,13 +117,14 @@ and attached to each GitHub release.
 main/        the main process: the projects folder (projects.ts), the pages'
              app://cherryblossom origin (serve.ts), the MCP server
              (mcpServer.ts), the hidden window tool calls run in
-             (toolRunner.ts), KiCad's 3D models (kicadModels.ts), menus,
-             links and settings (main.ts)
+             (toolRunner.ts), KiCad's 3D models (kicadModels.ts), the user's
+             agents (agents/), menus, links and settings (main.ts)
 preload/     window.desktop, the only way a page reaches the main process
 renderer/    the pages, built by Vite: the editor (index.html), the tools
              window (tools.html), Connect Your AI (connect.html)
 mcp/         the tools an assistant gets (tools.ts), how a call runs on a
-             project (calls.ts), and the stdio bridge (stdio.ts)
+             project (calls.ts), and the stdio bridges (stdio.ts for
+             assistants, agentStdio.ts for agents the app runs)
 shared/      the IPC channels and window.desktop's types
 tests/       unit tests (vitest); e2e/ launches the app with Playwright
 ```
@@ -112,6 +137,11 @@ tests/       unit tests (vitest); e2e/ launches the app with Playwright
   window running the editor's own code, one at a time. `look` draws its
   pictures there (the 3D board too), and the router runs in its worker, as for
   Sakura in the editor.
+- **Agents run as the user's own commands.** The main process starts the
+  agent's CLI (`claude -p` with stream-json, `codex app-server`, or the Agent
+  Client Protocol for the rest), gives it an MCP server of its own on
+  `127.0.0.1` at a secret address per request, and sends each tool call to the
+  window that asked, which runs it with Sakura's code on its open project.
 - **The pages are sandboxed.** They are served from `app://cherryblossom`
   with no Node access, may not navigate away (a web link opens in the
   browser), and reach the main process only through `window.desktop`.

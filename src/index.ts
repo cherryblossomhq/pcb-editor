@@ -67,6 +67,7 @@ export type { EditorFeedback, FeedbackSink, FeedbackTopic } from "./store/feedba
 export type { FabQuoteSource, PcbwayUpload } from "./store/fabQuotes"
 export type { PartsIndexSource, SupplierPartsSource } from "./ai/supplierParts"
 export type { WebModelFile, WebSource } from "./ai/webSource"
+export type { AgentContent, AgentEvent, AgentHandlers, AgentInfo, AgentRequest, AgentSource, AgentToolResult, AgentToolSpec } from "./ai/agents"
 export type { ModelFileStore } from "./store/modelFiles"
 export type { PartModelSource } from "./store/partModels"
 export type {

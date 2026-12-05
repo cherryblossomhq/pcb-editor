@@ -93,8 +93,8 @@ host/       the standalone host: main.tsx mounts App; contract.ts and
             project-changes.ts is a copy of a third
 e2e/        the browser suite (Playwright), driving the dev server
 desktop/    the desktop app (Electron): a host of its own, with projects as
-            files and an MCP server for the user's own AI; its own package
-            (see The desktop app)
+            files, the user's own agents in the AI panel and an MCP server
+            for their own AI; its own package (see The desktop app)
 public/     the logo and icons, served at the site's root
 docs/       images for the README
 ```
@@ -111,6 +111,7 @@ docs/       images for the README
 | `modelFiles` | Where the 3D model files a user adds are kept (`ModelFileStore`, `src/store/modelFiles.ts`) | absent: this browser's IndexedDB |
 | `partModels` | Where the 3D models parts come with are fetched from: the supplier's and KiCad's, the built-in parts' included (`PartModelSource`, `src/store/partModels.ts`) | absent: those parts show only their pads |
 | `managedAi` | The session Sakura calls models with (`ManagedAiHost`, `src/ai/managedAi.ts`) | one with no token, so Sakura asks to sign in; signing in opens the hosted app |
+| `agents` | Coding agents on the user's computer (Claude Code, Codex...) that the AI panel can run instead of Sakura, on the user's own plan, with Sakura's tools (`AgentSource`, `src/ai/agents.ts`; see "Agents in the panel" under [Managed AI](#managed-ai-the-copilot)) | absent: the panel is Sakura's. The desktop app passes one |
 | `supplierParts` | Supplier pins, land patterns and datasheets by LCSC number, and the parts index (`SupplierPartsSource`, `src/ai/supplierParts.ts`) | absent: parts come from the built-in library, and Sakura's from memory |
 | `web` | The web, for Sakura's web tools: a search, the text of a page or a PDF at a link, and a 3D model file at a link (`WebSource`, `src/ai/webSource.ts`; see [Sakura's web](#sakuras-web-aiwebtoolsts)) | absent: those tools say the web isn't available |
 | `account` | Who is signed in, and the host's pages for projects, settings and signing out (`EditorAccount`, `src/store/account.ts`) | absent: the editor's own dashboard is the home page |
@@ -124,7 +125,7 @@ Every prop is optional. `src/index.ts` exports `App` and the types a host
 implements them with (`ProjectStorage`, `SharingSource`, `PresenceSource`,
 `HistorySource`, `LockSource`, `ChatSource`, `ModelFileStore`,
 `PartModelSource`, `SupplierPartsSource`, `WebSource`, `EditorAccount`,
-`FeedbackSink`, `FabQuoteSource`, `ManagedAiHost`).
+`FeedbackSink`, `FabQuoteSource`, `ManagedAiHost`, `AgentSource`).
 
 What that arrangement relies on:
 
@@ -192,8 +193,8 @@ What that arrangement relies on:
 ## The desktop app (`desktop/`)
 
 The editor as a desktop app, built with Electron: offline, projects kept as
-files, and an MCP server on the user's computer that gives an assistant of
-their own Sakura's tools. It is a host like `host/main.tsx`, and nothing in
+files, the user's own coding agents run in the AI panel, and an MCP server on
+the user's computer that gives an assistant of their own Sakura's tools. It is a host like `host/main.tsx`, and nothing in
 `src/` knows about it: desktop code lives in `desktop/`, never in `src/` or
 `tests/`, and an editor change it needs is a host prop or a seam made for any
 host. Its own package (`desktop/package.json`, with Electron, electron-builder,
@@ -273,9 +274,37 @@ npm run dist           # installers for this OS in desktop/release/
   `cherryblossom://p/<id>`, registered by the installed app only; it opens the
   project in the window in front, through the editor's own route (a
   `popstate`), keeping what is open.
-- **Sakura** has no managed AI here: her panel asks to sign in, which opens
-  the hosted app. The dashboard's storage copy says "this browser"
-  (`ProjectStorage.location` has no value for a folder yet).
+- **The user's agents** (`main/agents/`, the host's `AgentSource` in
+  `renderer/agents.ts`): the AI panel runs the coding agent the user has,
+  on their plan, instead of MCP set up by hand. `manager.ts` finds them
+  (`env.ts` reads the login shell's PATH, since an app opened from the Dock has
+  launchd's, and adds the installers' folders) and runs one request at a time
+  per window's turn. Each driver spawns the user's own CLI and turns its
+  protocol into the editor's `AgentEvent`s: Claude Code is `claude -p` with
+  stream-json in and out (`claudeCode.ts`: `--strict-mcp-config`, `--tools
+  WebSearch,WebFetch`, `--permission-mode dontAsk`, hooks off, the instructions
+  by `--append-system-prompt-file`, `--session-id` then `--resume`); Codex is
+  `codex app-server` over JSON-RPC (`codex.ts`: `approvalPolicy: "never"`,
+  `sandbox: "read-only"`, our MCP server with `default_tools_approval_mode:
+  "approve"`, which `never` otherwise refuses, `features.shell_tool` and the
+  other features that reach the computer off, the user's own MCP servers
+  disabled by name, `thread/start` then `thread/resume`); Gemini CLI, OpenCode,
+  Qwen Code and Goose speak the Agent Client Protocol (`acp.ts`: no files or
+  terminal granted, a permission granted only to our tools and the web, the
+  instructions in a session's first message, which the protocol has no system
+  prompt for, `session/load` with its replayed history hidden). Each request
+  gets an MCP server of its own (`bridge.ts`: 127.0.0.1, a random port, a
+  secret path per request, `allowedRequest` as the public server's), or the
+  same through `mcp/agentStdio.ts` for an ACP agent without HTTP MCP; its
+  calls go over IPC to the window that asked and run there with Sakura's
+  executor (`src/ai/agentRun.ts`). A chat's agent sessions are kept in
+  `agents/sessions.json` in the user data and go with the chat. Stopping ends
+  the agent's process group. Checked by hand against Claude Code 2.1, Codex
+  0.172 and OpenCode 1.18; `tests/agents.test.ts` runs the drivers against
+  stand-ins speaking each protocol. Sakura herself has no managed AI here:
+  picked in the panel, she asks to sign in, which opens the hosted app. The
+  dashboard's storage copy says "this browser" (`ProjectStorage.location` has
+  no value for a folder yet).
 - **Packaging** is electron-builder (`electron-builder.yml`): a DMG for
   macOS (arm64 and x64, signed ad hoc until there is a Developer ID), an NSIS
   installer for Windows (x64 and arm64) and an AppImage for Linux. The
@@ -2011,6 +2040,25 @@ and a viewer's refused edit.
   still running and a lone tool stay open. Chats stored before tool entries
   kept their `name` show a wrench. Tests: `tests/chat-rows.test.tsx`, and the
   browser's Sakura tests open the line before reading a tool's.
+- **Agents in the panel** (`ai/agents.ts`, `ai/agentRun.ts`): a host with an
+  `agents` source (the desktop app) lets the panel run a coding agent of the
+  user's own instead of Sakura, picked in the composer's agent menu
+  (`panels/AgentPicker.tsx`, with its models; `Settings.agent` and
+  `agentModels`, the first ready agent when none is picked). The agent runs
+  the conversation on its maker's model and the user's plan; Sakura's tools are
+  its hands: `runAgent` hands the host the request (the message, its
+  attachments and Ask's rule as content blocks, `agentInstructions`: who it is
+  here, the design guide, the looking guide, the editor map and the design's
+  notes, and `agentTools`: `TOOL_SPECS` less the web, supplier and version
+  tools this host has no source for), and runs each call the agent makes as
+  Sakura's run (`toolCall.ts`, shared with `copilot.ts`: `editorToolContext`,
+  `commitOutcome`), one at a time, under the repeat guard and the board lease,
+  refused in Ask mode before it runs, each change one undo step marked
+  `by: "sakura"`. The agent's own tools (a web search) show as tool lines
+  (`tool_start` with a `label`). An agent not installed or signed in is the
+  panel's gate (`AgentNotice` in `CopilotPanel.tsx`: the command to copy and
+  Look again). Without a source the panel is Sakura's, byte for byte. Tests:
+  `tests/agent-run.test.ts`.
 - **The user's own assistant has a chip above the composer**, on every plan
   (`panels/AssistantChip.tsx`, words in `panels/assistantActivity.ts`): which
   one it is, from the name it gave the hosted app's MCP server (`assistantClient`, with the

@@ -1,5 +1,5 @@
 import { ArrowUp, FileText, Loader2, Paperclip, Square, X } from "lucide-react"
-import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
+import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react"
 import {
   ATTACH_ACCEPT,
   AttachmentError,
@@ -124,9 +124,11 @@ interface ComposerProps {
   onStop: () => void
   /** The plan's models; empty on Free, whose picker shows them all locked. Null hides the picker. */
   models: string[] | null
+  /** Who answers, where the host runs agents of the user's own (`AgentPicker`). */
+  picker?: ReactNode
 }
 
-export function Composer({ draft, onDraft, inputRef, pickerRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models }: ComposerProps) {
+export function Composer({ draft, onDraft, inputRef, pickerRef, files, placeholder, disabled, dragging, running, runningHere, onSubmit, onStop, models, picker: agentPicker }: ComposerProps) {
   const own = useRef<HTMLInputElement>(null)
   const picker = pickerRef ?? own
   const canSend = (!!draft.trim() || files.ready.length > 0) && !files.reading && !running && !disabled
@@ -194,6 +196,7 @@ export function Composer({ draft, onDraft, inputRef, pickerRef, files, placehold
           }}
         />
         <div className="min-w-0 flex-1" />
+        {agentPicker}
         {models && <ModelPicker models={models} disabled={running} />}
         {runningHere ? (
           <button

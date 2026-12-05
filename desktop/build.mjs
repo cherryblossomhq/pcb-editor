@@ -1,4 +1,4 @@
-// The main process, the preload script and the stdio bridge, each bundled into one CommonJS file in
+// The main process, the preload script and the two stdio bridges (for assistants and for agents the app runs), each bundled into one CommonJS file in
 // `out/`, beside the pages Vite builds into `out/renderer`. Nothing is left to `node_modules`: the
 // packaged app carries none.
 import { build } from "esbuild"
@@ -31,4 +31,5 @@ await Promise.all([
   build({ ...common, entryPoints: [here("./main/main.ts")], outfile: here("./out/main.cjs") }),
   build({ ...common, entryPoints: [here("./preload/preload.ts")], outfile: here("./out/preload.cjs") }),
   build({ ...common, entryPoints: [here("./mcp/stdio.ts")], outfile: here("./out/mcp-stdio.cjs") }),
+  build({ ...common, entryPoints: [here("./mcp/agentStdio.ts")], outfile: here("./out/agent-mcp-stdio.cjs") }),
 ])
