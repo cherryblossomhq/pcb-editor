@@ -13,7 +13,7 @@
 <p align="center">
   <b>Open-source PCB design on your own computer, built for AI.</b><br>
   A schematic and PCB editor for macOS, Windows and Linux that works offline and keeps your projects as files.<br>
-  Run Claude Code, Codex or another agent you already have right in the app, and it picks parts,<br>
+  Run Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code or Goose right in the app, and it picks parts,<br>
   draws the schematic, lays out and routes the board, and checks its own work, live.<br>
   Import KiCad, Altium and EAGLE; export Gerbers, KiCad, Altium and STEP.
 </p>
@@ -74,7 +74,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🤖 Built for AI</h3>
-      Claude Code, Codex or another agent you already have runs in the app's AI panel, on your own plan: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
+      Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code or Goose runs in the app's AI panel, on your own plan: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
     </td>
     <td width="33%" valign="top">
       <h3>⚡ Routed and checked</h3>
@@ -112,10 +112,22 @@ programs make to the folder, so it can live in Dropbox or iCloud Drive, or in gi
 
 ## Design with your own AI
 
-The AI panel (`⌃L`) runs the coding agent you already have, **Claude Code,
-Codex, Gemini CLI, OpenCode, Qwen Code or Goose**, on your own plan: pick it in
-the menu beside Send and ask. Nothing to connect, sign in to or configure, and
-no API key to make.
+The AI panel (`⌃L`) runs the coding agent you already have, on your own plan:
+pick it in the menu beside Send and ask. Nothing to connect, sign in to or
+configure, and no API key to make. The app finds the agents installed on your
+computer:
+
+| Agent | Needs | Models in the picker |
+|---|---|---|
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup) | `claude`, signed in with your Claude plan or an API key | Your account's models, with their effort and fast mode |
+| [Codex](https://developers.openai.com/codex/cli) | `codex`, signed in with ChatGPT or an API key | Your account's models, with their effort and fast mode |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini`, signed in | The models it offers, once it has answered a message |
+| [OpenCode](https://opencode.ai) | `opencode`, signed in | Every model of every provider you've set up |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen`, signed in | The models it offers, once it has answered a message |
+| [Goose](https://block.github.io/goose/) | `goose`, set up with a provider | The models it offers, once it has answered a message |
+
+An agent that isn't installed or signed in says how to fix it, with the command
+to copy, and **Look again** in the menu finds it once it's ready.
 
 It gets Sakura's tools on the open project, the same tools the agent in the
 browser app designs with, and Sakura's design guide, with no shell or file
@@ -207,38 +219,6 @@ on its own:
   <a href="https://www.trycherryblossom.com/pricing"><b>Plans →</b></a>
 </p>
 
-### Your own AI, on the browser app
-
-Your assistant can design on your cloud projects too, through the browser
-app's MCP server, on every plan, Free included. Its edits land live in any tab
-that has the project open.
-
-**Claude Code, Codex and Cursor:** the [Cherry Blossom plugin](https://github.com/cherryblossomhq/skills)
-adds the server and a skill that has your agent read Cherry Blossom's design
-guides first.
-
-```bash
-# Claude Code: then run /mcp in Claude Code to sign in
-claude plugin marketplace add cherryblossomhq/skills
-claude plugin install cherryblossom@cherryblossom
-
-# Codex: it opens the sign-in in your browser
-codex plugin marketplace add cherryblossomhq/skills
-codex plugin add cherryblossom@cherryblossom
-
-# Cursor: then Developer: Reload Window, and sign in from Cursor's MCP settings
-git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cherryblossom
-```
-
-**Claude, ChatGPT and any other MCP client:** add this URL as a custom
-connector (a remote MCP server, Streamable HTTP, with OAuth sign-in). There is
-no API key to make or paste. The [setup guide](https://www.trycherryblossom.com/docs/mcp)
-has every client's steps.
-
-```text
-https://www.trycherryblossom.com/api/mcp
-```
-
 ### Desktop or browser?
 
 | | Desktop app (this repository) | In your browser |
@@ -247,7 +227,7 @@ https://www.trycherryblossom.com/api/mcp
 | **Price** | Free and open source | The editor free; Sakura from Pro |
 | **Works offline** | ✅ | — |
 | **Your projects** | Files in a folder on your computer | In your account, on any computer |
-| **Your own AI** | ✅ Claude Code, Codex and more, in the app, no sign-in | ✅ Claude, ChatGPT, Codex, Cursor and more, over MCP with sign-in |
+| **Your own AI agent in the app** | ✅ Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Goose | — |
 | **Sakura, the AI agent in the editor** | — | ✅ Pro |
 | **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
 | **Version history** | — | ✅ |
