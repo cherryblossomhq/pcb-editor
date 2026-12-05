@@ -47,6 +47,8 @@ export function checkRequest(value: unknown): AgentRequest | string {
 export class AgentManager {
   private bridge = new AgentBridge()
   private agents: AgentInfo[] | null = null
+  /** The agents as detected, before the models their sessions named are added. */
+  private detected: AgentInfo[] | null = null
   private detecting: Promise<AgentInfo[]> | null = null
   private listeners = new Set<(agents: AgentInfo[]) => void>()
   private turns = new Map<string, AbortController>()
@@ -97,8 +99,8 @@ export class AgentManager {
     if (JSON.stringify(this.learned[agent]) === JSON.stringify(models)) return
     this.learned[agent] = models
     this.saveJson("models.json", this.learned)
-    if (!this.agents) return
-    this.agents = this.withLearned(this.agents)
+    if (!this.detected) return
+    this.agents = this.withLearned(this.detected)
     for (const listener of this.listeners) listener(this.agents)
   }
 
@@ -135,16 +137,18 @@ export class AgentManager {
           driver.detect(findCommand(driver.command, env), env, this.workspace).catch((error: unknown): AgentInfo => ({ id: driver.id, name: driver.name, status: "error", detail: String((error as Error)?.message ?? error), models: [] })),
         ),
       )
-      return this.withLearned(found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing")))
+      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing"))
     })()
-    this.detecting = detecting
+    const listed = detecting.then((agents) => this.withLearned(agents))
+    this.detecting = listed
     void detecting.then((agents) => {
-      if (this.detecting !== detecting) return
+      if (this.detecting !== listed) return
       this.detecting = null
-      this.agents = agents
-      for (const listener of this.listeners) listener(agents)
+      this.detected = agents
+      this.agents = this.withLearned(agents)
+      for (const listener of this.listeners) listener(this.agents)
     })
-    return detecting
+    return listed
   }
 
   /** One request, until the agent is done, fails or is stopped. Never throws: failures are `error` events. */

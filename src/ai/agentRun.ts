@@ -2,6 +2,7 @@ import { acquireBoard, wholeBoardAction } from "../store/boardLease"
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { CopilotMode } from "../store/settings"
 import type { Project } from "../model/types"
+import { uid } from "../lib/id"
 import { agentSource, type AgentContent, type AgentToolResult, type AgentToolSpec } from "./agents"
 import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_NAMES } from "./askMode"
 import { ATTACHMENTS_HEADER, attachedOnlyPrompt, type Attachment } from "./attachments"
@@ -118,10 +119,10 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, sig
   const repeats = createRepeatGuard()
   // One call at a time, in the order the agent made them: each change is made to the project the one before left.
   let queue: Promise<unknown> = Promise.resolve()
-  let calls = 0
 
   const run = async (name: string, input: unknown, callSignal: AbortSignal): Promise<AgentToolResult> => {
-    const id = `agent-call-${++calls}`
+    // Unique across requests and page loads: the chat's tool lines are found by id, its stored ones too.
+    const id = uid("agent-call-")
     onEvent({ type: "tool_start", id, name, input })
     const refuse = (reason: string, summary = reason) => {
       onEvent({ type: "tool_end", id, name, summary, isError: true, changed: false })
