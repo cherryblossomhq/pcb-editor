@@ -6,11 +6,14 @@ import type { DesktopAgents } from "../shared/api"
 // which runs them on its open project as Sakura's are run.
 
 export function desktopAgents(api: DesktopAgents): AgentSource {
-  let turns = 0
   return {
     watch(listener) {
       let live = true
-      void api.list().then((agents) => live && listener(agents))
+      // None found, should the main process not answer: the panel is then Sakura's rather than waiting for agents.
+      void api.list().then(
+        (agents) => live && listener(agents),
+        () => live && listener([]),
+      )
       const off = api.onChanged((agents) => live && listener(agents))
       return () => {
         live = false
@@ -19,7 +22,8 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
     },
     refresh: () => void api.refresh(),
     async run(request, handlers) {
-      const turn = `turn-${++turns}`
+      // Unique across page loads: a turn of the page before a reload is never taken for one of this page's.
+      const turn = `turn-${crypto.randomUUID()}`
       const calls = new Map<number, AbortController>()
       const stop = () => api.stop(turn)
       if (handlers.signal.aborted) return

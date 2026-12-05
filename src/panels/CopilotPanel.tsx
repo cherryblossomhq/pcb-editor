@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowUpRight, Boxes, Check, Copy, CornerDownRight, History, Loader2, LogIn, MessageSquare, RefreshCw, Search, Sparkles, SquarePen, Trash2, X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
-import { agentSource, chosenAgent, useAgents, type AgentInfo } from "../ai/agents"
+import { agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentInfo } from "../ai/agents"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
 import type { ChatSummary } from "../store/chats"
@@ -20,8 +20,11 @@ import { ToolSteps } from "./ToolSteps"
 import { chatRows } from "./chatRows"
 import { UsageMenu } from "./UsageMenu"
 
-/** Why Sakura can't run here, if it can't: no session, a plan without the copilot, a project shared to view, or an agent picked that isn't ready. */
-type Gate = "signin" | "viewer" | "agent" | Exclude<CopilotAccess, "ready"> | null
+/**
+ * Why Sakura can't run here, if it can't: no session, a plan without the copilot, a project shared to view, an agent picked
+ * that isn't ready, or the host still looking for the agents.
+ */
+type Gate = "signin" | "viewer" | "agent" | "looking" | Exclude<CopilotAccess, "ready"> | null
 
 export function CopilotPanel() {
   const projectId = useProjectStore((s) => s.project?.id ?? null)
@@ -38,6 +41,8 @@ export function CopilotPanel() {
   const picked = useUi((s) => s.settings.agent)
   const agent = chosenAgent(picked, agents)
   const hostAgents = !!agentSource() && !!agents?.length
+  // The host is still finding them (the first seconds after the app opens): the panel waits for them, not for a sign-in to Sakura.
+  const looking = !!agentSource() && agents === null && picked !== SAKURA_AGENT
   const [historyOpen, setHistoryOpen] = useState(false)
   // Why a chat didn't open, until another is picked.
   const [notice, setNotice] = useState<string | null>(null)
@@ -72,13 +77,15 @@ export function CopilotPanel() {
       : agent.status !== "ready"
         ? "agent"
         : null
-    : status === "signedOut"
-      ? "signin"
-      : access && access !== "ready"
-        ? access
-        : viewer
-          ? "viewer"
-          : null
+    : looking
+      ? "looking"
+      : status === "signedOut"
+        ? "signin"
+        : access && access !== "ready"
+          ? access
+          : viewer
+            ? "viewer"
+            : null
   // What stops Sakura outright, with a notice and the composer off: signed out, viewing, or a plan Sakura isn't
   // enabled on. Free isn't one: its panel is Pro's, and a send opens the Pro offer over the composer, never a request.
   const blocked = gate === "upgrade" ? null : gate
@@ -105,7 +112,7 @@ export function CopilotPanel() {
     if (!elsewhere) inputRef.current?.focus()
   }, [composerOff])
   const ready = !!account && access === "ready"
-  const planGated = !agent && (access === "upgrade" || access === "unavailable")
+  const planGated = !agent && !looking && (access === "upgrade" || access === "unavailable")
   const running = runningProject !== null
 
   const runningHere = runningChat !== null && runningChat === activeChat
@@ -198,15 +205,17 @@ export function CopilotPanel() {
   const placeholder =
     gate === "agent" && agent
       ? `${agent.name} isn't ready yet`
-      : gate === "signin"
-      ? "Sign in to use Sakura"
-      : gate === "viewer"
-        ? "View only: Sakura works on projects you can edit"
-        : gate === "unavailable"
-          ? "Not included in your plan"
-          : entries.length
-            ? "Ask a follow-up"
-            : "Describe a circuit or a change"
+      : gate === "looking"
+        ? "Looking for your agents…"
+        : gate === "signin"
+          ? "Sign in to use Sakura"
+          : gate === "viewer"
+            ? "View only: Sakura works on projects you can edit"
+            : gate === "unavailable"
+              ? "Not included in your plan"
+              : entries.length
+                ? "Ask a follow-up"
+                : "Describe a circuit or a change"
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface" {...drag}>
@@ -223,7 +232,7 @@ export function CopilotPanel() {
             </IconButton>
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
-          {account && !agent && <UsageMenu account={account} disabled={!ready} />}
+          {account && !agent && !looking && <UsageMenu account={account} disabled={!ready} />}
           <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
             <X size={14} />
           </IconButton>
@@ -504,6 +513,16 @@ function AgentNotice({ agent }: { agent: AgentInfo }) {
 function GateNotice({ gate, agent }: { gate: Exclude<Gate, null | "upgrade">; agent?: AgentInfo | null }) {
   const host = managedAiHost()
   if (gate === "agent") return agent ? <AgentNotice agent={agent} /> : null
+  if (gate === "looking") {
+    return (
+      <Notice title="Looking for your agents">
+        <span className="inline-flex items-center gap-1.5">
+          <Loader2 size={12} className="shrink-0 animate-spin" aria-hidden />
+          Finding the coding agents on this computer.
+        </span>
+      </Notice>
+    )
+  }
   if (gate === "viewer") {
     return <Notice title="This project is shared with you to view">Sakura changes the board, so it works on projects you can edit. Ask the owner for edit access.</Notice>
   }

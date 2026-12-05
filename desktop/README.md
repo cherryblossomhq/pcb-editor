@@ -97,6 +97,7 @@ window.
   need the hosted app's services; a chip is made from its datasheet and marked
   unverified), and version history (`save_version`, `restore_version`).
   Before a big rework, ask it to copy the project first.
+
 ## Build from source
 
 Requires Node 24. The app is built from the editor in `../src`, so install the

@@ -55,10 +55,18 @@ const matches = (words: string[], ...fields: (string | undefined)[]) => {
   return words.every((w) => hay.includes(w))
 }
 
+/**
+ * The row that picks an agent which lists no models (yet: an Agent Client Protocol agent names them only in a session),
+ * to run the model its own settings set. Picked, the request names no model (`agentChoice`).
+ */
+const OWN_DEFAULT = "default"
+const ownDefault = (agent: AgentInfo): AgentModel => ({ id: OWN_DEFAULT, name: "Default", description: `As set in ${agent.name}` })
+
 /** The agent's models as the list shows them for a search: current ones (by maker, where it has several), older ones, then the user's own. */
 function modelRows(agent: AgentInfo, custom: string[], query: string): Row[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const found = agent.models.filter((m) => matches(words, m.name, m.id, m.description, m.group))
+  const listed = agent.models.length ? agent.models : [ownDefault(agent)]
+  const found = listed.filter((m) => matches(words, m.name, m.id, m.description, m.group))
   const rows: Row[] = []
   const grouped = found.some((m) => m.group)
   // Models whose name is what was typed before those that only say it ("Opus 5.5" before Default, "Opus 5.5 · ...").
@@ -77,7 +85,7 @@ function modelRows(agent: AgentInfo, custom: string[], query: string): Row[] {
   const own = agent.customModels ? custom.filter((name) => matches(words, name) && !agent.models.some((m) => m.id === name)) : []
   if (own.length) rows.push({ kind: "heading", label: "Your models" }, ...own.map((name): Row => ({ kind: "model", model: { id: name, name }, custom: true })))
   const typed = query.trim()
-  if (agent.customModels && typed && !agent.models.some((m) => m.id === typed) && !own.includes(typed)) rows.push({ kind: "use", name: typed })
+  if (agent.customModels && typed && !listed.some((m) => m.id === typed) && !own.includes(typed)) rows.push({ kind: "use", name: typed })
   return rows
 }
 
@@ -101,7 +109,8 @@ function ModelMenu({ agents, current, choice, disabled }: { agents: AgentInfo[];
   const rows = useMemo(() => (agent?.status === "ready" ? modelRows(agent, custom, query) : []), [agent, custom, query])
   const picks = rows.flatMap((r, i) => (r.kind === "heading" ? [] : [i]))
   const own = agent && agent.id === current?.id ? choice : agent ? agentChoice(agent, settings) : null
-  const pickedId = own?.custom ?? own?.model?.id
+  // An agent that lists no models runs its own default when it is the one in use.
+  const pickedId = own?.custom ?? own?.model?.id ?? (agent && !agent.models.length && agent.id === current?.id ? OWN_DEFAULT : undefined)
 
   useEffect(() => {
     if (!open) return
@@ -303,12 +312,6 @@ function ModelMenu({ agents, current, choice, disabled }: { agents: AgentInfo[];
                   )}
                 </div>
                 <div ref={list} id={`${id}-list`} role="listbox" aria-label={`${agent.name}'s models`} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1">
-                  {!agent.models.length && !query && (
-                    <p className="px-2 py-1.5 text-[11.5px] leading-snug text-ink-3">
-                      {agent.name} runs the model set in its own settings.
-                      {agent.customModels ? " Type a model's name above to run another." : ""} Its models are listed here once it has answered a message.
-                    </p>
-                  )}
                   {rows.map((row, i) => {
                     if (row.kind === "heading") {
                       return (
@@ -373,6 +376,12 @@ function ModelMenu({ agents, current, choice, disabled }: { agents: AgentInfo[];
                     )
                   })}
                   {agent.models.length > 0 && query && !rows.length && <p className="px-2 py-1.5 text-[11.5px] text-ink-3">No model matches “{query.trim()}”.</p>}
+                  {!agent.models.length && !query && (
+                    <p className="px-2 py-1.5 text-[11.5px] leading-snug text-ink-3">
+                      {agent.name} runs the model set in its own settings.
+                      {agent.customModels ? " Type a model's name above to run another." : ""} Its models are listed here once it has answered a message.
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 border-t border-line px-2.5 py-1.5 text-[11px] leading-snug text-ink-3">
                   <span className="min-w-0 flex-1 truncate" title={agent.detail}>

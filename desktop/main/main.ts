@@ -265,8 +265,10 @@ function handleAgents(handle: Handle, on: On) {
     const sender = event.sender
     // One window's turn ids are its own.
     const key = `${sender.id}:${String(turn)}`
+    // The page that asked is gone (the window closed, or it reloaded): nobody is left to answer the agent's calls.
     const gone = () => agents.stop(key)
     sender.once("destroyed", gone)
+    sender.on("did-navigate", gone)
     const send = (channel: string, ...args: unknown[]) => {
       if (!sender.isDestroyed()) sender.send(channel, ...args)
     }
@@ -276,6 +278,8 @@ function handleAgents(handle: Handle, on: On) {
         callTool: (name, args, signal) =>
           new Promise<AgentToolResult>((resolve) => {
             if (sender.isDestroyed()) return resolve({ content: [{ type: "text", text: "The window closed." }], isError: true })
+            // A call the agent made as it was being stopped: an abort listener added now would never fire.
+            if (signal.aborted) return resolve({ content: [{ type: "text", text: "Stopped." }], isError: true })
             const id = ++nextAgentCall
             const done = (result: AgentToolResult) => {
               agentCalls.delete(id)
@@ -291,7 +295,10 @@ function handleAgents(handle: Handle, on: On) {
             send(CHANNELS.agentToolCall, turn, id, name, args)
           }),
       })
-      .finally(() => sender.off("destroyed", gone))
+      .finally(() => {
+        sender.off("destroyed", gone)
+        sender.off("did-navigate", gone)
+      })
   })
   on(CHANNELS.agentToolResult, (_e, id: number, result: AgentToolResult) => {
     const ok = result && Array.isArray(result.content)
