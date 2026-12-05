@@ -18,7 +18,7 @@ import { browserPresence } from "./store/presence"
 import { connectTips } from "./store/tips"
 import { localSharing } from "./store/sharing"
 import { connectProjectStorage, settleSaves, useProjectStore } from "./store/projectStore"
-import { browserProjectStorage, movedProjectId, moveBrowserProjects, openStoredProject, projectRecord, type ProjectStorage } from "./store/storage"
+import { browserProjectStorage, movedProjectId, moveBrowserProjects, openStoredProject, projectRecord, storageAdvice, type ProjectStorage } from "./store/storage"
 import { useUi, type View } from "./store/uiStore"
 
 /** Where the host mounts the editor (`AppProps.basePath`). */
@@ -289,8 +289,13 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
       })
       .catch((error: unknown) => {
         if (!current) return
+        const advice = storageAdvice(storage.location)
         const message =
-          error instanceof ProjectFileError ? error.message : "This project couldn't be loaded. Check your connection and try again."
+          error instanceof ProjectFileError
+            ? error.problem === "too_new"
+              ? advice.tooNew
+              : error.message
+            : `This project couldn't be loaded. ${advice.check} and try again.`
         setLoad({ state: "failed", message })
       })
     return () => {
@@ -318,7 +323,11 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
     if (load.state === "missing") {
       return (
         <Notice>
-          {storage.location === "account" ? "This project doesn't exist, or it isn't shared with you." : "This project isn't saved in this browser."}
+          {storage.location === "account"
+            ? "This project doesn't exist, or it isn't shared with you."
+            : storage.location === "folder"
+              ? "This project isn't in your projects folder."
+              : "This project isn't saved in this browser."}
         </Notice>
       )
     }

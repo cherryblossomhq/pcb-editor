@@ -32,7 +32,7 @@ function svg(source: string, size: PixelSize, maxBytes: number): Promise<LookIma
     canvas.width = Math.max(1, Math.round(size.width * scale))
     canvas.height = Math.max(1, Math.round(size.height * scale))
     const ctx = canvas.getContext("2d")
-    if (!ctx) throw new Error("This browser can't draw the picture.")
+    if (!ctx) throw new Error("The picture couldn't be drawn: no canvas to draw it on.")
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
     return canvas
   }, maxBytes)
@@ -48,7 +48,7 @@ async function board3d(project: Parameters<LookRenderer["board3d"]>[0], view: Bo
     try {
       scene = new BoardScene(host, null)
     } catch {
-      throw new Error("The 3D view needs WebGL, and this browser has it turned off.")
+      throw new Error("The 3D view needs WebGL, which is turned off or unavailable here.")
     }
     scene.setProject(project, getZoneFills(project))
     // A big board is made in a worker.

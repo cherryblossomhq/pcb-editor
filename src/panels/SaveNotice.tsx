@@ -1,7 +1,7 @@
 import { AlertTriangle, Loader2 } from "lucide-react"
 import type { ReactNode } from "react"
 import { downloadProjectFile } from "../export/bundle"
-import { reloadKeepingEdits, useProjectStore } from "../store/projectStore"
+import { projectStorage, reloadKeepingEdits, useProjectStore } from "../store/projectStore"
 
 const ACTION = "h-6 shrink-0 rounded-[6px] px-2 text-[12px] font-[600] hover:bg-danger/10"
 
@@ -43,12 +43,14 @@ export function SaveNotice() {
     )
   }
   const reload = () => window.location.reload()
+  // The desktop app keeps a projects folder: it has windows rather than tabs, and a newer editor is installed, not reloaded.
+  const app = projectStorage()?.location === "folder"
   let text: string
   let actions: ReactNode = null
   if (save.state === "retrying") {
     // What is queued lives in this tab only, so no more is made until it lands. A reload takes it along (`reloadKeepingEdits`),
     // and loads the page with a fresh session, or asks to sign in when there is none.
-    text = "Your latest changes aren't saved yet, so editing is paused. Reloading keeps them; closing the tab doesn't."
+    text = `Your latest changes aren't saved yet, so editing is paused. Reloading keeps them; closing the ${app ? "window" : "tab"} doesn't.`
     actions = (
       <>
         <button className={ACTION} onClick={reloadKeepingEdits}>
@@ -58,8 +60,10 @@ export function SaveNotice() {
       </>
     )
   } else if (save.reason === "outdated") {
-    text = "A newer version of Cherry Blossom saved this project. Reload to update before editing it here."
-    actions = (
+    text = app
+      ? "A newer version of Cherry Blossom saved this project. Install the latest version before editing it here."
+      : "A newer version of Cherry Blossom saved this project. Reload to update before editing it here."
+    actions = app ? null : (
       <button className={ACTION} onClick={reload}>
         Reload
       </button>

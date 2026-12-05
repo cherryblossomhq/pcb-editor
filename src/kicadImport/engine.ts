@@ -251,7 +251,7 @@ export async function runImport(req: StartRequest, post: (e: WorkerEvent) => voi
     // The first line of the error's message only, never a stack, and only in the download: the
     // user gets a plain sentence and a next step.
     const why = (e instanceof Error ? e.message.split("\n")[0].trim().slice(0, 200) : "") || "an unknown error"
-    done({ project: null, summary: stoppedSummary("failed", "The import stopped before it finished. Nothing was saved. Reload the page and try again; if it keeps happening, download this report and contact us at trycherryblossom.com/contact.", emptyContext(), why) })
+    done({ project: null, summary: stoppedSummary("failed", "The import stopped before it finished. Nothing was saved. Reload and try again; if it keeps happening, download this report and contact us at trycherryblossom.com/contact.", emptyContext(), why) })
   }
 }
 

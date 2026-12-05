@@ -4,7 +4,7 @@ import type { Example } from "../model/examples"
 import { parseProjectFile, ProjectFileError, serializeProject } from "../model/projectFile"
 import type { Project } from "../model/types"
 import { boardPreview, drawnPreview, queue, rasterize } from "../pages/previews"
-import { openStoredProject, projectRecord, type ProjectStorage, type SaveRefusal, type StoredProjectSummary } from "./storage"
+import { openStoredProject, projectRecord, storageAdvice, type ProjectStorage, type SaveRefusal, type StoredProjectSummary } from "./storage"
 
 /**
  * What a projects page does to stored projects: the editor's own dashboard and the website's
@@ -13,17 +13,21 @@ import { openStoredProject, projectRecord, type ProjectStorage, type SaveRefusal
  * opening a project is the caller's, since only it knows where the editor is.
  */
 
-/** What went wrong, in a sentence for a projects page's error line. */
-export const actionFailure = (error: unknown, doing: string) =>
-  error instanceof ProjectFileError ? error.message : error instanceof Error && error.message.startsWith("Couldn't") ? error.message : `Couldn't ${doing}. Check your connection and try again.`
-
-const RENAME_REFUSED: Record<SaveRefusal, string> = {
-  conflict: "it changed somewhere else meanwhile. Try again.",
-  not_found: "it was deleted elsewhere.",
-  too_large: "it is too large to save.",
-  outdated: "a newer version of Cherry Blossom saved it. Reload the page, then try again.",
-  forbidden: "it is shared with you to view, not to change.",
+/** What went wrong, in a sentence for a projects page's error line, with the advice for where the projects are kept. */
+export function actionFailure(error: unknown, doing: string, location: ProjectStorage["location"] = "account") {
+  const advice = storageAdvice(location)
+  if (error instanceof ProjectFileError) return error.problem === "too_new" ? advice.tooNew : error.message
+  return error instanceof Error && error.message.startsWith("Couldn't") ? error.message : `Couldn't ${doing}. ${advice.check} and try again.`
 }
+
+const renameRefused = (reason: SaveRefusal, location: ProjectStorage["location"]) =>
+  (({
+    conflict: "it changed somewhere else meanwhile. Try again.",
+    not_found: "it was deleted elsewhere.",
+    too_large: "it is too large to save.",
+    outdated: `a newer version of Cherry Blossom saved it. ${storageAdvice(location).newer}, then try again.`,
+    forbidden: "it is shared with you to view, not to change.",
+  }) satisfies Record<SaveRefusal, string>)[reason]
 
 /** A project as it will be stored, new: its own id and dates come from storage. Resolves to its id. */
 export async function createStoredProject(storage: ProjectStorage, project: Project): Promise<string> {
@@ -77,7 +81,7 @@ export async function downloadStoredProject(storage: ProjectStorage, m: StoredPr
 export async function renameStoredProject(storage: ProjectStorage, m: StoredProjectSummary, name: string) {
   const { project, revision } = await read(storage, m)
   const outcome = await storage.replace(m.id, revision, projectRecord({ ...project, name }))
-  if (!outcome.ok) throw new Error(`Couldn't rename “${m.name}”: ${RENAME_REFUSED[outcome.reason]}`)
+  if (!outcome.ok) throw new Error(`Couldn't rename “${m.name}”: ${renameRefused(outcome.reason, storage.location)}`)
 }
 
 export async function removeStoredProject(storage: ProjectStorage, id: string) {

@@ -123,7 +123,7 @@ async function pictureOf(file: File): Promise<{ image: LookImage; preview: strin
       canvas.width = Math.max(1, Math.round(bitmap.width * scale0 * scale))
       canvas.height = Math.max(1, Math.round(bitmap.height * scale0 * scale))
       const ctx = canvas.getContext("2d")
-      if (!ctx) throw new AttachmentError("This browser couldn't draw the picture.")
+      if (!ctx) throw new AttachmentError("The picture couldn't be drawn here.")
       // White behind transparency, which JPEG would turn black.
       ctx.fillStyle = "#ffffff"
       ctx.fillRect(0, 0, canvas.width, canvas.height)

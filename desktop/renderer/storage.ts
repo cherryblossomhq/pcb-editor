@@ -10,8 +10,8 @@ import type { DesktopProjects } from "../shared/api"
  */
 export function desktopStorage(projects: DesktopProjects): ProjectStorage {
   return {
-    // The editor's copy for one person's own projects, kept on this machine.
-    location: "browser",
+    // The editor's copy for project files in a folder on this computer.
+    location: "folder",
     watchList(listener, onError) {
       let closed = false
       const emit = () =>

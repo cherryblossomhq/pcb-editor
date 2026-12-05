@@ -498,7 +498,7 @@ function GeneralTab({ form, set, drawn }: { form: Form; set: (patch: Partial<For
                 </td>
                 <td className="w-14 py-0.5 text-right">
                   {isUrl(p.value) && (
-                    <a href={p.value.trim()} target="_blank" rel="noreferrer" className="inline-flex rounded p-1 text-ink-3 hover:text-ink" aria-label={`Open ${p.key}`} title="Open in a new tab">
+                    <a href={p.value.trim()} target="_blank" rel="noreferrer" className="inline-flex rounded p-1 text-ink-3 hover:text-ink" aria-label={`Open ${p.key}`} title="Open the link">
                       <ExternalLink size={13} />
                     </a>
                   )}

@@ -74,7 +74,7 @@ export function PartPreview3D({ partId, footprint, model, board }: { partId: str
     <div className="relative h-full w-full overflow-hidden" style={{ background: backdropCss }}>
       <div ref={hostRef} className="absolute inset-0" />
       {failed ? (
-        <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-[12px] text-[#c9c4d6]">The 3D preview needs WebGL, and this browser has it turned off.</p>
+        <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-[12px] text-[#c9c4d6]">The 3D preview needs WebGL, which is turned off or unavailable here.</p>
       ) : (
         <div className="absolute left-2 top-2 flex gap-0.5 rounded-[8px] border border-line bg-surface/90 p-0.5 shadow-float">
           <IconButton label="Fit" onClick={() => sceneRef.current?.view("home")}>

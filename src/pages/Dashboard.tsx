@@ -1,4 +1,4 @@
-import { ChevronDown, CircuitBoard, Cloud, Copy, Download, Ellipsis, FileUp, FolderOpen, HardDrive, LayoutGrid, List, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
+import { ChevronDown, CircuitBoard, Cloud, Copy, Download, Ellipsis, FileUp, Folder, FolderOpen, HardDrive, LayoutGrid, List, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { openProjectRoute } from "../App"
 import { EXAMPLES, type Example } from "../model/examples"
@@ -300,10 +300,9 @@ function ConfirmDelete({ meta, location, onCancel, onConfirm }: { meta: StoredPr
           Delete “{meta.name}”?
         </h2>
         <p id="delete-detail" className="mt-1.5 text-[13px] text-ink-2">
-          {location === "account"
-            ? "It is deleted from your account and can't be brought back."
-            : "It is only saved in this browser, so it can't be brought back."}{" "}
-          Download the project file first to keep a copy.
+          {location === "folder"
+            ? "Its file is moved from your projects folder to the trash."
+            : `${location === "account" ? "It is deleted from your account and can't be brought back." : "It is only saved in this browser, so it can't be brought back."} Download the project file first to keep a copy.`}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button onClick={onCancel}>Cancel</Button>
@@ -352,7 +351,12 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
     () =>
       storage.watchList(
         (list) => setProjects(list),
-        () => setError("Couldn't load your projects. Check your connection and reload the page."),
+        () =>
+          setError(
+            storage.location === "folder"
+              ? "Couldn't read your projects folder. Check that it is still there."
+              : "Couldn't load your projects. Check your connection and reload the page.",
+          ),
       ),
     [storage],
   )
@@ -378,7 +382,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
   /** Run a dashboard action, turning its failure into the error line. */
   const attempt = (doing: string, action: () => Promise<unknown>) => {
     setError(null)
-    action().catch((e: unknown) => setError(actionFailure(e, doing)))
+    action().catch((e: unknown) => setError(actionFailure(e, doing, storage.location)))
   }
 
   const importFile = (file: File) => attempt("import the project", async () => openProjectRoute(await importProjectFile(storage, file)))
@@ -478,7 +482,9 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
 
       <main className="mx-auto max-w-[1200px] px-6 pb-12 pt-9">
         <h1 className="text-[26px] font-[720] leading-tight tracking-[-0.02em] text-ink">Projects</h1>
-        <p className="mt-1 text-[13.5px] text-ink-2">Draw the schematic, lay out and route the board, and export Gerbers, all in the browser.</p>
+        <p className="mt-1 text-[13.5px] text-ink-2">
+          Draw the schematic, lay out and route the board, and export Gerbers, all {storage.location === "folder" ? "on your computer" : "in the browser"}.
+        </p>
 
         {error && (
           <div role="alert" className="mt-5 flex items-center gap-3 rounded-[10px] border border-danger/25 bg-danger-soft py-2 pl-3.5 pr-1.5 text-[13px] text-danger">
@@ -555,7 +561,7 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
               </span>
               <p className="mt-3 font-[650] text-ink">No projects yet</p>
               <p className="mt-1 max-w-[46ch] text-[13px] text-ink-2">
-                Start a blank project or open an example above. To bring in a project file, or a design from KiCad, Altium or EAGLE, use Import or drop it on this page.
+                Start a blank project or open an example above. To bring in a project file, or a design from KiCad, Altium or EAGLE, use Import or drop it here.
               </p>
             </div>
           ) : shown.length === 0 ? (
@@ -589,6 +595,11 @@ export function Dashboard({ storage }: { storage: ProjectStorage }) {
             <>
               <Cloud size={14} className="shrink-0" />
               Projects are saved to your account as you work, and open on any computer you sign in on.
+            </>
+          ) : storage.location === "folder" ? (
+            <>
+              <Folder size={14} className="shrink-0" />
+              Projects are saved as you work, each a file in your projects folder on this computer. Copy a file to back a project up or move it to another computer.
             </>
           ) : (
             <>

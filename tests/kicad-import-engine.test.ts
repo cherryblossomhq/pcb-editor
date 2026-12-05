@@ -144,7 +144,7 @@ describe("the outcomes", () => {
     expect(o.summary.reason).toBe("failed")
     expect(o.project).toBeNull()
     // A plain sentence and a next step on screen; the error itself only in `detail`, for the download.
-    expect(o.summary.message).toBe("The import stopped before it finished. Nothing was saved. Reload the page and try again; if it keeps happening, download this report and contact us at trycherryblossom.com/contact.")
+    expect(o.summary.message).toBe("The import stopped before it finished. Nothing was saved. Reload and try again; if it keeps happening, download this report and contact us at trycherryblossom.com/contact.")
     expect(o.summary.detail).toBe("out of memory")
     expect(JSON.stringify(o.summary)).not.toMatch(/ at foo/)
   })

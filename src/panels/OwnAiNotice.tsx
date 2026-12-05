@@ -99,7 +99,7 @@ function ConnectViaMcp({ prompt, page }: { prompt?: string; page: string }) {
       </div>
       {refused && (
         <label className="mt-2 flex flex-col gap-1 text-[11.5px] text-ink-2">
-          Your browser didn&apos;t let the page copy it. Copy it from here and paste it to your agent:
+          It couldn&apos;t be copied for you. Copy it from here and paste it to your agent:
           <textarea
             readOnly
             autoFocus
