@@ -2053,11 +2053,14 @@ and a viewer's refused edit.
   `agents` source (the desktop app) lets the panel run a coding agent of the
   user's own instead of Sakura, picked in the composer's agent menu
   (`panels/AgentPicker.tsx`, as T3 Code picks them: the agents down the side,
-  the shown one's models searched and grouped by maker and age, a model it
-  doesn't list typed in by name for an agent that takes one, and beside the
-  menu the model's reasoning effort and fast mode where it has them;
+  the shown one's models searched and grouped by maker and age, a Default
+  row for one that lists none yet (an ACP agent before its first session),
+  a model it doesn't list typed in by name for an agent that takes one, and
+  beside the menu the model's reasoning effort and fast mode where it has them;
   `Settings.agent`, `agentModels`, `agentEfforts`, `agentFast` and
-  `agentCustomModels`, the first ready agent when none is picked).
+  `agentCustomModels`, the first ready agent when none is picked). While the
+  host is still finding them, the panel says so (`looking`) rather than asking
+  to sign in to Sakura. Tests: `tests/agent-picker.test.tsx`.
   `agentChoice` turns those into the request's `model`, `effort` and `fast`,
   sending only what the user picked, so the agent's own defaults stand for
   the rest. The agent runs
