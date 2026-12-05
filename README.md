@@ -216,7 +216,7 @@ on its own:
       <h3>🌸 Sakura, the AI agent in the editor</h3>
       Open a project and ask. Sakura searches the web and reads datasheets, builds the parts the library doesn't have from supplier data, wires and tidies the sheet, places and routes the board, runs the checks and looks at its own work before it reports.
       <br><br>
-      Leave it in <b>Agent</b> to build, or switch to <b>Ask</b> to have it only read and answer. Attach a sketch, a datasheet PDF or a BOM, and pick Claude or GPT, or leave it on Auto.
+      Attach a sketch, a datasheet PDF or a BOM, and pick Claude or GPT, or leave it on Auto.
       <br><br>
       Every change it makes can be undone like your own, and your chats are kept with each project. Included from the <b>Pro</b> plan.
     </td>

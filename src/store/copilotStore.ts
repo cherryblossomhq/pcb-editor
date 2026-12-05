@@ -14,7 +14,6 @@ import { toolActivityLabel, toolPhase } from "../ai/tools"
 import { acquireBoard, type BoardLease } from "./boardLease"
 import { memoryChats, type ChatSource, type ChatSummary } from "./chats"
 import { projectStorage, useProjectStore } from "./projectStore"
-import type { CopilotMode } from "./settings"
 import { useUi } from "./uiStore"
 
 export type Entry =
@@ -63,7 +62,7 @@ interface CopilotState {
   takeSeed: (projectId: string) => void
   /** Which step of Clean up with AI is running, if one is. */
   cleanup: "planning" | "applying" | null
-  send: (projectId: string, text: string, attachments?: Attachment[], mode?: CopilotMode) => void
+  send: (projectId: string, text: string, attachments?: Attachment[]) => void
   /** Clean up with AI: Sakura proposes blocks and the panel asks for the user's word (`applyPlan`). */
   startCleanup: (projectId: string) => void
   /** The user confirmed a plan: group, tidy the whole sheet, report. */
@@ -231,7 +230,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       if (!(projectId in get().seeds)) return
       set((s) => ({ seeds: Object.fromEntries(Object.entries(s.seeds).filter(([id]) => id !== projectId)) }))
     },
-    send: (projectId, text, attachments = [], mode = useUi.getState().settings.mode) => {
+    send: (projectId, text, attachments = []) => {
       if (get().runningProject || openingShown(projectId)) return
       const chatId = ensureChat(projectId)
       const controller = new AbortController()
@@ -244,8 +243,8 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const { settings } = useUi.getState()
       const agent = chosenAgent(settings.agent, useAgents.getState().agents)
       const onEvent = (e: CopilotEvent) => apply(chatId, e)
-      if (agent) void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, mode, attachments })
-      else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, mode, attachments })
+      if (agent) void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, attachments })
+      else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, attachments })
     },
     startCleanup: (projectId) => {
       if (get().runningProject || openingShown(projectId)) return
@@ -423,6 +422,6 @@ export function askCopilot(text: string): boolean {
   const { runningProject, opening, active } = useCopilot.getState()
   if (!projectId || runningProject || (opening !== null && active[projectId] === opening)) return false
   useUi.getState().setCopilotOpen(true)
-  useCopilot.getState().send(projectId, text, [], "agent")
+  useCopilot.getState().send(projectId, text)
   return true
 }

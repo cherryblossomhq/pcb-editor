@@ -1964,30 +1964,21 @@ and a viewer's refused edit.
   `/docs/mcp`, and the composer was off on Free.
 - **A new chat suggests what the board needs** (`panels/suggestions.ts`,
   drawn by `panels/SuggestionCards.tsx`, December 2026): up to four cards under
-  the welcome, each an icon, a line, what it is about and the mode it is sent
-  in. An empty project gets starters ("Start with"), one of which, "Build it
+  the welcome, each an icon, a line and what it is about. An empty project gets starters ("Start with"), one of which, "Build it
   from a sketch", puts its prompt in the composer and opens the paperclip's
   picker rather than sending. A board gets "Suggested for this board", read
   from the board as it is: Lay out the board while parts aren't on it, else
   Route the open connections (naming their nets), Fix the errors (else the
   warnings) with the first of them, Tidy the schematic when it has no blocks,
-  then Review it before ordering and Explain this board, which go in Ask. A
-  card's mode is that request's only (`send`'s `mode`): the composer keeps the
-  user's. They were four fixed sentences until then. Tests:
+  then Review it before ordering and Explain this board. They were four fixed
+  sentences until then. Tests:
   `tests/suggestions.test.ts`, the browser's "a new chat suggests what the
   board needs".
 - **The composer** (`panels/Composer.tsx`, December 2026): the message box,
-  and under it the mode, the paperclip, the model and Send.
-  - **Agent or Ask** (`panels/ModeMenu.tsx`, `Settings.mode`, kept per
-    browser). Ask only reads, enforced in code rather than by the prompt
-    (`ai/askMode.ts`): a request in Ask is offered only the tools that read
-    (`ASK_TOOL_NAMES`: the design, the wiring, checks, `look`, sheets, parts,
-    datasheets, the web), any other tool the model calls is refused before it
-    runs, a change a reading tool made anyway is never committed, and
-    `ASK_NOTE` after the system prompt tells the model to answer and point to
-    Agent for a change. A request from elsewhere in the editor (`askCopilot`,
-    the library's "Ask Sakura") is always Agent; Clean up with AI has its own
-    tools.
+  and under it the paperclip, the model and Send. Every request has all of
+  Sakura's tools (Clean up with AI has its own). Until December 2026 a mode
+  menu left of the paperclip switched to Ask, which offered only the tools
+  that read and refused any other, and the review and tour cards sent in it.
   - **The model** (`panels/ModelPicker.tsx`): Auto, the default, tagged
     Recommended, which says it picks the model and effort and never names
     them, then the plan's models by their own names (`shortLabel`,
@@ -2046,9 +2037,9 @@ and a viewer's refused edit.
     sketch Sakura works from; an older request's file text is left out once
     the chat is compacted (`compact.ts`); a stored chat keeps each file's name
     on its message, not its picture (`chatFile.ts`). Tests:
-    `tests/composer.test.ts`, the "Ask mode" and "attachments" groups of
-    `tests/copilot.test.ts`, and the browser's "Ask sends only the tools that
-    read" (`e2e/editor.spec.ts`).
+    `tests/composer.test.ts`, the "attachments" group of
+    `tests/copilot.test.ts`, and the browser's "files attach from the paperclip
+    and a drop" (`e2e/editor.spec.ts`).
 - **A finished turn's tools fold into one line** (`panels/chatRows.ts`, drawn
   by `panels/ToolSteps.tsx`, December 2026, as an agent app folds an agent's
   work): once a turn is done, its tool lines and the messages between them
@@ -2071,14 +2062,14 @@ and a viewer's refused edit.
   sending only what the user picked, so the agent's own defaults stand for
   the rest. The agent runs
   the conversation on its maker's model and the user's plan; Sakura's tools are
-  its hands: `runAgent` hands the host the request (the message, its
-  attachments and Ask's rule as content blocks, `agentInstructions`: who it is
+  its hands: `runAgent` hands the host the request (the message and its
+  attachments as content blocks, `agentInstructions`: who it is
   here, the design guide, the looking guide, the editor map and the design's
   notes, and `agentTools`: `TOOL_SPECS` less the web, supplier and version
   tools this host has no source for), and runs each call the agent makes as
   Sakura's run (`toolCall.ts`, shared with `copilot.ts`: `editorToolContext`,
   `commitOutcome`), one at a time, under the repeat guard and the board lease,
-  refused in Ask mode before it runs, each change one undo step marked
+  each change one undo step marked
   `by: "sakura"`. The agent's own tools (a web search) show as tool lines
   (`tool_start` with a `label`). An agent not installed or signed in is the
   panel's gate (`AgentNotice` in `CopilotPanel.tsx`: the command to copy and

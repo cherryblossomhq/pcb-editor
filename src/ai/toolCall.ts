@@ -2,7 +2,6 @@ import { copilotVersions } from "../store/historyActions"
 import { editingPaused, editingResumes, useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
 import type { Project } from "../model/types"
-import type { CopilotMode } from "../store/settings"
 import { supplierParts } from "./supplierParts"
 import { webSource } from "./webSource"
 import type { ToolContext, ToolOutcome } from "./toolKit"
@@ -26,13 +25,12 @@ export interface EditorToolRequest {
   projectId: string
   /** The project as it was when the user sent the request. */
   start: Project
-  mode: CopilotMode
   signal?: AbortSignal
   looks: LookBudget
 }
 
 /** The editor as Sakura's tools reach it, for one request on the open project. */
-export function editorToolContext({ projectId, start, mode, signal, looks }: EditorToolRequest): ToolContext {
+export function editorToolContext({ projectId, start, signal, looks }: EditorToolRequest): ToolContext {
   return {
     parts: supplierParts(),
     web: webSource(),
@@ -44,7 +42,7 @@ export function editorToolContext({ projectId, start, mode, signal, looks }: Edi
     start,
     sheet: { shown: () => useUi.getState().sheet, show: (path) => useUi.getState().setSheet(path) },
     versions: copilotVersions(projectId),
-    undo: mode === "ask" ? undefined : (steps) => useProjectStore.getState().undoOwn("sakura", steps),
+    undo: (steps) => useProjectStore.getState().undoOwn("sakura", steps),
   }
 }
 

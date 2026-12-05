@@ -9,15 +9,15 @@ describe("Sakura's suggestions", () => {
     expect(STARTERS.filter((s) => s.attach).map((s) => s.id)).toEqual(["sketch"])
   })
 
-  it("routes what is open, naming its nets, then fixes the warning, then reviews and explains in Ask", () => {
+  it("routes what is open, naming its nets, then fixes the warning, then reviews and explains", () => {
     const got = boardSuggestions(
       board({ open: 8, openNets: ["AO1", "AO1", "AO2", "BO1", "BO2"], findings: [{ severity: "warning", message: "C3 sits 4.2 mm from U2.VM", count: 1 }] }),
     )
-    expect(got.map((s) => [s.title, s.detail, s.mode])).toEqual([
-      ["Route the 8 open connections", "On AO1, AO2, BO1 and BO2", "agent"],
-      ["Fix the warning", "C3 sits 4.2 mm from U2.VM", "agent"],
-      ["Review it before ordering", "Rule checks plus a design review", "ask"],
-      ["Explain this board", "Walk me through each block", "ask"],
+    expect(got.map((s) => [s.title, s.detail])).toEqual([
+      ["Route the 8 open connections", "On AO1, AO2, BO1 and BO2"],
+      ["Fix the warning", "C3 sits 4.2 mm from U2.VM"],
+      ["Review it before ordering", "Rule checks plus a design review"],
+      ["Explain this board", "Walk me through each block"],
     ])
   })
 

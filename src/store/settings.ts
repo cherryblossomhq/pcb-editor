@@ -40,16 +40,12 @@ export interface ExportModelSettings {
 /** Preferences for this browser. Projects are not here: see `storage.ts`. */
 const SETTINGS_KEY = "cherryblossom:editor:settings"
 
-export type CopilotMode = "agent" | "ask"
-export const COPILOT_MODES: CopilotMode[] = ["agent", "ask"]
-
 export const AUTO_MODEL = "auto"
 
 export interface Settings {
   /** `AUTO_MODEL`, or a model used while the plan still has it. */
   model: string
   efforts: Record<string, ReasoningEffort>
-  mode: CopilotMode
   /**
    * Who answers in Sakura's panel, where the host runs agents of the user's own (`ai/agents.ts`): an agent's id, `SAKURA_AGENT`
    * for Sakura on managed AI, or null for the first agent that is ready.
@@ -95,7 +91,6 @@ const clampToolsWidth = (w: number) => Math.round(Math.min(TOOLS_WIDTH.max, Math
 export const DEFAULT_SETTINGS: Settings = {
   model: AUTO_MODEL,
   efforts: {},
-  mode: "agent",
   agent: null,
   agentModels: {},
   agentEfforts: {},
@@ -119,7 +114,6 @@ export function loadSettings(): Settings {
     // Stored as null before Auto existed.
     model: typeof stored?.model === "string" && stored.model ? stored.model : AUTO_MODEL,
     efforts: effortsOf(stored?.efforts),
-    mode: oneOf(stored?.mode, COPILOT_MODES, DEFAULT_SETTINGS.mode),
     agent: typeof stored?.agent === "string" && stored.agent ? stored.agent : null,
     agentModels: stringsOf(stored?.agentModels),
     agentEfforts: stringsOf(stored?.agentEfforts),

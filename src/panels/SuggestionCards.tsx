@@ -48,7 +48,7 @@ function useBoardState(): BoardState | null {
 }
 
 /**
- * A new chat's suggestions, from the board as it is (`boardSuggestions`): a click sends one in its own mode,
+ * A new chat's suggestions, from the board as it is (`boardSuggestions`): a click sends one,
  * and "Build it from a sketch" (`attach`) is the panel's to handle: its prompt in the composer and the file picker open.
  */
 export function SuggestionCards({ onPick, onAttach }: { onPick: (s: Suggestion) => void; onAttach: (s: Suggestion) => void }) {
@@ -75,12 +75,6 @@ export function SuggestionCards({ onPick, onAttach }: { onPick: (s: Suggestion) 
               <span className="mt-0.5 block truncate text-[11.5px] leading-tight text-ink-2" title={s.detail}>
                 {s.detail}
               </span>
-            </span>
-            <span
-              aria-hidden
-              className="shrink-0 rounded-[6px] border border-line px-1.5 py-0.5 text-[11px] font-medium text-ink-2 transition-colors group-hover:border-brand/40 group-hover:text-brand"
-            >
-              {s.mode === "ask" ? "Ask" : "Agent"}
             </span>
           </button>
         )

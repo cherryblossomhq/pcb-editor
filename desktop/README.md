@@ -53,7 +53,7 @@ command to copy; **Look again** in the menu finds it once it's ready.
 - **It works on the open project.** The agent gets Sakura's tools and nothing
   else that reaches your computer: no shell and no file tools, only its own web
   search and page reading for datasheets. Each change is applied at once and is
-  one undo step, which **Undo** takes back. **Ask** mode only reads.
+  one undo step, which **Undo** takes back.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
   remembers what was said; deleting the chat forgets it.
 - **Your plan, your limits.** The requests go from the agent to its maker, on

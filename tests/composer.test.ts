@@ -30,14 +30,13 @@ describe("Auto", () => {
   })
 
   it("is the default, and a model picked before Auto stays picked", () => {
-    expect(DEFAULT_SETTINGS).toMatchObject({ model: AUTO_MODEL, mode: "agent", efforts: {} })
+    expect(DEFAULT_SETTINGS).toMatchObject({ model: AUTO_MODEL, efforts: {} })
     const stored = (value: object) => {
       localStorage.setItem("cherryblossom:editor:settings", JSON.stringify(value))
       return loadSettings()
     }
-    expect(stored({ model: null })).toMatchObject({ model: AUTO_MODEL, mode: "agent" })
-    expect(stored({ model: MODELS[0], mode: "ask", efforts: { [MODELS[1]]: "low", x: "turbo" } })).toMatchObject({ model: MODELS[0], mode: "ask", efforts: { [MODELS[1]]: "low" } })
-    expect(stored({ mode: "yolo" }).mode).toBe("agent")
+    expect(stored({ model: null })).toMatchObject({ model: AUTO_MODEL })
+    expect(stored({ model: MODELS[0], efforts: { [MODELS[1]]: "low", x: "turbo" } })).toMatchObject({ model: MODELS[0], efforts: { [MODELS[1]]: "low" } })
     localStorage.removeItem("cherryblossom:editor:settings")
   })
 })

@@ -6,7 +6,6 @@ import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "
 import type { ChatSummary } from "../store/chats"
 import { activeEntries, useCopilot, type Entry } from "../store/copilotStore"
 import { useProjectStore } from "../store/projectStore"
-import type { CopilotMode } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button, IconButton, useDismiss } from "../ui/controls"
 import { AgentLogo, AgentPicker } from "./AgentPicker"
@@ -26,7 +25,6 @@ type Gate = "signin" | "viewer" | "agent" | Exclude<CopilotAccess, "ready"> | nu
 
 export function CopilotPanel() {
   const projectId = useProjectStore((s) => s.project?.id ?? null)
-  const mode = useUi((s) => s.settings.mode)
   const status = useAccount((s) => s.status)
   const account = useAccount((s) => s.account)
   const entries = useCopilot((s) => (projectId ? activeEntries(s, projectId) : undefined)) ?? EMPTY
@@ -140,8 +138,7 @@ export function CopilotPanel() {
     return <div className="flex h-full items-center justify-center p-6 text-ink-3">Open a project to use Sakura.</div>
   }
 
-  // A suggestion sends in its own mode (Ask for a review), leaving the composer's as the user set it.
-  const submit = (text = draft, as?: CopilotMode) => {
+  const submit = (text = draft) => {
     const trimmed = text.trim()
     if ((!trimmed && !files.ready.length) || files.reading || running || opening) return
     // The draft stays (a suggestion becomes it), to send once the plan has Sakura.
@@ -150,7 +147,7 @@ export function CopilotPanel() {
       return setOffer((n) => n + 1)
     }
     if (gate) return
-    send(projectId, trimmed, files.ready, as)
+    send(projectId, trimmed, files.ready)
     setDraft("")
     files.clear()
   }
@@ -207,11 +204,9 @@ export function CopilotPanel() {
         ? "View only: Sakura works on projects you can edit"
         : gate === "unavailable"
           ? "Not included in your plan"
-          : mode === "ask"
-            ? "Ask about this design"
-            : entries.length
-              ? "Ask a follow-up"
-              : "Describe a circuit or a change"
+          : entries.length
+            ? "Ask a follow-up"
+            : "Describe a circuit or a change"
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface" {...drag}>
@@ -249,7 +244,7 @@ export function CopilotPanel() {
             agent={agent}
             gate={blocked}
             unreachable={status === "error"}
-            onPick={(s) => submit(s.prompt, s.mode)}
+            onPick={(s) => submit(s.prompt)}
             onAttach={(s) => {
               // The prompt is about the files: it waits in the composer for them, the paperclip's picker open.
               setDraft((d) => (d.trim() ? d : s.prompt))

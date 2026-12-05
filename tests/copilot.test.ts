@@ -2,9 +2,7 @@ import { AUTO_CHOICE } from "@cherryblossom/ai-models"
 import type { MeResponse } from "@cherryblossom/api-contract"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearHistory, runCopilot, type CopilotEvent } from "../src/ai/copilot"
-import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_NAMES } from "../src/ai/askMode"
 import { ATTACHMENTS_HEADER } from "../src/ai/attachments"
-import { TOOL_DEFINITIONS } from "../src/ai/tools"
 import { coalesceReasoningDetails, connectManagedAi } from "../src/ai/managedAi"
 import { createProject } from "../src/model/ops"
 import { limitOffer, useAccount } from "../src/store/accountStore"
@@ -315,34 +313,6 @@ describe("limitOffer", () => {
     expect(limitOffer(credits({}), undefined)).toBeNull()
     expect(limitOffer(null, "month")).toBeNull()
     expect(limitOffer(top(credits({ available: false })), "month")).toBeNull()
-  })
-})
-
-describe("Ask mode", () => {
-  it("offers only the tools that read, says so in the system prompt, and refuses a change the model calls anyway", async () => {
-    replies = [toolTurn, () => textTurn("I'd add an LED; switch to Agent to have it done.")]
-    const events: CopilotEvent[] = []
-    await runCopilot("could you add an LED?", { onEvent: (e) => events.push(e), mode: "ask" })
-
-    const [first, second] = chatCalls()
-    const offered = (first.body!.tools as { function: { name: string } }[]).map((t) => t.function.name)
-    expect(new Set(offered)).toEqual(ASK_TOOL_NAMES)
-    expect(offered).not.toContain("add_component")
-    const system = (first.body!.messages as { content: { text: string }[] }[])[0].content
-    expect(system[system.length - 1].text).toBe(ASK_NOTE)
-
-    expect(useProjectStore.getState().project?.components).toEqual([])
-    expect(useProjectStore.getState().past).toHaveLength(0)
-    expect(events.find((e) => e.type === "tool_end")).toMatchObject({ isError: true, changed: false })
-    const result = (second.body!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")
-    expect(result?.content).toBe(`Error: ${ASK_REFUSAL}`)
-  })
-
-  it("never offers a reading tool that changes the project", () => {
-    for (const name of ASK_TOOL_NAMES) expect(TOOL_DEFINITIONS.some((t) => t.function.name === name), name).toBe(true)
-    for (const writer of ["add_component", "connect", "remove_component", "update_component", "route_pcb", "layout_pcb", "create_part", "verify_parts", "undo", "save_version", "restore_version", "set_3d_model", "tidy_schematic"]) {
-      expect(ASK_TOOL_NAMES.has(writer), writer).toBe(false)
-    }
   })
 })
 

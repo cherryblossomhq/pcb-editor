@@ -11,7 +11,6 @@ import {
   type AttachmentInfo,
 } from "../ai/attachments"
 import { Tooltip } from "../ui/Tooltip"
-import { ModeMenu } from "./ModeMenu"
 import { ModelPicker } from "./ModelPicker"
 
 export interface PendingAttachment extends AttachmentInfo {
@@ -169,7 +168,6 @@ export function Composer({ draft, onDraft, inputRef, pickerRef, files, placehold
         className="scroll-thin block max-h-40 min-h-10 w-full resize-none bg-transparent px-1 py-0.5 text-[13px] leading-[1.45] text-ink outline-none placeholder:text-ink-2 disabled:cursor-not-allowed"
       />
       <div className="flex items-center gap-0.5">
-        <ModeMenu disabled={disabled} />
         <Tooltip label="Attach a file or picture" hint="Pictures, PDFs and text files. Or drop them here.">
           <button
             type="button"
