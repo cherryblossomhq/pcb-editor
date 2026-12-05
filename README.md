@@ -13,13 +13,13 @@
 <p align="center">
   <b>Open-source PCB design on your own computer, built for AI.</b><br>
   A schematic and PCB editor for macOS, Windows and Linux that works offline and keeps your projects as files.<br>
-  Connect Claude Code, Codex, Claude Desktop, Cursor or any MCP client, and your AI picks parts,<br>
-  draws the schematic, lays out and routes the board, and checks its own work, live in the app.<br>
+  Run Claude Code, Codex or another agent you already have right in the app, and it picks parts,<br>
+  draws the schematic, lays out and routes the board, and checks its own work, live.<br>
   Import KiCad, Altium and EAGLE; export Gerbers, KiCad, Altium and STEP.
 </p>
 
 <p align="center">
-  <img alt="MCP server for your own AI" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
+  <img alt="Your own AI agent, in the app" src="https://img.shields.io/badge/AI-your%20own%20agent-8b5cf6?style=flat-square">
   <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript, strict" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
@@ -42,15 +42,15 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="Cherry Blossom for desktop on macOS: the ESP32 robot controller's PCB, routed in red top and blue bottom copper, with the toolbar, the layer switch and the Parts panel" width="100%">
+  <img src="docs/images/desktop-claude-code.png" alt="Cherry Blossom for desktop on macOS with Claude Code at work in the AI panel: asked to fix a decoupling warning on the ESP32 robot controller, it has placed C4 beside the motor driver, been refused a move that would short two nets, routed 2 connections and run the checks, which pass" width="100%">
   <br>
-  <sub>The desktop app on macOS, with the ESP32 robot controller example: 45 parts, routed on two layers and poured.</sub>
+  <sub>Claude Code in the AI panel, fixing the ESP32 robot controller's decoupling: it moves C4, is refused a move that would short two nets, reroutes and runs the checks.</sub>
 </p>
 
 > [!NOTE]
 > **One editor, two places to run it.** This repository is Cherry Blossom for
 > desktop: the whole editor, offline, with projects as files on your computer
-> and an MCP server for the AI you already use. The same editor runs
+> and the AI agent you already use built in. The same editor runs
 > [trycherryblossom.com](https://www.trycherryblossom.com) in the browser,
 > where it adds **Sakura** (an AI agent inside the editor), projects in the
 > cloud that you share and edit together, version history and supplier part
@@ -74,7 +74,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🤖 Built for AI</h3>
-      Your AI connects to the app's own MCP server, on your computer: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
+      Claude Code, Codex or another agent you already have runs in the app's AI panel, on your own plan: no account, no API key. It picks parts, wires the schematic, places and routes the PCB and runs the checks, with tools that refuse to short a net.
     </td>
     <td width="33%" valign="top">
       <h3>⚡ Routed and checked</h3>
@@ -112,49 +112,21 @@ programs make to the folder, so it can live in Dropbox or iCloud Drive, or in gi
 
 ## Design with your own AI
 
-<img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with copy-ready commands for Claude Code and Codex and an Add to Claude Desktop button" width="44%" align="right">
+The AI panel (`⌃L`) runs the coding agent you already have, **Claude Code,
+Codex, Gemini CLI, OpenCode, Qwen Code or Goose**, on your own plan: pick it in
+the menu beside Send and ask. Nothing to connect, sign in to or configure, and
+no API key to make.
 
-**In the app.** The AI panel (`⌃L`) runs the coding agent you already have,
-Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code or Goose, on your own plan:
-pick it in the menu beside Send and ask. It gets Sakura's tools on the open
-project, the same tools the agent in the browser app designs with, and no shell
-or file access; every change is one undo step. Nothing to connect, sign in to
-or configure.
+It gets Sakura's tools on the open project, the same tools the agent in the
+browser app designs with, and Sakura's design guide, with no shell or file
+access. Its edits show live on the canvas as it works, and every change is one
+undo step.
 
-**From elsewhere.** The app also runs an MCP server on your computer, so an
-assistant that lives outside it gets the same tools on your projects. The model
-runs on your own subscription, there is no API key to make, and its edits show
-live in the app as it works.
+Open a project and ask:
 
-Open **Help > Connect Your AI** in the app. It has each client's setup, ready
-to copy:
+> Design a USB-C powered LED driver, lay out and route the board, and check it.
 
-- **Claude Code:**
-  ```bash
-  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
-  ```
-- **Codex** (the CLI, the app and the IDE extension share their settings):
-  ```bash
-  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
-  ```
-- **Claude Desktop:** click **Add to Claude Desktop**, then restart Claude
-  Desktop. Claude Desktop then starts a small bridge that opens the app if it
-  isn't running.
-- **Cursor, VS Code, Windsurf and any other MCP client:** add a Streamable
-  HTTP server at `http://127.0.0.1:47821/mcp`.
-
-Then ask:
-
-> Design a USB-C powered LED driver in Cherry Blossom, lay out and route the board, and check it.
-
-> Export the Gerbers for my LED blinker.
-
-Your assistant starts with `list_projects` or `create_project`, reads the
-design guide (`read_guide`), and answers with a `cherryblossom://p/<id>` link
-that opens the project in the app. The server listens on `127.0.0.1` only and
-refuses requests from web pages; turn it off in the same window.
-
-<br clear="right">
+> Fix the warnings, then export the Gerbers.
 
 ### What the AI can do
 
@@ -178,12 +150,11 @@ refuses requests from web pages; turn it off in the same window.
   KiCad or Altium project, a STEP model, Circuit JSON or the project file,
   written to your Downloads folder (`export_files`).
 
-The browser app's MCP server also has the tools that need Cherry Blossom's
-services: parts built from supplier data, datasheets read for the AI
-(`find_part`, `read_datasheet`), and version history (`save_version`,
-`restore_version`). On the desktop, your assistant draws a chip the library
-doesn't have by itself, and the part is marked unverified; before a big
-rework, it copies the project.
+The browser app also has the tools that need Cherry Blossom's services: parts
+built from supplier data, datasheets read for the AI (`find_part`,
+`read_datasheet`), and version history (`save_version`, `restore_version`). On
+the desktop, your agent draws a chip the library doesn't have by itself, and
+the part is marked unverified; before a big rework, it copies the project.
 
 ### Why the boards come out right
 
@@ -196,12 +167,12 @@ rework, it copies the project.
 - **It sees what it made.** `look` draws the sheet or the board as you see it,
   and the checks point at each problem by part, pin and place.
 - **One design guide for every AI.** Sakura's prompt
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)) and the guides the MCP
-  server hands your assistant (`read_guide`) teach the same rules: how to group
-  a circuit, decouple a chip, wire a block a reader can follow, and route a
-  board, so your own assistant designs by the same rules as Sakura.
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts)) is what your agent is
+  given too: how to group a circuit, decouple a chip, wire a block a reader can
+  follow, and route a board, so your own agent designs by the same rules as
+  Sakura.
 - **Its edits are your edits.** The same document model and the same rules as
-  your own. Your assistant's edits land live, like a collaborator's, and
+  your own. Your agent's edits land live, like a collaborator's, and
   nothing it makes is a black box you have to accept or throw away.
 
 ## Cherry Blossom in your browser, with Sakura
@@ -276,7 +247,7 @@ https://www.trycherryblossom.com/api/mcp
 | **Price** | Free and open source | The editor free; Sakura from Pro |
 | **Works offline** | ✅ | — |
 | **Your projects** | Files in a folder on your computer | In your account, on any computer |
-| **Your own AI over MCP** | ✅ A server on your computer, no sign-in | ✅ Claude, ChatGPT, Codex, Cursor and more, with sign-in |
+| **Your own AI** | ✅ Claude Code, Codex and more, in the app, no sign-in | ✅ Claude, ChatGPT, Codex, Cursor and more, over MCP with sign-in |
 | **Sakura, the AI agent in the editor** | — | ✅ Pro |
 | **Working together** | Windows on your computer follow each other | ✅ Shared by email or link, live |
 | **Version history** | — | ✅ |
@@ -393,16 +364,17 @@ Every screenshot here is the editor in this repository, on its shipped examples.
 ## Under the hood
 
 - **A desktop app around a real editor.** [`desktop/`](desktop) is the
-  Electron app: the main process owns the projects folder and the MCP server,
+  Electron app: the main process owns the projects folder and runs your agent,
   and the pages are the editor in [`src/`](src), sandboxed with no Node access.
   The same `src/` runs the browser app at trycherryblossom.com.
 - **One writer, many windows.** The main process is the only one that writes
-  the projects folder. Editor windows and your assistant's tool calls send it
+  the projects folder. Editor windows and your agent's tool calls send it
   what an edit changed, and every open window follows, as the browser app's
   tabs follow a collaborator's.
-- **Tool calls run on the editor's own code.** The MCP server hands each call
-  to a hidden editor window, so `look` draws real pictures and the router runs
-  in its worker, exactly as for Sakura in the browser.
+- **Tool calls run on the editor's own code.** Your agent's calls run in the
+  editor window that asked, with Sakura's own executor, so `look` draws real
+  pictures and the router runs in its worker, exactly as for Sakura in the
+  browser.
 - **Its own document model.** A typed ECAD project edited by pure functions,
   with no compile step between what you draw and what's on screen.
   Connectivity, checks and exports all read the same model.
