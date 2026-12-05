@@ -7,6 +7,7 @@ import type {
   StoredProject,
   StoredProjectSummary,
 } from "../../src/store/storage"
+import type { AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import type { McpToolResult } from "../mcp/calls"
 
 // What the preload script (`preload/preload.ts`) puts on `window.desktop`, and the IPC channels
@@ -74,12 +75,36 @@ export interface DesktopModels {
   kicad(id: string): Promise<{ bytes: Uint8Array } | { error: string }>
 }
 
+/** What a window does for one request to an agent: shows its events and runs its tool calls. */
+export interface AgentTurnHandlers {
+  onEvent(event: AgentEvent): void
+  /** Run one of Sakura's tools on the open project, by the call's `id`. */
+  callTool(id: number, name: string, args: Record<string, unknown>): Promise<AgentToolResult>
+  /** The agent gave up on call `id`, or the request was stopped: stop it where it can be stopped. */
+  onCancel(id: number): void
+}
+
+/** The user's own agents, run by the main process (`main/agents/`) for the chat panel. */
+export interface DesktopAgents {
+  /** The agents on this computer, as last found. */
+  list(): Promise<AgentInfo[]>
+  /** Look for them again (after an install or a sign-in). */
+  refresh(): Promise<AgentInfo[]>
+  onChanged(listener: (agents: AgentInfo[]) => void): () => void
+  /** One request, under this window's `turn` id: settles when the agent is done, fails or is stopped. */
+  run(turn: string, request: AgentRequest, handlers: AgentTurnHandlers): Promise<void>
+  stop(turn: string): void
+  /** A chat was deleted: forget its sessions with the agents. */
+  forget(chat: string): void
+}
+
 export interface DesktopApi {
   platform: string
   projects: DesktopProjects
   tools: DesktopTools
   connect: DesktopConnect
   models: DesktopModels
+  agents: DesktopAgents
   openExternal(url: string): void
   /** Show another page of the app in this window (a project, from a link that opened the app). */
   onNavigate(listener: (path: string) => void): () => void
@@ -104,6 +129,16 @@ export const CHANNELS = {
   connectInfo: "connect:info",
   connectEnable: "connect:enable",
   connectClaudeDesktop: "connect:claude-desktop",
+  agentsList: "agents:list",
+  agentsRefresh: "agents:refresh",
+  agentsChanged: "agents:changed",
+  agentRun: "agents:run",
+  agentStop: "agents:stop",
+  agentForget: "agents:forget",
+  agentEvent: "agents:event",
+  agentToolCall: "agents:tool-call",
+  agentToolCancel: "agents:tool-cancel",
+  agentToolResult: "agents:tool-result",
   copy: "app:copy",
   openExternal: "app:open-external",
   navigate: "app:navigate",

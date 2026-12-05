@@ -114,11 +114,17 @@ programs make to the folder, so it can live in Dropbox or iCloud Drive, or in gi
 
 <img src="docs/images/desktop-connect.png" alt="The Connect your AI window: the MCP server is on at http://127.0.0.1:47821/mcp, with copy-ready commands for Claude Code and Codex and an Add to Claude Desktop button" width="44%" align="right">
 
-The app runs an MCP server on your computer, so an assistant you already use
-gets Sakura's tools on your projects: the same tools the agent in the
-browser app designs with. The model runs on your own subscription, there is
-nothing to sign in to and no API key to make, and its edits show live in the
-app as it works.
+**In the app.** The AI panel (`⌃L`) runs the coding agent you already have,
+Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code or Goose, on your own plan:
+pick it in the menu beside Send and ask. It gets Sakura's tools on the open
+project, the same tools the agent in the browser app designs with, and no shell
+or file access; every change is one undo step. Nothing to connect, sign in to
+or configure.
+
+**From elsewhere.** The app also runs an MCP server on your computer, so an
+assistant that lives outside it gets the same tools on your projects. The model
+runs on your own subscription, there is no API key to make, and its edits show
+live in the app as it works.
 
 Open **Help > Connect Your AI** in the app. It has each client's setup, ready
 to copy:

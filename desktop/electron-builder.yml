@@ -8,9 +8,10 @@ directories:
 files:
   - out/**
   - package.json
-# The stdio bridge is run by the app's executable as Node, which reads it outside the archive.
+# The stdio bridges are run by the app's executable as Node, which reads them outside the archive.
 asarUnpack:
   - out/mcp-stdio.cjs
+  - out/agent-mcp-stdio.cjs
 extraMetadata:
   main: out/main.cjs
 protocols:

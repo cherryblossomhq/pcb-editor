@@ -1,5 +1,6 @@
-import { AlertTriangle, ArrowUpRight, Boxes, Check, CornerDownRight, History, Loader2, LogIn, MessageSquare, Search, Sparkles, SquarePen, Trash2, X } from "lucide-react"
+import { AlertTriangle, ArrowUpRight, Boxes, Check, Copy, CornerDownRight, History, Loader2, LogIn, MessageSquare, RefreshCw, Search, Sparkles, SquarePen, Trash2, X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
+import { agentSource, chosenAgent, useAgents, type AgentInfo } from "../ai/agents"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
 import type { ChatSummary } from "../store/chats"
@@ -8,6 +9,7 @@ import { useProjectStore } from "../store/projectStore"
 import type { CopilotMode } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button, IconButton, useDismiss } from "../ui/controls"
+import { AgentLogo, AgentPicker } from "./AgentPicker"
 import { AssistantChip } from "./AssistantChip"
 import { ChatBones, ChatListBones } from "./CopilotSkeleton"
 import { AttachmentChip, carriesFiles, Composer, useAttachments } from "./Composer"
@@ -19,8 +21,8 @@ import { ToolSteps } from "./ToolSteps"
 import { chatRows } from "./chatRows"
 import { UsageMenu } from "./UsageMenu"
 
-/** Why Sakura can't run here, if it can't: no session, a plan without the copilot, or a project shared to view. */
-type Gate = "signin" | "viewer" | Exclude<CopilotAccess, "ready"> | null
+/** Why Sakura can't run here, if it can't: no session, a plan without the copilot, a project shared to view, or an agent picked that isn't ready. */
+type Gate = "signin" | "viewer" | "agent" | Exclude<CopilotAccess, "ready"> | null
 
 export function CopilotPanel() {
   const projectId = useProjectStore((s) => s.project?.id ?? null)
@@ -33,6 +35,11 @@ export function CopilotPanel() {
   const runningChat = useCopilot((s) => s.runningChat)
   const opening = useCopilot((s) => s.opening !== null && s.opening === activeChat)
   const { send, stop, newChat, openChat } = useCopilot.getState()
+  // Agents of the user's own, where the host runs them (the desktop app): the one picked answers instead of Sakura on managed AI.
+  const agents = useAgents((s) => s.agents)
+  const picked = useUi((s) => s.settings.agent)
+  const agent = chosenAgent(picked, agents)
+  const hostAgents = !!agentSource() && !!agents?.length
   const [historyOpen, setHistoryOpen] = useState(false)
   // Why a chat didn't open, until another is picked.
   const [notice, setNotice] = useState<string | null>(null)
@@ -61,7 +68,19 @@ export function CopilotPanel() {
 
   const access = account ? copilotAccess(account) : null
   const viewer = useProjectStore((s) => s.role === "viewer")
-  const gate: Gate = status === "signedOut" ? "signin" : access && access !== "ready" ? access : viewer ? "viewer" : null
+  const gate: Gate = agent
+    ? viewer
+      ? "viewer"
+      : agent.status !== "ready"
+        ? "agent"
+        : null
+    : status === "signedOut"
+      ? "signin"
+      : access && access !== "ready"
+        ? access
+        : viewer
+          ? "viewer"
+          : null
   // What stops Sakura outright, with a notice and the composer off: signed out, viewing, or a plan Sakura isn't
   // enabled on. Free isn't one: its panel is Pro's, and a send opens the Pro offer over the composer, never a request.
   const blocked = gate === "upgrade" ? null : gate
@@ -88,7 +107,7 @@ export function CopilotPanel() {
     if (!elsewhere) inputRef.current?.focus()
   }, [composerOff])
   const ready = !!account && access === "ready"
-  const planGated = access === "upgrade" || access === "unavailable"
+  const planGated = !agent && (access === "upgrade" || access === "unavailable")
   const running = runningProject !== null
 
   const runningHere = runningChat !== null && runningChat === activeChat
@@ -180,7 +199,9 @@ export function CopilotPanel() {
     },
   }
   const placeholder =
-    gate === "signin"
+    gate === "agent" && agent
+      ? `${agent.name} isn't ready yet`
+      : gate === "signin"
       ? "Sign in to use Sakura"
       : gate === "viewer"
         ? "View only: Sakura works on projects you can edit"
@@ -207,7 +228,7 @@ export function CopilotPanel() {
             </IconButton>
             {historyOpen && <ChatHistory projectId={projectId} activeChat={activeChat} onPick={pick} />}
           </div>
-          {account && <UsageMenu account={account} disabled={!ready} />}
+          {account && !agent && <UsageMenu account={account} disabled={!ready} />}
           <IconButton label="Close Sakura" shortcut="⌃L" onClick={() => useUi.getState().setCopilotOpen(false)}>
             <X size={14} />
           </IconButton>
@@ -225,6 +246,7 @@ export function CopilotPanel() {
           <ChatBones />
         ) : entries.length === 0 ? (
           <EmptyState
+            agent={agent}
             gate={blocked}
             unreachable={status === "error"}
             onPick={(s) => submit(s.prompt, s.mode)}
@@ -255,7 +277,7 @@ export function CopilotPanel() {
               </div>
             )}
             {/* A plan Sakura was turned off on mid-conversation says why under the thread; Free's offer comes on a send. */}
-            {planGated && blocked && !running && <GateNotice gate={blocked} />}
+            {(planGated || blocked === "agent") && blocked && !running && <GateNotice gate={blocked} agent={agent} />}
           </div>
         )}
       </div>
@@ -281,7 +303,8 @@ export function CopilotPanel() {
           runningHere={runningHere}
           onSubmit={() => submit()}
           onStop={stop}
-          models={account && (ready || access === "upgrade") ? account.plan.allowedModels : null}
+          models={!agent && account && (ready || access === "upgrade") ? account.plan.allowedModels : null}
+          picker={hostAgents && agents ? <AgentPicker agents={agents} current={agent} disabled={running} /> : null}
         />
         {running && !runningHere && (
           <p className="px-1 text-[11px] text-ink-3">{runningProject === projectId ? "Sakura is busy in another chat." : "Sakura is busy in another project."}</p>
@@ -441,8 +464,51 @@ function Notice({ title, children, action }: { title: string; children: ReactNod
   )
 }
 
-function GateNotice({ gate }: { gate: Exclude<Gate, null | "upgrade"> }) {
+/** An agent picked that can't run yet: what it needs, and a way to look again once it has it. */
+function AgentNotice({ agent }: { agent: AgentInfo }) {
+  const [copied, setCopied] = useState(false)
+  const title = agent.status === "missing" ? `Install ${agent.name}` : agent.status === "signed_out" ? `Sign in to ${agent.name}` : `${agent.name} isn't working`
+  const fallback =
+    agent.status === "missing"
+      ? `${agent.name} isn't installed on this computer. Install it, sign in with your own account, then look again.`
+      : agent.status === "signed_out"
+        ? `Open ${agent.name} in a terminal and sign in with your own account, then look again.`
+        : `${agent.name} couldn't be started.`
+  const command = agent.status === "missing" ? agent.installCommand : undefined
+  return (
+    <Notice
+      title={title}
+      action={
+        <div className="flex flex-col gap-2">
+          {command && (
+            <div className="flex items-center gap-1 rounded-[var(--radius-ctl)] border border-line bg-field py-1 pl-2 pr-1">
+              <code className="mono min-w-0 flex-1 truncate text-[11.5px] text-ink">{command}</code>
+              <IconButton
+                label={copied ? "Copied" : "Copy the command"}
+                onClick={() => void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => setCopied(false))}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </IconButton>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => agentSource()?.refresh()}>
+              <RefreshCw size={13} />
+              Look again
+            </Button>
+            {agent.status === "missing" && <LinkButton href={agent.installUrl} quiet>How to install</LinkButton>}
+          </div>
+        </div>
+      }
+    >
+      {agent.detail ?? fallback}
+    </Notice>
+  )
+}
+
+function GateNotice({ gate, agent }: { gate: Exclude<Gate, null | "upgrade">; agent?: AgentInfo | null }) {
   const host = managedAiHost()
+  if (gate === "agent") return agent ? <AgentNotice agent={agent} /> : null
   if (gate === "viewer") {
     return <Notice title="This project is shared with you to view">Sakura changes the board, so it works on projects you can edit. Ask the owner for edit access.</Notice>
   }
@@ -467,12 +533,14 @@ function GateNotice({ gate }: { gate: Exclude<Gate, null | "upgrade"> }) {
 }
 
 function EmptyState({
+  agent,
   gate,
   unreachable,
   onPick,
   onAttach,
   recent,
 }: {
+  agent: AgentInfo | null
   gate: Exclude<Gate, "upgrade">
   unreachable: boolean
   onPick: (s: Suggestion) => void
@@ -481,15 +549,28 @@ function EmptyState({
 }) {
   return (
     <div className="flex flex-col gap-4 pt-2">
-      <div>
-        <h2 className="text-[15px] font-semibold">Design with Sakura</h2>
-        <p className="mt-1 text-ink-2">
-          Describe a circuit or a change. Sakura picks parts, creates the ones the library doesn't have, places them and wires them up.
-        </p>
-      </div>
-      {gate && <GateNotice gate={gate} />}
+      {agent ? (
+        <div>
+          <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">
+            <AgentLogo id={agent.id} />
+            Design with {agent.name}
+          </h2>
+          <p className="mt-1 text-ink-2">
+            Describe a circuit or a change. {agent.name} works on this board with Sakura's tools, on your own plan: it picks parts, places them, wires them up
+            and routes the board, and every change can be undone.
+          </p>
+        </div>
+      ) : (
+        <div>
+          <h2 className="text-[15px] font-semibold">Design with Sakura</h2>
+          <p className="mt-1 text-ink-2">
+            Describe a circuit or a change. Sakura picks parts, creates the ones the library doesn't have, places them and wires them up.
+          </p>
+        </div>
+      )}
+      {gate && <GateNotice gate={gate} agent={agent} />}
       {recent}
-      {!gate && unreachable && (
+      {!gate && !agent && unreachable && (
         <div className="flex items-center gap-2 rounded-[var(--radius-ctl)] bg-danger-soft px-2.5 py-2 text-[12px] text-danger">
           <AlertTriangle size={13} className="shrink-0" />
           <span>Couldn't load your plan.</span>

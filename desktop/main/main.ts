@@ -3,15 +3,18 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
+import type { AgentToolResult } from "../../src/ai/agents"
 import { CHANNELS, type ConnectInfo } from "../shared/api"
+import { AgentManager } from "./agents/manager"
 import { kicadModels } from "./kicadModels"
 import { startMcpServer, type RunningMcpServer } from "./mcpServer"
 import { fileVersion, ProjectFolder, summaryOf } from "./projects"
 import { serveRenderer } from "./serve"
 import { ToolRunner } from "./toolRunner"
 
-// The desktop app: the editor in a window, its projects as files in a folder, and an MCP server an
-// assistant of the user's own connects to. The pages are the editor's own build, served from
+// The desktop app: the editor in a window, its projects as files in a folder, the user's own agents
+// (Claude Code, Codex and the rest) run in its chat panel, and an MCP server an assistant of the
+// user's own connects to. The pages are the editor's own build, served from
 // `app://cherryblossom` (a standard, secure origin, so the editor's routes, workers and WebAssembly
 // work as on the web), sandboxed, with only `window.desktop` (`preload/preload.ts`) to ask for more.
 
@@ -67,6 +70,7 @@ async function saveSettings() {
 let settings: Settings
 let projects: ProjectFolder
 let tools: ToolRunner
+let agents: AgentManager
 let mcp: RunningMcpServer | null = null
 let mcpError: string | null = null
 let connectWindow: BrowserWindow | null = null
@@ -105,6 +109,8 @@ async function start() {
   })
   projects.watch()
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
+  agents = new AgentManager({ userData: app.getPath("userData"), appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
+  agents.onChanged((list) => broadcast(CHANNELS.agentsChanged, list))
   handleIpc()
   guardNavigation()
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu()))
@@ -128,6 +134,7 @@ app.on("window-all-closed", () => {
 app.on("will-quit", () => {
   projects?.close()
   tools?.close()
+  agents?.close()
   void mcp?.close()
 })
 
@@ -234,11 +241,68 @@ function handleIpc() {
     return connectInfo()
   })
   handle(CHANNELS.connectClaudeDesktop, () => addToClaudeDesktop())
+  handleAgents(handle, on)
   on(CHANNELS.copy, (_e, text: string) => clipboard.writeText(String(text)))
   on(CHANNELS.openExternal, (_e, url: string) => {
     if (/^https:\/\//i.test(url)) void shell.openExternal(url)
   })
 }
+
+// ---------- The user's own agents ----------
+
+type Handle = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) => void
+type On = (channel: string, listener: (event: IpcMainEvent, ...args: never[]) => void) => void
+
+/** The tool calls agents made that a window hasn't answered yet, by call id. */
+const agentCalls = new Map<number, (result: AgentToolResult) => void>()
+let nextAgentCall = 0
+
+/** Requests to agents run in the main process; their tool calls run in the window that asked, on its open project. */
+function handleAgents(handle: Handle, on: On) {
+  handle(CHANNELS.agentsList, () => agents.list())
+  handle(CHANNELS.agentsRefresh, () => agents.list(true))
+  handle(CHANNELS.agentRun, (event, turn: string, request: unknown) => {
+    const sender = event.sender
+    // One window's turn ids are its own.
+    const key = `${sender.id}:${String(turn)}`
+    const gone = () => agents.stop(key)
+    sender.once("destroyed", gone)
+    const send = (channel: string, ...args: unknown[]) => {
+      if (!sender.isDestroyed()) sender.send(channel, ...args)
+    }
+    return agents
+      .run(key, request, {
+        emit: (agentEvent) => send(CHANNELS.agentEvent, turn, agentEvent),
+        callTool: (name, args, signal) =>
+          new Promise<AgentToolResult>((resolve) => {
+            if (sender.isDestroyed()) return resolve({ content: [{ type: "text", text: "The window closed." }], isError: true })
+            const id = ++nextAgentCall
+            const done = (result: AgentToolResult) => {
+              agentCalls.delete(id)
+              signal.removeEventListener("abort", cancel)
+              resolve(result)
+            }
+            const cancel = () => {
+              send(CHANNELS.agentToolCancel, turn, id)
+              done({ content: [{ type: "text", text: "Stopped." }], isError: true })
+            }
+            agentCalls.set(id, done)
+            signal.addEventListener("abort", cancel, { once: true })
+            send(CHANNELS.agentToolCall, turn, id, name, args)
+          }),
+      })
+      .finally(() => sender.off("destroyed", gone))
+  })
+  on(CHANNELS.agentToolResult, (_e, id: number, result: AgentToolResult) => {
+    const ok = result && Array.isArray(result.content)
+    agentCalls.get(id)?.(ok ? { content: result.content, isError: !!result.isError } : { content: [{ type: "text", text: "The tool gave no answer." }], isError: true })
+  })
+  on(CHANNELS.agentStop, (event, turn: string) => agents.stop(`${event.sender.id}:${String(turn)}`))
+  on(CHANNELS.agentForget, (_e, chat: string) => agents.forget(String(chat)))
+}
+
+/** The agents' stdio bridge, for an agent that only starts local MCP commands. */
+const agentStdioScript = () => (app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "out", "agent-mcp-stdio.cjs") : path.join(__dirname, "agent-mcp-stdio.cjs"))
 
 /** An export an assistant made, written to Downloads under a name no file there has yet. */
 async function saveExport(name: string, bytes: Uint8Array): Promise<string> {

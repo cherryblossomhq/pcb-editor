@@ -2,6 +2,8 @@ import { create } from "zustand"
 import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, checkPlan, loosePartRefs, planningSession, type ProposedPlan } from "../ai/cleanupAi"
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
+import { agentSource, chosenAgent, useAgents } from "../ai/agents"
+import { runAgent } from "../ai/agentRun"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
 import type { LimitOffer } from "./accountStore"
@@ -188,7 +190,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       case "tool_start":
         update(chatId, (entries) => [
           ...entries,
-          { kind: "tool", id: nextEntryId++, toolId: e.id, name: e.name, label: toolActivityLabel(e.name, e.input), status: "running", changed: false },
+          { kind: "tool", id: nextEntryId++, toolId: e.id, name: e.name, label: e.label ?? toolActivityLabel(e.name, e.input), status: "running", changed: false },
         ])
         set({ activity: toolPhase(e.name) })
         break
@@ -238,7 +240,13 @@ export const useCopilot = create<CopilotState>((set, get) => {
       set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
       // Listed at once, under its first request, and kept should the tab close before Sakura is done.
       void persist(chatId)
-      void runCopilot(text, { signal: controller.signal, onEvent: (e) => apply(chatId, e), chat: chatId, mode, attachments })
+      // An agent of the user's own when one is picked (the desktop app), else Sakura on managed AI.
+      const { settings } = useUi.getState()
+      const agent = chosenAgent(settings.agent, useAgents.getState().agents)
+      const onEvent = (e: CopilotEvent) => apply(chatId, e)
+      const model = agent?.models.find((m) => m.id === settings.agentModels[agent.id])?.id
+      if (agent) void runAgent(text, { agent: agent.id, model, signal: controller.signal, onEvent, chat: chatId, mode, attachments })
+      else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, mode, attachments })
     },
     startCleanup: (projectId) => {
       if (get().runningProject || openingShown(projectId)) return
@@ -389,6 +397,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
     deleteChat: async (projectId, chatId) => {
       if (get().runningChat === chatId) return
       clearHistory(chatId)
+      agentSource()?.forget?.(chatId)
       lastSaved.delete(chatId)
       set((s) => ({
         threads: without(s.threads, chatId),

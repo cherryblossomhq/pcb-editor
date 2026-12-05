@@ -2,6 +2,7 @@ import { Component, useEffect, useState, type ReactNode } from "react"
 import { connectManagedAi, type ManagedAiHost } from "./ai/managedAi"
 import { connectSupplierParts, type SupplierPartsSource } from "./ai/supplierParts"
 import { connectWebSource, type WebSource } from "./ai/webSource"
+import { connectAgents, type AgentSource } from "./ai/agents"
 import { createProject } from "./model/ops"
 import { ProjectFileError } from "./model/projectFile"
 import { Dashboard } from "./pages/Dashboard"
@@ -117,6 +118,12 @@ export interface AppProps {
    */
   web?: WebSource
   /**
+   * Coding agents of the user's own (Claude Code, Codex...) on the user's computer, for a host that can run them (the
+   * desktop app): Sakura's panel then sends to the one the user picks, on the user's own subscription, and its calls to
+   * Sakura's tools run here (`ai/agents.ts`). Without it the panel is Sakura on managed AI.
+   */
+  agents?: AgentSource
+  /**
    * Where the 3D model files a user adds are kept: the website's is the signed-in account. This
    * browser's IndexedDB when absent.
    */
@@ -168,7 +175,7 @@ let promptHandled = false
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "missing" } | { state: "failed"; message: string }
 
-export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, modelFiles, partModels, account, feedback, fabQuotes, tips = false, basePath: base = "" }: AppProps) {
+export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, agents, modelFiles, partModels, account, feedback, fabQuotes, tips = false, basePath: base = "" }: AppProps) {
   // During render rather than in an effect: the copilot panel's effects run before this
   // component's, and its first account fetch needs the host's token already. Only when the
   // prop changes, so a host installed through the development hook isn't undone by a re-render.
@@ -184,6 +191,7 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
     connectedWeb = web
     connectWebSource(web)
   }
+  connectAgents(agents)
   // This browser's tabs see each other on a project, as people on an account's project do; with a
   // stand-in account (the harness's `?account`), the Share dialog works on invitations kept in memory.
   const storage =
