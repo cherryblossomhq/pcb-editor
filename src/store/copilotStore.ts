@@ -2,7 +2,7 @@ import { create } from "zustand"
 import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, checkPlan, loosePartRefs, planningSession, type ProposedPlan } from "../ai/cleanupAi"
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
-import { agentSource, chosenAgent, useAgents } from "../ai/agents"
+import { agentChoice, agentSource, chosenAgent, useAgents } from "../ai/agents"
 import { runAgent } from "../ai/agentRun"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
@@ -244,8 +244,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const { settings } = useUi.getState()
       const agent = chosenAgent(settings.agent, useAgents.getState().agents)
       const onEvent = (e: CopilotEvent) => apply(chatId, e)
-      const model = agent?.models.find((m) => m.id === settings.agentModels[agent.id])?.id
-      if (agent) void runAgent(text, { agent: agent.id, model, signal: controller.signal, onEvent, chat: chatId, mode, attachments })
+      if (agent) void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, mode, attachments })
       else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, mode, attachments })
     },
     startCleanup: (projectId) => {

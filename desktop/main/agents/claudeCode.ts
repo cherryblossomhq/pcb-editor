@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { AgentContent, AgentInfo } from "../../../src/ai/agents"
+import type { AgentContent, AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
 import { ask, endCommand, onLines, startCommand } from "./process"
-import { firstLine, lastLines, missing, type AgentDriver, type AgentRun } from "./types"
+import { firstLine, lastLines, missing, namedEfforts, type AgentDriver, type AgentRun } from "./types"
 
 // Claude Code, the user's own `claude`, on their Claude plan or API key. One process a request
 // (`claude -p` with stream-json in and out, which is what Anthropic's Agent SDK runs too), carrying
@@ -16,12 +16,90 @@ const OUR_TOOLS = `mcp__${BRIDGE_SERVER}__`
 /** Claude Code's own tools the agent keeps: the web, for datasheets and pinouts. */
 const OWN_TOOLS = ["WebSearch", "WebFetch"]
 
-const MODELS = [
+/** The models an older Claude Code, which doesn't list its own, takes by alias. */
+const ALIASES: AgentModel[] = [
   { id: "default", name: "Default" },
   { id: "opus", name: "Opus" },
   { id: "sonnet", name: "Sonnet" },
   { id: "haiku", name: "Haiku" },
 ]
+
+const FAST = "Faster answers from the same model, at a higher price on your Claude plan."
+
+/** A model as Claude Code lists it in its `initialize` answer. */
+interface ListedModel {
+  value?: string
+  displayName?: string
+  description?: string
+  supportsEffort?: boolean
+  supportedEffortLevels?: string[]
+  supportsFastMode?: boolean
+}
+
+interface Initialized {
+  models?: ListedModel[]
+  account?: { subscriptionType?: string }
+}
+
+/** The flags every start of Claude Code here has: only Sakura's tools and the web, none of the user's MCP servers, hooks or settings made for coding. */
+const QUIET = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
+
+/**
+ * What Claude Code says about itself when a client starts it (its models for this account, with
+ * their efforts and fast mode, and the plan), as Anthropic's Agent SDK asks it; null from a Claude
+ * Code too old to say. Nothing is sent to a model and no session is kept.
+ */
+function initialize(command: string, env: NodeJS.ProcessEnv, cwd: string): Promise<Initialized | null> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof startCommand>
+    try {
+      child = startCommand(command, [...QUIET, "--tools", "", "--settings", JSON.stringify({ disableAllHooks: true }), "--no-session-persistence"], { cwd, env })
+    } catch {
+      return resolve(null)
+    }
+    let settled = false
+    const done = (value: Initialized | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      endCommand(child, 500)
+      resolve(value)
+    }
+    const timer = setTimeout(() => done(null), 15_000)
+    onLines(child.stdout, (raw) => {
+      try {
+        const line = JSON.parse(raw) as { type?: string; response?: { subtype?: string; request_id?: string; response?: Initialized } }
+        if (line.type === "control_response" && line.response?.request_id === "models") done(line.response.subtype === "success" ? (line.response.response ?? null) : null)
+      } catch {
+        // Not a line of stream-json.
+      }
+    })
+    child.on("error", () => done(null))
+    child.on("close", () => done(null))
+    child.stdin.on("error", () => {})
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`)
+  })
+}
+
+/** Claude Code's models for the picker: its aliases for the current ones (Default first), then the older ones it names in full. */
+export function listedModels(listed: ListedModel[] | undefined): AgentModel[] {
+  const seen = new Set<string>()
+  return (listed ?? []).flatMap((m): AgentModel[] => {
+    if (typeof m.value !== "string" || !m.value || seen.has(m.value)) return []
+    seen.add(m.value)
+    const levels = m.supportsEffort && Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.filter((l): l is string => typeof l === "string") : []
+    return [
+      {
+        id: m.value,
+        name: m.value === "default" ? "Default" : m.displayName || m.value,
+        ...(typeof m.description === "string" && m.description && { description: m.description }),
+        ...(m.value.startsWith("claude-") && { legacy: true }),
+        ...(levels.length && { efforts: namedEfforts(levels.map((id) => ({ id }))) }),
+        ...(m.supportsFastMode && { fast: FAST }),
+      },
+    ]
+  })
+}
 
 interface Block {
   type: string
@@ -83,9 +161,11 @@ export const claudeCode: AgentDriver = {
     if (!command) return missing(this)
     const version = await ask(command, ["--version"], env, cwd)
     if (!version || version.code !== 0) return { id: this.id, name: this.name, status: "error", detail: `\`${command} --version\` failed. Reinstall Claude Code.`, models: [] }
-    const base = { id: this.id, name: this.name, models: MODELS }
-    const detail = firstLine(version.out).replace(/\s*\(Claude Code\)\s*$/, "")
-    const auth = await ask(command, ["auth", "status", "--json"], env, cwd)
+    const [auth, init] = await Promise.all([ask(command, ["auth", "status", "--json"], env, cwd), initialize(command, env, cwd)])
+    const listed = listedModels(init?.models)
+    const base = { id: this.id, name: this.name, models: listed.length ? listed : ALIASES, customModels: "A model's alias or full name, such as claude-opus-4-6" }
+    const plan = init?.account?.subscriptionType
+    const detail = firstLine(version.out).replace(/\s*\(Claude Code\)\s*$/, "") + (typeof plan === "string" && plan ? ` · ${plan}` : "")
     try {
       const status = JSON.parse(auth?.out ?? "") as { loggedIn?: unknown }
       if (status.loggedIn === false) return { ...base, status: "signed_out", detail: "Open a terminal, run `claude` and sign in with your Claude account, then look again." }
@@ -113,16 +193,10 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
   await writeFile(mcp, JSON.stringify({ mcpServers: { [BRIDGE_SERVER]: { type: "http", url: run.mcpUrl } } }))
   const session = run.session ?? randomUUID()
   const args = [
-    "-p",
-    "--input-format",
-    "stream-json",
-    "--output-format",
-    "stream-json",
-    "--verbose",
+    ...QUIET,
     "--include-partial-messages",
     "--mcp-config",
     mcp,
-    "--strict-mcp-config",
     "--tools",
     OWN_TOOLS.join(","),
     "--allowedTools",
@@ -130,12 +204,14 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
     "--permission-mode",
     "dontAsk",
     // The user's hooks are for coding (a session start that says "this is a greenfield project").
+    // Fast mode is the picker's, on or off, whatever the user's own settings say.
     "--settings",
-    JSON.stringify({ disableAllHooks: true }),
+    JSON.stringify({ disableAllHooks: true, ...(request.fast !== undefined && { fastMode: request.fast }) }),
     "--append-system-prompt-file",
     instructions,
     ...(run.session ? ["--resume", session] : ["--session-id", session]),
     ...(request.model && request.model !== "default" ? ["--model", request.model] : []),
+    ...(request.effort ? ["--effort", request.effort] : []),
   ]
   if (signal.aborted) return "ok"
   const child = startCommand(run.command, args, { cwd: run.cwd, env: run.env })
@@ -145,8 +221,9 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
   /** Messages whose text came as it was written; a message that didn't stream says it whole. */
   const streamed = new Set<string>()
   let current: string | null = null
-  /** A text block ended: the next one starts a new paragraph. */
+  /** A block ended after some text: the next text starts a new paragraph. */
   let paragraph = false
+  let wrote = false
   const own = new Map<string, string>()
 
   const stop = () => endCommand(child)
@@ -155,8 +232,9 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
 
   const text = (delta: string) => {
     if (!delta) return
-    if (paragraph) run.emit({ type: "text", delta: "\n\n" })
+    if (paragraph && wrote) run.emit({ type: "text", delta: "\n\n" })
     paragraph = false
+    wrote = true
     run.emit({ type: "text", delta })
   }
 

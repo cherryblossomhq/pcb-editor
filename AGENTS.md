@@ -292,7 +292,17 @@ npm run dist           # installers for this OS in desktop/release/
   Qwen Code and Goose speak the Agent Client Protocol (`acp.ts`: no files or
   terminal granted, a permission granted only to our tools and the web, the
   instructions in a session's first message, which the protocol has no system
-  prompt for, `session/load` with its replayed history hidden). Each request
+  prompt for, `session/load` with its replayed history hidden). Each driver
+  also says what the picker offers, as the agent itself reports it: Claude
+  Code its models for the account, with their efforts and fast mode, from the
+  `initialize` control request Anthropic's Agent SDK sends (run with no
+  session kept; `--effort` and `fastMode` in `--settings` on a request), Codex
+  its `model/list` with each model's efforts, default effort and fast tier
+  (`effort` and `serviceTierForTurn` on `turn/start`), and an ACP agent the
+  `model` and `thought_level` config options of its session
+  (`session/set_config_option`, or the older `session/set_model`), kept in
+  `agents/models.json` for the next time the picker opens; OpenCode's are
+  listed before its first session by `opencode models --verbose`. Each request
   gets an MCP server of its own (`bridge.ts`: 127.0.0.1, a random port, a
   secret path per request, `allowedRequest` as the public server's), or the
   same through `mcp/agentStdio.ts` for an ACP agent without HTTP MCP; its
@@ -2043,8 +2053,15 @@ and a viewer's refused edit.
 - **Agents in the panel** (`ai/agents.ts`, `ai/agentRun.ts`): a host with an
   `agents` source (the desktop app) lets the panel run a coding agent of the
   user's own instead of Sakura, picked in the composer's agent menu
-  (`panels/AgentPicker.tsx`, with its models; `Settings.agent` and
-  `agentModels`, the first ready agent when none is picked). The agent runs
+  (`panels/AgentPicker.tsx`, as T3 Code picks them: the agents down the side,
+  the shown one's models searched and grouped by maker and age, a model it
+  doesn't list typed in by name for an agent that takes one, and beside the
+  menu the model's reasoning effort and fast mode where it has them;
+  `Settings.agent`, `agentModels`, `agentEfforts`, `agentFast` and
+  `agentCustomModels`, the first ready agent when none is picked).
+  `agentChoice` turns those into the request's `model`, `effort` and `fast`,
+  sending only what the user picked, so the agent's own defaults stand for
+  the rest. The agent runs
   the conversation on its maker's model and the user's plan; Sakura's tools are
   its hands: `runAgent` hands the host the request (the message, its
   attachments and Ask's rule as content blocks, `agentInstructions`: who it is

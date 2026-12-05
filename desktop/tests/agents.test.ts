@@ -4,11 +4,11 @@ import path from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
-import type { AgentEvent, AgentRequest } from "../../src/ai/agents"
-import { acpAgents } from "../main/agents/acp"
+import type { AgentEvent, AgentModel, AgentRequest } from "../../src/ai/agents"
+import { acpAgents, openCodeModels, sessionModels } from "../main/agents/acp"
 import { AgentBridge } from "../main/agents/bridge"
-import { claudeCode } from "../main/agents/claudeCode"
-import { codex } from "../main/agents/codex"
+import { claudeCode, listedModels } from "../main/agents/claudeCode"
+import { codex, codexModel } from "../main/agents/codex"
 import { checkRequest } from "../main/agents/manager"
 import type { AgentDriver, AgentRun } from "../main/agents/types"
 
@@ -65,6 +65,9 @@ describe("a request from a window", () => {
     expect(checkRequest({ ...request, chat: "" })).toBe("No chat.")
     expect(checkRequest({ ...request, content: [{ type: "image", mediaType: "image/gif", base64: "" }] })).toBe("Bad message.")
     expect(checkRequest({ ...request, tools: [{ name: "x" }] })).toBe("Bad tools.")
+    expect(checkRequest({ ...request, effort: "high", fast: true })).toEqual({ ...request, effort: "high", fast: true })
+    expect(checkRequest({ ...request, effort: 3 })).toBe("Bad effort.")
+    expect(checkRequest({ ...request, fast: "yes" })).toBe("Bad fast mode.")
     expect(checkRequest(null)).toBe("No request.")
   })
 })
@@ -114,6 +117,7 @@ async function logOf(name: string): Promise<any[]> {
 async function run(driver: AgentDriver, command: string, session: string | null, extra: Partial<AgentRequest> = {}) {
   const events: AgentEvent[] = []
   const sessions: (string | null)[] = []
+  const models: AgentModel[][] = []
   const controller = new AbortController()
   const agentRun: AgentRun = {
     request: { ...request, agent: driver.id, ...extra },
@@ -125,13 +129,14 @@ async function run(driver: AgentDriver, command: string, session: string | null,
     mcpStdio: { command: "/app/electron", args: ["/app/agent-mcp-stdio.cjs"], env: { ELECTRON_RUN_AS_NODE: "1", CB_AGENT_MCP_URL: "http://127.0.0.1:1/s/secret" } },
     session,
     setSession: (id) => sessions.push(id),
+    setModels: (list) => models.push(list),
     signal: controller.signal,
     emit: (event) => events.push(event),
     appVersion: "0.0.0-test",
   }
   await driver.run(agentRun)
   const text = events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")
-  return { events, sessions, text, others: events.filter((e) => e.type !== "text") }
+  return { events, sessions, models, text, others: events.filter((e) => e.type !== "text") }
 }
 
 beforeAll(async () => {
@@ -165,7 +170,7 @@ process.stdin.on("end", () => process.exit(0))
 
   test("streams the answer, shows its own tools and none of Sakura's, and keeps the chat's session", async () => {
     const claude = await standIn("claude", body)
-    const { text, others, sessions } = await run(claudeCode, claude, null, { model: "sonnet" })
+    const { text, others, sessions } = await run(claudeCode, claude, null, { model: "sonnet", effort: "xhigh", fast: true })
     expect(text).toBe("Looking\n\nThree parts.")
     expect(others).toEqual([
       { type: "tool_start", id: "w1", name: "WebSearch", label: 'Searching the web for "NE555 pinout"' },
@@ -175,7 +180,9 @@ process.stdin.on("end", () => process.exit(0))
     const args: string[] = first.argv
     const session = args[args.indexOf("--session-id") + 1]
     expect(sessions).toEqual([session])
-    expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--permission-mode", "dontAsk", "--tools", "WebSearch,WebFetch", "--model", "sonnet"]))
+    expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--permission-mode", "dontAsk", "--tools", "WebSearch,WebFetch", "--model", "sonnet", "--effort", "xhigh"]))
+    // Fast mode is the picker's, whatever the user's own settings say; hooks stay off.
+    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toEqual({ disableAllHooks: true, fastMode: true })
     expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__cherry-blossom__*,WebSearch,WebFetch")
     const mcp = JSON.parse(await readFile(args[args.indexOf("--mcp-config") + 1], "utf8"))
     expect(mcp).toEqual({ mcpServers: { "cherry-blossom": { type: "http", url: "http://127.0.0.1:1/s/secret" } } })
@@ -187,7 +194,12 @@ process.stdin.on("end", () => process.exit(0))
     const claude = await standIn("claude-resume", body)
     const resumed = await run(claudeCode, claude, "s-1")
     expect(resumed.text).toBe("Looking\n\nThree parts.")
-    expect((await logOf("claude-resume"))[0].argv).toEqual(expect.arrayContaining(["--resume", "s-1"]))
+    const resumedArgs: string[] = (await logOf("claude-resume"))[0].argv
+    expect(resumedArgs).toEqual(expect.arrayContaining(["--resume", "s-1"]))
+    // Nothing picked: Claude Code's own model, effort and fast mode.
+    expect(resumedArgs).not.toContain("--effort")
+    expect(resumedArgs).not.toContain("--model")
+    expect(JSON.parse(resumedArgs[resumedArgs.indexOf("--settings") + 1])).toEqual({ disableAllHooks: true })
 
     const lost = await standIn("claude-lost", body)
     const again = await run(claudeCode, lost, "lost")
@@ -196,6 +208,45 @@ process.stdin.on("end", () => process.exit(0))
     expect(again.sessions[0]).toBeNull()
     const argvs = (await logOf("claude-lost")).filter((l) => l.argv).map((l) => l.argv as string[])
     expect(argvs[1]).toContain("--session-id")
+  })
+
+  test("lists the models Claude Code has for the account, with their efforts and fast mode, and the plan", async () => {
+    const claude = await standIn(
+      "claude-detect",
+      `
+const argv = process.argv.slice(2)
+if (argv[0] === "--version") { process.stdout.write("2.1.336 (Claude Code)\\n"); process.exit(0) }
+if (argv[0] === "auth") { process.stdout.write(JSON.stringify({ loggedIn: true }) + "\\n"); process.exit(0) }
+const levels = ["low", "medium", "high", "xhigh", "max"]
+on((m) => {
+  if (m.type !== "control_request" || m.request.subtype !== "initialize") return
+  out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {
+    account: { subscriptionType: "Claude Max" },
+    models: [
+      { value: "default", displayName: "Default (recommended)", description: "Opus 5.5 · Best for everyday, complex tasks", supportsEffort: true, supportedEffortLevels: levels, supportsFastMode: true },
+      { value: "sonnet", displayName: "Sonnet 5.5", description: "Most efficient for simpler tasks", supportsEffort: true, supportedEffortLevels: levels },
+      { value: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5", description: "Fastest for quick answers" },
+    ],
+  } } })
+})
+`,
+    )
+    const info = await claudeCode.detect(claude, process.env, dir)
+    expect(info).toMatchObject({ status: "ready", detail: "Version 2.1.336 · Claude Max", customModels: expect.any(String) })
+    expect(info.models.map((m) => [m.id, m.name, !!m.legacy, m.efforts?.map((e) => e.id).join(","), !!m.fast])).toEqual([
+      ["default", "Default", false, "low,medium,high,xhigh,max", true],
+      ["sonnet", "Sonnet 5.5", false, "low,medium,high,xhigh,max", false],
+      ["claude-haiku-4-5-20251001", "Haiku 4.5", true, undefined, false],
+    ])
+    expect(info.models[0].efforts?.find((e) => e.id === "xhigh")?.name).toBe("Extra high")
+    // Asked as the Agent SDK asks, with nothing of the user's coding setup and no session kept.
+    const asked = (await logOf("claude-detect")).find((l) => l.argv && l.argv.includes("--input-format"))?.argv as string[]
+    expect(asked).toEqual(expect.arrayContaining(["--strict-mcp-config", "--no-session-persistence", "--tools", ""]))
+  })
+
+  test("falls back to its aliases when Claude Code doesn't list its models", () => {
+    expect(listedModels(undefined)).toEqual([])
+    expect(listedModels([{ value: "opus" }, { value: "opus" }, { displayName: "no value" }] as never)).toEqual([{ id: "opus", name: "opus" }])
   })
 
   test("says why a request failed", async () => {
@@ -233,7 +284,7 @@ on((m) => {
 })
 `,
     )
-    const { text, others, sessions } = await run(codex, bin, "gone", { model: "gpt-6-luna", content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
+    const { text, others, sessions } = await run(codex, bin, "gone", { model: "gpt-6-luna", effort: "xhigh", fast: false, content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Reading the design.\n\nThree parts.")
     expect(others).toEqual([
       { type: "tool_start", id: "w1", name: "webSearch", label: 'Searching the web for "NE555"' },
@@ -248,10 +299,34 @@ on((m) => {
     expect(start.config["features.shell_tool"]).toBe(false)
     expect(start.config["mcp_servers.my-github.enabled"]).toBe(false)
     const turn = log.find((l) => l.method === "turn/start").params
+    // The effort picked, and the standard speed for this turn: fast mode was turned off.
+    expect(turn).toMatchObject({ model: "gpt-6-luna", effort: "xhigh", serviceTierForTurn: "default" })
     expect(turn.input).toEqual([
       { type: "text", text: "Count.", text_elements: [] },
       { type: "image", url: "data:image/png;base64,AAAA" },
     ])
+  })
+
+  test("lists a model with its efforts, its default one and its fast tier", () => {
+    const model = codexModel({
+      id: "gpt-6-luna",
+      displayName: "GPT-6-Luna",
+      description: "Fast and affordable model for easier tasks.",
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: [
+        { reasoningEffort: "low", description: "Fast responses" },
+        { reasoningEffort: "medium", description: "Balanced" },
+        { reasoningEffort: "turbo", description: "A level the app doesn't know" },
+      ],
+      serviceTiers: [{ id: "fast", name: "Fast", description: "1.5x faster, uses 2x your plan's limits." }],
+    })
+    expect(model).toMatchObject({ id: "gpt-6-luna", name: "GPT-6-Luna", defaultEffort: "medium", fast: "1.5x faster, uses 2x your plan's limits." })
+    expect(model.efforts).toEqual([
+      { id: "low", name: "Low", description: expect.any(String) },
+      { id: "medium", name: "Medium", description: expect.any(String) },
+      { id: "turbo", name: "Turbo", description: "A level the app doesn't know" },
+    ])
+    expect(codexModel({ id: "gpt-5.6-luna", description: "Legacy fast model for simpler tasks." })).toEqual({ id: "gpt-5.6-luna", name: "gpt-5.6-luna", description: "Legacy fast model for simpler tasks.", legacy: true })
   })
 
   test("says why a turn failed", async () => {
@@ -331,6 +406,76 @@ on((m) => {
     ])
     expect(log.find((l) => l.id === 101).result).toEqual({ outcome: { outcome: "selected", optionId: "no" } })
     expect(log.find((l) => l.id === 102).result).toEqual({ outcome: { outcome: "selected", optionId: "yes" } })
+  })
+
+  test("learns the session's models and efforts, and sets the ones picked", async () => {
+    const bin = await standIn(
+      "opencode-models",
+      `
+const models = { id: "model", name: "Model", category: "model", type: "select", currentValue: "opencode/big-pickle", options: [
+  { value: "opencode/big-pickle", name: "OpenCode/Big Pickle" },
+  { value: "openrouter/aion-labs/aion-3.5", name: "OpenRouter/Aion 3.5", description: "A model" },
+] }
+const thought = { id: "effort", name: "Thinking", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] }
+on((m) => {
+  if (m.method === "initialize") out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } } })
+  else if (m.method === "session/new") out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s-2", configOptions: [models, thought] } })
+  else if (m.method === "session/set_config_option") {
+    if (m.params.value === "nope/nothing") return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Unknown model" } })
+    out({ jsonrpc: "2.0", id: m.id, result: { configOptions: [{ ...models, currentValue: m.params.configId === "model" ? m.params.value : models.currentValue }, thought] } })
+  } else if (m.method === "session/prompt") out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } })
+})
+`,
+    )
+    const { models, others } = await run(opencode, bin, null, { model: "openrouter/aion-labs/aion-3.5", effort: "high" })
+    expect(others).toEqual([])
+    expect(models).toHaveLength(1)
+    expect(models[0].map((m) => [m.id, m.name, m.group])).toEqual([
+      ["default", "Default", undefined],
+      ["opencode/big-pickle", "Big Pickle", "OpenCode"],
+      ["openrouter/aion-labs/aion-3.5", "Aion 3.5", "OpenRouter"],
+    ])
+    expect(models[0][0].description).toBe("OpenCode/Big Pickle, as set in OpenCode")
+    expect(models[0][1]).toMatchObject({ defaultEffort: "medium", efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }] })
+    const sets = (await logOf("opencode-models")).filter((l) => l.method === "session/set_config_option").map((l) => l.params)
+    expect(sets).toEqual([
+      { sessionId: "s-2", configId: "model", value: "openrouter/aion-labs/aion-3.5" },
+      { sessionId: "s-2", configId: "effort", value: "high" },
+    ])
+
+    // A model it refuses is said, and nothing is sent to the model it would run instead.
+    const refused = await run(opencode, bin, null, { model: "nope/nothing" })
+    expect(refused.others).toEqual([{ type: "error", message: "OpenCode: it didn't take the model nope/nothing: Unknown model" }])
+    expect((await logOf("opencode-models")).filter((l) => l.method === "session/prompt")).toHaveLength(1)
+  })
+
+  test("reads the older unstable model list, and OpenCode's own list of models", () => {
+    expect(sessionModels({ models: { availableModels: [{ modelId: "gemini-pro", name: "Gemini Pro" }], currentModelId: "gemini-pro" } }, "Gemini CLI")).toEqual([
+      { id: "default", name: "Default", description: "Gemini Pro, as set in Gemini CLI" },
+      { id: "gemini-pro", name: "Gemini Pro" },
+    ])
+    expect(sessionModels({}, "Goose")).toEqual([])
+    const out = `opencode/big-pickle
+{
+  "id": "big-pickle",
+  "providerID": "opencode",
+  "name": "Big Pickle",
+  "status": "active"
+}
+github-copilot/old-model
+{
+  "name": "Old Model",
+  "status": "deprecated"
+}
+openrouter/broken
+{ not json
+`
+    expect(openCodeModels(out)).toEqual([
+      { id: "default", name: "Default", description: "As set in OpenCode" },
+      { id: "opencode/big-pickle", name: "Big Pickle", group: "OpenCode" },
+      { id: "github-copilot/old-model", name: "Old Model", group: "GitHub Copilot", legacy: true },
+      { id: "openrouter/broken", name: "broken", group: "OpenRouter" },
+    ])
   })
 
   test("carries a session on without showing its history again", async () => {

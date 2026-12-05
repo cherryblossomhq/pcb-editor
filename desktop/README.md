@@ -36,9 +36,16 @@ the menu beside Send. The app finds the agents installed on your computer:
 
 | Agent | Needs | Models |
 |---|---|---|
-| Claude Code | `claude`, signed in with your Claude plan or an API key | Default, Opus, Sonnet, Haiku |
-| Codex | `codex`, signed in with ChatGPT or an API key | Your account's models |
-| Gemini CLI, OpenCode, Qwen Code, Goose | The agent's command, signed in; listed only when installed | The agent's default |
+| Claude Code | `claude`, signed in with your Claude plan or an API key | Your account's models, with their effort and fast mode |
+| Codex | `codex`, signed in with ChatGPT or an API key | Your account's models, with their effort and fast mode |
+| OpenCode | `opencode`, signed in; listed only when installed | Every model of every provider you've set up |
+| Gemini CLI, Qwen Code, Goose | The agent's command, signed in; listed only when installed | The models the agent offers, once it has answered a message |
+
+The menu lists the agents on the left and the picked one's models on the
+right, searchable. Type a model's name the agent doesn't list (a preview
+model, say) and press Enter to run it; it's kept under **Your models**. Beside
+the menu, the brain button sets how long the model thinks before it answers
+(its reasoning effort) and turns its fast mode on or off, where it has them.
 
 An agent that isn't installed or signed in says how to fix it, with the
 command to copy; **Look again** in the menu finds it once it's ready.

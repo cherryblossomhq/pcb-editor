@@ -83,6 +83,8 @@ export interface AgentRunOptions {
   /** The agent's id (`AgentInfo.id`). */
   agent: string
   model?: string
+  effort?: string
+  fast?: boolean
   signal: AbortSignal
   onEvent: (e: CopilotEvent) => void
   /** The chat the request belongs to: the agent carries on its session for it. */
@@ -97,7 +99,7 @@ const nativeName = (name: string) => (/search/i.test(name) ? "web_search" : /fet
 const errorResult = (text: string): AgentToolResult => ({ content: [{ type: "text", text: `Error: ${text}` }], isError: true })
 
 /** Send one message to an agent and let it work until it is done, fails or is stopped. */
-export async function runAgent(prompt: string, { agent, model, signal, onEvent, chat, mode = "agent", attachments = [] }: AgentRunOptions): Promise<void> {
+export async function runAgent(prompt: string, { agent, model, effort, fast, signal, onEvent, chat, mode = "agent", attachments = [] }: AgentRunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const source = agentSource()
   const project = useProjectStore.getState().project
@@ -172,7 +174,7 @@ export async function runAgent(prompt: string, { agent, model, signal, onEvent, 
   let stopReason: string | null = null
   try {
     await source.run(
-      { agent, ...(model && { model }), chat, content: messageContent(prompt, attachments, mode), instructions: agentInstructions(project), tools },
+      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), chat, content: messageContent(prompt, attachments, mode), instructions: agentInstructions(project), tools },
       {
         signal,
         callTool,

@@ -57,6 +57,12 @@ export interface Settings {
   agent: string | null
   /** The model picked for each agent, by its id; the agent's own default when absent. */
   agentModels: Record<string, string>
+  /** The reasoning effort picked for each agent's model, by `agentModelKey`; the model's default when absent. */
+  agentEfforts: Record<string, string>
+  /** Fast mode, per agent, for the models of it that have one. */
+  agentFast: Record<string, boolean>
+  /** Models the user typed in for each agent, which it doesn't list: newest first. */
+  agentCustomModels: Record<string, string[]>
   /** Unit lengths are shown and typed in across the Inspector; documents always store millimetres. */
   units: LengthUnit
   /** How the dashboard lists the projects: cards with a board preview, or rows. */
@@ -92,6 +98,9 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: "agent",
   agent: null,
   agentModels: {},
+  agentEfforts: {},
+  agentFast: {},
+  agentCustomModels: {},
   units: "mm",
   projectsView: "grid",
   copilotWidth: COPILOT_WIDTH.initial,
@@ -113,6 +122,9 @@ export function loadSettings(): Settings {
     mode: oneOf(stored?.mode, COPILOT_MODES, DEFAULT_SETTINGS.mode),
     agent: typeof stored?.agent === "string" && stored.agent ? stored.agent : null,
     agentModels: stringsOf(stored?.agentModels),
+    agentEfforts: stringsOf(stored?.agentEfforts),
+    agentFast: booleansOf(stored?.agentFast),
+    agentCustomModels: stringListsOf(stored?.agentCustomModels),
     units: stored?.units === "mil" ? "mil" : "mm",
     projectsView: stored?.projectsView === "list" ? "list" : "grid",
     copilotWidth: typeof stored?.copilotWidth === "number" && Number.isFinite(stored.copilotWidth) ? clampCopilotWidth(stored.copilotWidth) : COPILOT_WIDTH.initial,
@@ -130,6 +142,21 @@ export function loadSettings(): Settings {
 function stringsOf(v: unknown): Record<string, string> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {}
   return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]))
+}
+
+function booleansOf(v: unknown): Record<string, boolean> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {}
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === "boolean"))
+}
+
+function stringListsOf(v: unknown): Record<string, string[]> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {}
+  return Object.fromEntries(
+    Object.entries(v).flatMap(([key, list]) => {
+      const names = Array.isArray(list) ? list.filter((n): n is string => typeof n === "string" && !!n.trim()) : []
+      return names.length ? [[key, names]] : []
+    }),
+  )
 }
 
 function effortsOf(v: unknown): Record<string, ReasoningEffort> {
