@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentInfo, AgentRequest } from "../../../src/ai/agents"
+import type { AgentEffort, AgentEvent, AgentInfo, AgentModel, AgentRequest } from "../../../src/ai/agents"
 
 // What every agent the app can run implements: how it is found on the computer, and how one request
 // to it runs. Each turns its own protocol (Claude Code's stream-json, Codex's app server, the Agent
@@ -22,6 +22,8 @@ export interface AgentRun {
   session: string | null
   /** Keep the agent's session for this chat, for the next request to carry on. */
   setSession(id: string | null): void
+  /** The models the agent said it has, for one that says so only in a session (the Agent Client Protocol's): the picker lists them from then on. */
+  setModels?(models: AgentModel[]): void
   signal: AbortSignal
   emit(event: AgentEvent): void
   appVersion: string
@@ -61,4 +63,24 @@ export const firstLine = (text: string, max = 200) => text.trim().split("\n")[0]
 export const lastLines = (text: string, max = 600) => {
   const t = text.trim()
   return t.length > max ? `…${t.slice(-max)}` : t
+}
+
+const EFFORT_NAMES: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" }
+
+const EFFORT_HINTS: Record<string, string> = {
+  none: "Answers without thinking first.",
+  minimal: "Thinks as little as it can. Quickest.",
+  low: "Thinks briefly. Quick, for questions and small edits.",
+  medium: "Thinks before each step. Right for most edits.",
+  high: "Thinks longer. For building circuits, layout and routing.",
+  xhigh: "Thinks longer still, for the hardest boards.",
+  max: "Thinks as long as it needs. Slowest, and uses the most of your plan.",
+}
+
+/** Effort levels by the agent's ids, named and described alike for every agent; the agent's own description for a level we don't know. */
+export function namedEfforts(levels: { id: string; description?: string }[]): AgentEffort[] {
+  return levels.map(({ id, description }) => {
+    const said = EFFORT_HINTS[id] ?? description?.trim()
+    return { id, name: EFFORT_NAMES[id] ?? id.charAt(0).toUpperCase() + id.slice(1), ...(said && { description: said }) }
+  })
 }

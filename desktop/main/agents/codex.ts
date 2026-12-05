@@ -1,8 +1,8 @@
-import type { AgentInfo } from "../../../src/ai/agents"
+import type { AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
 import { RpcError, rpcPeer, within, type RpcPeer } from "./jsonRpc"
 import { ask, endCommand, startCommand } from "./process"
-import { firstLine, lastLines, missing, type AgentDriver, type AgentRun } from "./types"
+import { firstLine, lastLines, missing, namedEfforts, type AgentDriver, type AgentRun } from "./types"
 
 // Codex, the user's own `codex`, on their ChatGPT plan or API key, through its app server
 // (`codex app-server`, JSON-RPC over stdio, what OpenAI's own apps and T3 Code drive). One server
@@ -34,7 +34,21 @@ interface TurnError {
   additionalDetails?: string | null
 }
 
-type Model = { id: string; displayName: string; hidden: boolean; isDefault: boolean }
+/** A model as Codex's `model/list` gives it. */
+interface Model {
+  id: string
+  displayName?: string
+  description?: string
+  hidden?: boolean
+  isDefault?: boolean
+  defaultReasoningEffort?: string
+  supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[]
+  serviceTiers?: { id: string; name?: string; description?: string }[]
+}
+
+/** The service tier that is Codex's fast mode, and the one that is its standard speed. */
+const FAST_TIER = "fast"
+const STANDARD_TIER = "default"
 
 /** Start a Codex app server and say hello: its peer, ready for requests. */
 async function openServer(command: string, env: NodeJS.ProcessEnv, cwd: string, version: string) {
@@ -52,8 +66,8 @@ async function openServer(command: string, env: NodeJS.ProcessEnv, cwd: string, 
   return { child, peer, stderr: () => stderr, exited }
 }
 
-/** Codex's models for this account: the default first, hidden ones left out. */
-async function listModels(peer: RpcPeer): Promise<{ id: string; name: string }[]> {
+/** Codex's models for this account: the default first, hidden ones left out, with their efforts and fast tier. */
+async function listModels(peer: RpcPeer): Promise<AgentModel[]> {
   const models: Model[] = []
   let cursor: string | null = null
   for (let page = 0; page < 5; page++) {
@@ -63,9 +77,23 @@ async function listModels(peer: RpcPeer): Promise<{ id: string; name: string }[]
     if (!cursor) break
   }
   return models
-    .filter((m) => !m.hidden)
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
-    .map((m) => ({ id: m.id, name: m.displayName || m.id }))
+    .filter((m) => typeof m.id === "string" && m.id && !m.hidden)
+    .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+    .map(codexModel)
+}
+
+export function codexModel(m: Model): AgentModel {
+  const efforts = (m.supportedReasoningEfforts ?? []).filter((e) => typeof e?.reasoningEffort === "string" && e.reasoningEffort)
+  const fast = (m.serviceTiers ?? []).find((t) => t?.id === FAST_TIER)
+  return {
+    id: m.id,
+    name: m.displayName || m.id,
+    ...(m.description && { description: m.description }),
+    ...(/legacy/i.test(m.description ?? "") && { legacy: true }),
+    ...(efforts.length && { efforts: namedEfforts(efforts.map((e) => ({ id: e.reasoningEffort, description: e.description }))) }),
+    ...(efforts.length && m.defaultReasoningEffort && { defaultEffort: m.defaultReasoningEffort }),
+    ...(fast && { fast: fast.description?.trim() || "Faster answers from the same model, using more of your plan." }),
+  }
 }
 
 /** The thread's settings, the same on a new thread and one carried on. */
@@ -117,7 +145,7 @@ export const codex: AgentDriver = {
       const account: { account: unknown; requiresOpenaiAuth: boolean } = await within(server.peer.request("account/read", {}), 15_000, "Reading Codex's account")
       if (!account.account && account.requiresOpenaiAuth) return { id: this.id, name: this.name, status: "signed_out", detail: "Open a terminal, run `codex login` and sign in with your ChatGPT account, then look again.", models: [] }
       const models = await within(listModels(server.peer), 15_000, "Listing Codex's models").catch(() => [])
-      return { id: this.id, name: this.name, status: "ready", detail, models }
+      return { id: this.id, name: this.name, status: "ready", detail, models, customModels: "A model's id, such as gpt-5.5" }
     } catch (error) {
       return { id: this.id, name: this.name, status: "error", detail: `Codex's app server didn't start: ${(error as Error).message}`, models: [] }
     } finally {
@@ -236,7 +264,15 @@ export const codex: AgentDriver = {
       }
       if (signal.aborted) return
       const input = run.request.content.map((c) => (c.type === "text" ? { type: "text", text: c.text, text_elements: [] } : { type: "image", url: `data:${c.mediaType};base64,${c.base64}` }))
-      const turn: { turn: { id: string } } = await peer.request("turn/start", { threadId, input, ...(run.request.model && { model: run.request.model }) })
+      const { model, effort, fast } = run.request
+      const turn: { turn: { id: string } } = await peer.request("turn/start", {
+        threadId,
+        input,
+        ...(model && { model }),
+        ...(effort && { effort }),
+        // For this turn alone, so a thread carried on keeps the speed the picker says now.
+        ...(fast !== undefined && { serviceTierForTurn: fast ? FAST_TIER : STANDARD_TIER }),
+      })
       turnId = turn.turn.id
       if (signal.aborted) stop()
       await finished

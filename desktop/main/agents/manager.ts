@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { mkdir, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../../src/ai/agents"
+import type { AgentEvent, AgentInfo, AgentModel, AgentRequest, AgentToolResult } from "../../../src/ai/agents"
 import { acpAgents } from "./acp"
 import { AgentBridge } from "./bridge"
 import { claudeCode } from "./claudeCode"
@@ -13,7 +13,8 @@ import type { AgentDriver } from "./types"
 // to one of them at a time per window's turn. A request's tool calls come back to the window that
 // asked (`io.callTool`) and run there; its events go back the same way. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
-// chat forgets them.
+// chat forgets them. An agent that names its models only in a session (the Agent Client
+// Protocol's) has them kept from its last one (`models.json`), for the picker.
 
 export const DRIVERS: AgentDriver[] = [claudeCode, codex, ...acpAgents]
 
@@ -34,6 +35,8 @@ export function checkRequest(value: unknown): AgentRequest | string {
   if (typeof r.agent !== "string" || !DRIVERS.some((d) => d.id === r.agent)) return "Unknown agent."
   if (typeof r.chat !== "string" || !r.chat) return "No chat."
   if (r.model !== undefined && typeof r.model !== "string") return "Bad model."
+  if (r.effort !== undefined && typeof r.effort !== "string") return "Bad effort."
+  if (r.fast !== undefined && typeof r.fast !== "boolean") return "Bad fast mode."
   if (typeof r.instructions !== "string") return "No instructions."
   if (!Array.isArray(r.content) || !r.content.every((c) => (c?.type === "text" && typeof c.text === "string") || (c?.type === "image" && typeof c.base64 === "string" && (c.mediaType === "image/png" || c.mediaType === "image/jpeg"))))
     return "Bad message."
@@ -48,13 +51,16 @@ export class AgentManager {
   private listeners = new Set<(agents: AgentInfo[]) => void>()
   private turns = new Map<string, AbortController>()
   private sessions: Sessions
+  /** Models agents reported in their sessions, by agent. */
+  private learned: Record<string, AgentModel[]>
   private saving = Promise.resolve()
   private readonly root: string
 
   constructor(private readonly options: { userData: string; appVersion: string; stdioScript: string; electron: string }) {
     this.root = path.join(options.userData, "agents")
     mkdirSync(this.workspace, { recursive: true })
-    this.sessions = this.readSessions()
+    this.sessions = this.readJson<Sessions>("sessions.json")
+    this.learned = this.readJson<Record<string, AgentModel[]>>("models.json")
   }
 
   /** An empty folder of the app's own that agents work in: the project lives in the editor. */
@@ -62,24 +68,46 @@ export class AgentManager {
     return path.join(this.root, "workspace")
   }
 
-  private readSessions(): Sessions {
+  private readJson<T extends object>(name: string): T {
     try {
-      const value = JSON.parse(readFileSync(path.join(this.root, "sessions.json"), "utf8")) as unknown
-      return value && typeof value === "object" ? (value as Sessions) : {}
+      const value = JSON.parse(readFileSync(path.join(this.root, name), "utf8")) as unknown
+      return value && typeof value === "object" && !Array.isArray(value) ? (value as T) : ({} as T)
     } catch {
-      return {}
+      return {} as T
     }
   }
 
-  private saveSessions() {
-    const text = JSON.stringify(this.sessions)
-    const file = path.join(this.root, "sessions.json")
+  private saveJson(name: string, value: unknown) {
+    const text = JSON.stringify(value)
+    const file = path.join(this.root, name)
     this.saving = this.saving
       .then(async () => {
         await writeFile(`${file}.tmp`, text)
         await rename(`${file}.tmp`, file)
       })
-      .catch((error: unknown) => console.error("Couldn't save the agents' sessions", error))
+      .catch((error: unknown) => console.error(`Couldn't save the agents' ${name}`, error))
+  }
+
+  private saveSessions() {
+    this.saveJson("sessions.json", this.sessions)
+  }
+
+  /** An agent's models as its last session named them, which the picker then lists. */
+  private setModels(agent: string, models: AgentModel[]) {
+    if (JSON.stringify(this.learned[agent]) === JSON.stringify(models)) return
+    this.learned[agent] = models
+    this.saveJson("models.json", this.learned)
+    if (!this.agents) return
+    this.agents = this.withLearned(this.agents)
+    for (const listener of this.listeners) listener(this.agents)
+  }
+
+  /** The agents, with the models their sessions named for those that list none themselves. */
+  private withLearned(agents: AgentInfo[]): AgentInfo[] {
+    return agents.map((a) => {
+      const learned = this.learned[a.id]
+      return a.status === "ready" && !a.models.length && Array.isArray(learned) && learned.length ? { ...a, models: learned } : a
+    })
   }
 
   private setSession(chat: string, agent: string, id: string | null) {
@@ -107,7 +135,7 @@ export class AgentManager {
           driver.detect(findCommand(driver.command, env), env, this.workspace).catch((error: unknown): AgentInfo => ({ id: driver.id, name: driver.name, status: "error", detail: String((error as Error)?.message ?? error), models: [] })),
         ),
       )
-      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing"))
+      return this.withLearned(found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing")))
     })()
     this.detecting = detecting
     void detecting.then((agents) => {
@@ -154,6 +182,7 @@ export class AgentManager {
         mcpStdio: { command: this.options.electron, args: [this.options.stdioScript], env: { ELECTRON_RUN_AS_NODE: "1", CB_AGENT_MCP_URL: opened.url } },
         session: this.sessions[request.chat]?.[driver.id] ?? null,
         setSession: (id) => this.setSession(request.chat, driver.id, id),
+        setModels: (models) => this.setModels(driver.id, models),
         signal,
         emit: (event) => {
           if (!signal.aborted || event.type === "tool_end") io.emit(event)

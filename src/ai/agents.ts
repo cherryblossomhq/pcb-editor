@@ -23,7 +23,36 @@ export interface AgentInfo {
   /** A command that installs it, to copy. */
   installCommand?: string
   /** Models to pick from, the agent's own default first. Empty: the agent's default, with nothing to pick. */
-  models: { id: string; name: string }[]
+  models: AgentModel[]
+  /** The agent takes a model it doesn't list, by name: what to type, as a hint ("A model name, such as claude-opus-4-6"). */
+  customModels?: string
+}
+
+/** How long a model thinks before it answers, as its agent names the levels. */
+export interface AgentEffort {
+  /** As the agent takes it: "low", "xhigh". */
+  id: string
+  /** For the user: "Low", "Extra high". */
+  name: string
+  description?: string
+}
+
+/** A model an agent runs, with what can be set on it. */
+export interface AgentModel {
+  /** As the agent takes it: "opus", "gpt-6-luna", "openrouter/aion-labs/aion-3.5". */
+  id: string
+  name: string
+  description?: string
+  /** Who makes or serves it, for an agent that runs many makers' models (OpenCode): the picker groups by it. */
+  group?: string
+  /** An older model, listed after the current ones. */
+  legacy?: boolean
+  /** The reasoning efforts it takes, least first; none: nothing to set. */
+  efforts?: AgentEffort[]
+  /** The effort it runs at when none is picked, where the agent says; unknown: the agent's own choice. */
+  defaultEffort?: string
+  /** It has a fast mode (Claude Code's, Codex's fast tier): what that means, as a sentence. */
+  fast?: string
 }
 
 /** One of Sakura's tools as an agent is given it. */
@@ -44,8 +73,12 @@ export interface AgentToolResult {
 /** One request to an agent: the user's message, in the chat it belongs to. */
 export interface AgentRequest {
   agent: string
-  /** One of the agent's `models`; its default when absent. */
+  /** One of the agent's `models`, or a name the user typed (`customModels`); its default when absent. */
   model?: string
+  /** One of the model's `efforts`; the model's default when absent. */
+  effort?: string
+  /** Fast mode on or off, for a model that has one (`AgentModel.fast`); absent for one that hasn't. */
+  fast?: boolean
   /** The chat (`store/chats.ts`): the agent's own session for it carries on, so it remembers what was said. */
   chat: string
   /** The user's message, and what they attached. */
@@ -117,4 +150,51 @@ export const agentSource = () => source
 export function chosenAgent(picked: string | null, agents: AgentInfo[] | null): AgentInfo | null {
   if (!source || !agents?.length || picked === SAKURA_AGENT) return null
   return agents.find((a) => a.id === picked) ?? agents.find((a) => a.status === "ready") ?? agents[0]
+}
+
+/** The settings that pick an agent's model and what is set on it (`Settings`). */
+export interface AgentPicks {
+  agentModels: Record<string, string>
+  agentEfforts: Record<string, string>
+  agentFast: Record<string, boolean>
+  agentCustomModels: Record<string, string[]>
+}
+
+/** Where an effort picked for one of an agent's models is kept (`Settings.agentEfforts`). */
+export const agentModelKey = (agent: string, model: string) => `${agent}:${model}`
+
+/** What an agent runs, as the user picked it. */
+export interface AgentChoice {
+  /** The listed model it runs: the one picked, else the agent's default (its first). */
+  model?: AgentModel
+  /** A model the user typed in, which the agent doesn't list, run instead. */
+  custom?: string
+  /** The effort it runs at: the one picked, else the model's default where known. */
+  effort?: AgentEffort
+  /** Fast mode, for a model that has one; null for one that hasn't. */
+  fast: boolean | null
+  /** What goes in the request: only what the user picked, so the agent's own defaults stand for the rest. */
+  request: Pick<AgentRequest, "model" | "effort" | "fast">
+}
+
+export function agentChoice(agent: AgentInfo, picks: AgentPicks): AgentChoice {
+  const picked = picks.agentModels[agent.id]
+  const listed = agent.models.find((m) => m.id === picked)
+  const custom = !listed && picked && agent.customModels && picks.agentCustomModels[agent.id]?.includes(picked) ? picked : undefined
+  const model = custom ? undefined : (listed ?? agent.models[0])
+  const efforts = model?.efforts ?? []
+  const chosen = model ? efforts.find((e) => e.id === picks.agentEfforts[agentModelKey(agent.id, model.id)]) : undefined
+  const effort = chosen ?? efforts.find((e) => e.id === model?.defaultEffort)
+  const fast = model?.fast ? !!picks.agentFast[agent.id] : null
+  return {
+    ...(model && { model }),
+    ...(custom && { custom }),
+    ...(effort && { effort }),
+    fast,
+    request: {
+      ...((custom ?? listed?.id) && { model: custom ?? listed?.id }),
+      ...(chosen && { effort: chosen.id }),
+      ...(fast !== null && { fast }),
+    },
+  }
 }

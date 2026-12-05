@@ -1,8 +1,8 @@
-import type { AgentInfo } from "../../../src/ai/agents"
+import type { AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
 import { RpcError, rpcPeer, within } from "./jsonRpc"
 import { ask, endCommand, startCommand } from "./process"
-import { firstLine, lastLines, missing, type AgentDriver, type AgentRun } from "./types"
+import { firstLine, lastLines, missing, namedEfforts, type AgentDriver, type AgentRun } from "./types"
 
 // Every other agent, through the Agent Client Protocol (agentclientprotocol.com), the open protocol
 // Zed made for editors to run agents: JSON-RPC over the agent's stdio. One process a request,
@@ -17,6 +17,123 @@ interface AcpAgent {
   args: string[]
   installUrl: string
   installCommand?: string
+  /** Its models without opening a session, where it has a command for that; else they are learnt from the first session. */
+  listModels?(command: string, env: NodeJS.ProcessEnv, cwd: string): Promise<AgentModel[]>
+}
+
+/** The model the agent's own settings pick: nothing is set on the session. */
+export const AGENT_DEFAULT = "default"
+
+type SelectOption = { value?: unknown; name?: unknown; description?: unknown }
+/** A session setting the agent offers (`configOptions`): a list to pick from, its options alone or in groups. */
+type ConfigOption = { id?: unknown; name?: unknown; category?: unknown; type?: unknown; currentValue?: unknown; options?: (SelectOption & { group?: unknown; options?: SelectOption[] })[] }
+/** What `session/new` and `session/load` answer about the session's settings: config options, or the older unstable `models`. */
+export type SessionSettings = { configOptions?: ConfigOption[] | null; models?: { availableModels?: { modelId?: unknown; name?: unknown; description?: unknown }[]; currentModelId?: unknown } | null }
+
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined)
+
+/** A select option's choices, out of their groups. */
+function choices(option: ConfigOption): { value: string; name: string; description?: string; group?: string }[] {
+  return (option.options ?? []).flatMap((o) => {
+    const inGroup = Array.isArray(o.options) ? o.options.map((c) => ({ ...c, group: text(o.name) ?? text(o.group) })) : [o]
+    return inGroup.flatMap((c) => {
+      const value = text(c.value)
+      if (!value) return []
+      const description = text(c.description)
+      const group = "group" in c ? (c.group as string | undefined) : undefined
+      return [{ value, name: text(c.name) ?? value, ...(description && { description }), ...(group && { group }) }]
+    })
+  })
+}
+
+const optionOf = (settings: SessionSettings, category: string) =>
+  (settings.configOptions ?? []).find((o) => o && (o.category === category || o.id === category) && (o.type === undefined || o.type === "select") && typeof o.id === "string")
+
+/**
+ * The models a session offers, for the picker: the agent's own pick first, as Default, then every
+ * model, grouped by maker where its name says ("OpenRouter/Aion 3.5"), each with the session's
+ * reasoning levels (`thought_level`) where it has them. Empty when the session offers none.
+ */
+export function sessionModels(settings: SessionSettings, agentName: string): AgentModel[] {
+  const option = optionOf(settings, "model")
+  const thought = optionOf(settings, "thought_level")
+  const levels = thought ? choices(thought) : []
+  const efforts = levels.length ? namedEfforts(levels.map((l) => ({ id: l.value, description: l.description }))) : undefined
+  const defaultEffort = thought ? text(thought.currentValue) : undefined
+  const traits = { ...(efforts && { efforts }), ...(efforts && defaultEffort && { defaultEffort }) }
+  const listed: ReturnType<typeof choices> = option
+    ? choices(option)
+    : (settings.models?.availableModels ?? []).flatMap((m) => {
+        const value = text(m.modelId)
+        const description = text(m.description)
+        return value ? [{ value, name: text(m.name) ?? value, ...(description && { description }) }] : []
+      })
+  if (!listed.length) return []
+  const current = text(option ? option.currentValue : settings.models?.currentModelId)
+  const models = listed.map((c): AgentModel => {
+    const cut = !c.group && c.name.indexOf("/")
+    const group = c.group ?? (cut && cut > 0 ? c.name.slice(0, cut) : undefined)
+    const name = cut && cut > 0 ? c.name.slice(cut + 1) : c.name
+    return { id: c.value, name, ...(c.description && { description: c.description }), ...(group && { group }), ...traits }
+  })
+  const own = models.find((m) => m.id === current)
+  return [{ id: AGENT_DEFAULT, name: "Default", description: own ? `${own.group ? `${own.group}/` : ""}${own.name}, as set in ${agentName}` : `As set in ${agentName}`, ...traits }, ...models]
+}
+
+/** OpenCode's own names for the providers it serves models from, as its picker shows them. */
+const PROVIDERS: Record<string, string> = {
+  opencode: "OpenCode",
+  openrouter: "OpenRouter",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  google: "Google",
+  "google-vertex": "Google Vertex",
+  "github-copilot": "GitHub Copilot",
+  xai: "xAI",
+  deepseek: "DeepSeek",
+  groq: "Groq",
+  mistral: "Mistral",
+  "amazon-bedrock": "Amazon Bedrock",
+  azure: "Azure",
+  vercel: "Vercel",
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  togetherai: "Together AI",
+  fireworks: "Fireworks",
+  cerebras: "Cerebras",
+  huggingface: "Hugging Face",
+}
+
+const providerName = (id: string) => PROVIDERS[id] ?? id.split(/[-_]/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
+
+/**
+ * OpenCode's models from `opencode models --verbose`: each a `provider/model` line, then the model
+ * as indented JSON. A block that doesn't read keeps its id.
+ */
+export function openCodeModels(out: string): AgentModel[] {
+  const models: AgentModel[] = []
+  let id: string | null = null
+  let body: string[] = []
+  const flush = () => {
+    if (!id) return
+    const provider = id.slice(0, id.indexOf("/"))
+    let info: { name?: unknown; status?: unknown } = {}
+    try {
+      info = JSON.parse(body.join("\n")) as typeof info
+    } catch {
+      // The id alone.
+    }
+    models.push({ id, name: text(info.name) ?? id.slice(provider.length + 1), group: providerName(provider), ...(info.status === "deprecated" && { legacy: true }) })
+  }
+  for (const line of out.split(/\r?\n/)) {
+    if (/^[^\s{}[\]"]+\/\S+$/.test(line)) {
+      flush()
+      id = line
+      body = []
+    } else if (id) body.push(line)
+  }
+  flush()
+  return models.length ? [{ id: AGENT_DEFAULT, name: "Default", description: "As set in OpenCode" }, ...models] : []
 }
 
 const PROTOCOL = 1
@@ -57,9 +174,9 @@ function acpDriver(agent: AcpAgent): AgentDriver {
 
     async detect(command, env, cwd): Promise<AgentInfo> {
       if (!command) return missing(this)
-      const version = await ask(command, ["--version"], env, cwd)
+      const [version, models] = await Promise.all([ask(command, ["--version"], env, cwd), agent.listModels?.(command, env, cwd).catch(() => []) ?? []])
       if (!version || version.code !== 0) return { id: agent.id, name: agent.name, status: "error", detail: `\`${command} --version\` failed. Reinstall ${agent.name}.`, models: [] }
-      return { id: agent.id, name: agent.name, status: "ready", detail: `Version ${firstLine(version.out || version.err)}`, models: [] }
+      return { id: agent.id, name: agent.name, status: "ready", detail: `Version ${firstLine(version.out || version.err)}`, models, customModels: "A model's id, as the agent names it" }
     },
 
     async run(run: AgentRun) {
@@ -156,10 +273,11 @@ function acpDriver(agent: AcpAgent): AgentDriver {
           ? [{ type: "http", name: BRIDGE_SERVER, url: run.mcpUrl, headers: [] }]
           : [{ name: BRIDGE_SERVER, command: run.mcpStdio.command, args: run.mcpStdio.args, env: Object.entries(run.mcpStdio.env).map(([name, value]) => ({ name, value })) }]
         let fresh = false
+        let settings: SessionSettings = {}
         if (run.session && caps.loadSession) {
           loading = true
           try {
-            await within(peer.request("session/load", { sessionId: run.session, cwd: run.cwd, mcpServers }), START_MS, "Opening the chat's session")
+            settings = (await within(peer.request<SessionSettings | null>("session/load", { sessionId: run.session, cwd: run.cwd, mcpServers }), START_MS, "Opening the chat's session")) ?? {}
             sessionId = run.session
           } catch {
             run.setSession(null)
@@ -168,11 +286,17 @@ function acpDriver(agent: AcpAgent): AgentDriver {
           }
         }
         if (!sessionId) {
-          const created: { sessionId: string } = await within(peer.request("session/new", { cwd: run.cwd, mcpServers }), START_MS, "Starting a session")
+          const created: SessionSettings & { sessionId: string } = await within(peer.request("session/new", { cwd: run.cwd, mcpServers }), START_MS, "Starting a session")
           sessionId = created.sessionId
+          settings = created
           run.setSession(caps.loadSession ? sessionId : null)
           fresh = true
         }
+        const offered = sessionModels(settings, agent.name)
+        if (offered.length) run.setModels?.(offered)
+        if (signal.aborted) return
+        const problem = await applyPicks(peer, sessionId, settings, run.request)
+        if (problem) return report(`${agent.name}: ${problem}`)
         if (signal.aborted) return
         // The protocol has no system prompt: a session's first message carries the instructions.
         const prompt: unknown[] = fresh ? [{ type: "text", text: `[Cherry Blossom's instructions for this chat, not the user's words]\n\n${run.request.instructions}\n\n[The user's message follows.]` }] : []
@@ -198,9 +322,46 @@ function acpDriver(agent: AcpAgent): AgentDriver {
   }
 }
 
+/** Put the model and effort the user picked on the session; why not, when the agent refuses. */
+async function applyPicks(peer: ReturnType<typeof rpcPeer>, sessionId: string, settings: SessionSettings, request: AgentRun["request"]): Promise<string | null> {
+  let current = settings
+  const set = async (configId: string, value: string) => {
+    const answer = await peer.request<SessionSettings | null>("session/set_config_option", { sessionId, configId, value })
+    if (answer?.configOptions) current = answer
+  }
+  const model = request.model && request.model !== AGENT_DEFAULT ? request.model : null
+  if (model) {
+    const option = optionOf(current, "model")
+    try {
+      if (option) await set(option.id as string, model)
+      else if (settings.models) await peer.request("session/set_model", { sessionId, modelId: model })
+      else return `it doesn't let another app pick its model, so it can't run ${model}.`
+    } catch (error) {
+      return `it didn't take the model ${model}: ${(error as Error).message}`
+    }
+  }
+  const thought = optionOf(current, "thought_level")
+  if (request.effort && thought && choices(thought).some((c) => c.value === request.effort)) {
+    // An effort it no longer takes leaves its own.
+    await set(thought.id as string, request.effort).catch(() => {})
+  }
+  return null
+}
+
 export const acpAgents: AgentDriver[] = [
   acpDriver({ id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], installUrl: "https://github.com/google-gemini/gemini-cli", installCommand: "npm install -g @google/gemini-cli" }),
-  acpDriver({ id: "opencode", name: "OpenCode", command: "opencode", args: ["acp"], installUrl: "https://opencode.ai", installCommand: "curl -fsSL https://opencode.ai/install | bash" }),
+  acpDriver({
+    id: "opencode",
+    name: "OpenCode",
+    command: "opencode",
+    args: ["acp"],
+    installUrl: "https://opencode.ai",
+    installCommand: "curl -fsSL https://opencode.ai/install | bash",
+    async listModels(command, env, cwd) {
+      const listed = await ask(command, ["models", "--verbose"], env, cwd, 20_000)
+      return listed?.code === 0 ? openCodeModels(listed.out) : []
+    },
+  }),
   acpDriver({ id: "qwen", name: "Qwen Code", command: "qwen", args: ["--experimental-acp"], installUrl: "https://github.com/QwenLM/qwen-code", installCommand: "npm install -g @qwen-code/qwen-code" }),
   acpDriver({ id: "goose", name: "Goose", command: "goose", args: ["acp"], installUrl: "https://block.github.io/goose/" }),
 ]
