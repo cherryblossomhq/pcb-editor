@@ -50,7 +50,7 @@ function openDb(): Promise<IDBDatabase> {
       if (!req.result.objectStoreNames.contains(FILES)) req.result.createObjectStore(FILES)
     }
     req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error ?? new Error("This browser wouldn't open its model store."))
+    req.onerror = () => reject(req.error ?? new Error("The 3D model store wouldn't open."))
   })
 }
 
@@ -59,8 +59,8 @@ function request<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (files: IDBO
     const tx = db.transaction(FILES, mode)
     const req = run(tx.objectStore(FILES))
     tx.oncomplete = () => resolve(req.result)
-    tx.onerror = () => reject(tx.error ?? new Error("This browser's model store failed."))
-    tx.onabort = () => reject(tx.error ?? new Error("This browser's model store failed."))
+    tx.onerror = () => reject(tx.error ?? new Error("The 3D model store failed."))
+    tx.onabort = () => reject(tx.error ?? new Error("The 3D model store failed."))
   })
 }
 

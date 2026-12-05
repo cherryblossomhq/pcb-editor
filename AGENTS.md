@@ -312,9 +312,17 @@ npm run dist           # installers for this OS in desktop/release/
   the agent's process group. Checked by hand against Claude Code 2.1, Codex
   0.172 and OpenCode 1.18; `tests/agents.test.ts` runs the drivers against
   stand-ins speaking each protocol. Sakura herself has no managed AI here:
-  picked in the panel, she asks to sign in, which opens the hosted app. The
-  dashboard's storage copy says "this browser" (`ProjectStorage.location` has
-  no value for a folder yet).
+  picked in the panel, she asks to sign in, which opens the hosted app.
+- **The editor's copy says folder and computer, not browser**: the app's
+  storage is `location: "folder"`, so the dashboard says projects are files in
+  the projects folder, Delete says the file goes to the trash, a missing
+  project "isn't in your projects folder", and a newer project file asks to
+  install the latest Cherry Blossom rather than reload the page
+  (`storageAdvice` in `store/storage.ts`, used by `App`, the dashboard,
+  `actionFailure` and `SaveNotice`). Copy that depends only on what the editor
+  runs in (WebGL off, the STEP reader, the model store) is worded for both a
+  browser and the app ("unavailable here"), never "this browser". Before
+  December 2026 the app read "all in the browser" and "saved in this browser".
 - **Packaging** is electron-builder (`electron-builder.yml`): a DMG for
   macOS (arm64 and x64, signed ad hoc until there is a Developer ID), an NSIS
   installer for Windows (x64 and arm64) and an AppImage for Linux. The

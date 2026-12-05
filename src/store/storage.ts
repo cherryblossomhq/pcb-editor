@@ -26,8 +26,12 @@ import type { SharingSource } from "./sharing"
  * every copy ends up holding the same project. `store/sync.ts` is the editor's side of that.
  */
 export interface ProjectStorage {
-  /** Where the user's projects live, for the copy that says so. */
-  location: "account" | "browser"
+  /**
+   * Where the user's projects live, for the copy that says so: the signed-in account, this browser, or a folder of
+   * project files on this computer (the desktop app's). The copy about getting a newer editor follows it too, since
+   * a page reloads into one and an app that keeps a folder is installed again (`storageAdvice`).
+   */
+  location: "account" | "browser" | "folder"
   /** The user's projects and the ones shared with them, newest first, now and whenever they change; `null` while loading. */
   watchList(listener: (projects: StoredProjectSummary[] | null) => void, onError: (error: Error) => void): () => void
   /** One project's file, or null when there is no such project for this user. */
@@ -175,6 +179,22 @@ export function projectRecord(project: Project): ProjectRecord {
 
 /** Read a stored project into the editor. Throws `ProjectFileError` for one it can't read. */
 export const openStoredProject = (stored: StoredProject): Project => parseProjectFile(stored.content, stored)
+
+/**
+ * The advice that depends on where projects are kept, as sentences to end a message with: what to check when storage
+ * didn't answer (the connection, or the projects folder on this computer), and how to get a newer editor (a page
+ * reloads into the latest one; the desktop app, the one that keeps a folder, is installed again).
+ */
+export function storageAdvice(location: ProjectStorage["location"]) {
+  const folder = location === "folder"
+  return {
+    check: folder ? "Check that the projects folder is still there" : "Check your connection",
+    newer: folder ? "Install the latest Cherry Blossom" : "Reload the page",
+    tooNew: folder
+      ? "This project was saved by a newer version of Cherry Blossom. Install the latest version, then open it again."
+      : "This project was saved by a newer version of Cherry Blossom. Reload the page to update, then open it again.",
+  }
+}
 
 // ---------- This browser's storage ----------
 

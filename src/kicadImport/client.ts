@@ -94,7 +94,7 @@ export function startImport(files: InputEntry[], options: StartOptions = {}): Im
     worker.onmessage = (e) => onEvent(e.data)
     worker.onerror = (e) => {
       e.preventDefault?.()
-      settle(failed("The import could not load. Reload the page and try again."))
+      settle(failed("The import could not load. Reload and try again."))
     }
     worker.onmessageerror = () => settle(failed("The import's answer could not be read. Try again."))
     try {
@@ -106,7 +106,7 @@ export function startImport(files: InputEntry[], options: StartOptions = {}): Im
     // No worker: the same job on the page, which freezes it for a large board, but imports it.
     import("./engine").then(
       ({ runImport }) => runImport(request, onEvent),
-      (e: unknown) => settle(failed("The import could not load. Reload the page and try again.", e instanceof Error ? e.message : String(e))),
+      (e: unknown) => settle(failed("The import could not load. Reload and try again.", e instanceof Error ? e.message : String(e))),
     )
   }
   return { result, cancel: () => settle({ kind: "cancelled" }) }

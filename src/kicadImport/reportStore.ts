@@ -27,7 +27,7 @@ const cut = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEX
 
 function shorten(list: EntryLine[], max = MAX_ENTRIES): EntryLine[] {
   const kept = list.slice(0, max).map((l) => ({ ...l, object: cut(l.object), why: cut(l.why) }))
-  return list.length <= max ? kept : [...kept, { code: "shortened", object: `${list.length - max} more`, why: "The list was shortened to fit in this browser. Download the report when you import to keep all of it." }]
+  return list.length <= max ? kept : [...kept, { code: "shortened", object: `${list.length - max} more`, why: "The list was shortened to fit where reports are kept. Download the report when you import to keep all of it." }]
 }
 
 function readIndex(): string[] {

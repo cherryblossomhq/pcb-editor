@@ -110,7 +110,7 @@ describe("no worker, and the import's code will not load", () => {
     expect(r.kind).toBe("done")
     if (r.kind !== "done") return
     expect(r.outcome.summary.reason).toBe("failed")
-    expect(r.outcome.summary.message).toBe("The import could not load. Reload the page and try again.")
+    expect(r.outcome.summary.message).toBe("The import could not load. Reload and try again.")
     expect(JSON.stringify([r.outcome.summary.message])).not.toContain("https://")
     expect(r.outcome.summary.detail).toBeTruthy()
   })

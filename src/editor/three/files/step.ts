@@ -19,7 +19,7 @@ function start(): Worker {
   w.onerror = (e) => {
     // The worker itself failed (its WebAssembly didn't load, say): every waiting read fails with it.
     e.preventDefault()
-    const error = new Error("The STEP reader couldn't start in this browser.")
+    const error = new Error("The STEP reader couldn't start.")
     for (const job of pending.values()) job.reject(error)
     pending.clear()
     w.terminate()

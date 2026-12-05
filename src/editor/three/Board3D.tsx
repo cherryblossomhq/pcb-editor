@@ -156,7 +156,7 @@ export function Board3D() {
       {failed ? (
         <div className={`absolute ${OVER_VISIBLE} flex items-center justify-center p-6`}>
           <p className="max-w-sm text-center text-[13px] text-[#c9c4d6]">
-            The 3D view needs WebGL, and this browser has it turned off. Turn on hardware acceleration and reload.
+            The 3D view needs WebGL, which is turned off or unavailable here. Turn on hardware acceleration, or update the graphics driver, and reload.
           </p>
         </div>
       ) : (

@@ -2,7 +2,9 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ProjectFileError } from "../src/model/projectFile"
 import { Dashboard } from "../src/pages/Dashboard"
+import { actionFailure } from "../src/store/projectActions"
 import { stubLocalStorage, fakeStorage } from "./kicad-import-helpers"
 
 // The editor's own dashboard (the development harness's home): what a drop and the new button do.
@@ -89,5 +91,23 @@ describe("the editor's dashboard", () => {
     drop([new File(["{}"], "a.json"), new File(["x"], "b.kicad_pcb")])
     expect(actions.importProjectFile).not.toHaveBeenCalled()
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  it("says where projects are kept: this browser, or the desktop app's projects folder, never a browser there", () => {
+    act(() => root.render(<Dashboard storage={fakeStorage().storage} />))
+    expect(host.textContent).toContain("all in the browser")
+    expect(host.textContent).toContain("Projects are saved in this browser.")
+    act(() => root.render(<Dashboard storage={fakeStorage({ location: "folder" }).storage} />))
+    expect(host.textContent).toContain("all on your computer")
+    expect(host.textContent).toContain("each a file in your projects folder on this computer")
+    expect(host.textContent).not.toMatch(/browser/i)
+  })
+
+  it("asks a desktop user to install a newer Cherry Blossom, and a browser's to reload", () => {
+    const tooNew = new ProjectFileError("too_new", "")
+    expect(actionFailure(tooNew, "open it", "folder")).toContain("Install the latest version")
+    expect(actionFailure(tooNew, "open it", "browser")).toContain("Reload the page")
+    expect(actionFailure(new Error("x"), "rename it", "folder")).toBe("Couldn't rename it. Check that the projects folder is still there and try again.")
+    expect(actionFailure(new Error("x"), "rename it")).toBe("Couldn't rename it. Check your connection and try again.")
   })
 })
