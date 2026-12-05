@@ -15,13 +15,13 @@
 <p align="center">
   <b>在你自己的电脑上设计 PCB——开源，为 AI 而生。</b><br>
   一款适用于 macOS、Windows 和 Linux 的原理图与 PCB 编辑器，可离线使用，项目以文件形式保存。<br>
-  接入 Claude Code、Codex、Claude Desktop、Cursor 或任何 MCP 客户端，你的 AI 就会选用器件、画好原理图、<br>
-  完成 PCB 布局和布线，并自己检查一遍，一切都实时显示在应用中。<br>
+  直接在应用中运行 Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code 或 Goose，它就会选用器件、画好原理图、<br>
+  完成 PCB 布局和布线，并自己检查一遍，一切都实时呈现。<br>
   支持导入 KiCad、Altium 和 EAGLE 设计，导出 Gerber、KiCad、Altium 和 STEP。
 </p>
 
 <p align="center">
-  <img alt="为你自己的 AI 提供 MCP 服务器" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
+  <img alt="你自己的 AI 智能体，就在应用中" src="https://img.shields.io/badge/AI-your%20own%20agent-8b5cf6?style=flat-square">
   <img alt="许可证：AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript 严格模式" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
@@ -44,13 +44,13 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="macOS 上的 Cherry Blossom 桌面版：ESP32 机器人控制器的 PCB，顶层铜（红）和底层铜（蓝）已布线，带工具栏、层切换器和元件面板（Parts）" width="100%">
+  <img src="docs/images/desktop-claude-code.png" alt="macOS 上的 Cherry Blossom 桌面版，Claude Code 正在 AI 面板中工作：它被要求修复 ESP32 机器人控制器上的一条去耦警告，已把 C4 放到电机驱动芯片旁边，一次会短接两个网络的移动被拒绝，布通了 2 条连接并运行了检查，检查通过" width="100%">
   <br>
-  <sub>macOS 上的桌面应用，打开的是 ESP32 机器人控制器示例：45 个元件，双层布线并已铺铜。</sub>
+  <sub>Claude Code 在 AI 面板中修复 ESP32 机器人控制器的去耦问题：它移动 C4，一次会短接两个网络的移动被拒绝，随后重新布线并运行检查。</sub>
 </p>
 
 > [!NOTE]
-> **一个编辑器，两种运行方式。** 本仓库是 Cherry Blossom 桌面版：完整的编辑器，可离线使用，项目以文件形式保存在你的电脑上，并为你已经在用的 AI 提供 MCP 服务器。同一个编辑器也在浏览器中运行着 [trycherryblossom.com](https://www.trycherryblossom.com)，并在那里加入了 **Sakura**（编辑器内置的 AI 智能体）、可共享和多人协同编辑的云端项目、版本历史和供应商器件数据。同一个项目文件在两边都能打开。[比较两者](#桌面版还是浏览器版)。
+> **一个编辑器，两种运行方式。** 本仓库是 Cherry Blossom 桌面版：完整的编辑器，可离线使用，项目以文件形式保存在你的电脑上，并内置了你已经在用的 AI 智能体。同一个编辑器也在浏览器中运行着 [trycherryblossom.com](https://www.trycherryblossom.com)，并在那里加入了 **Sakura**（编辑器内置的 AI 智能体）、可共享和多人协同编辑的云端项目、版本历史和供应商器件数据。同一个项目文件在两边都能打开。[比较两者](#桌面版还是浏览器版)。
 
 <p align="center">
   <a href="#下载">下载</a> ·
@@ -69,7 +69,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🤖 为 AI 而生</h3>
-      你的 AI 直接连接应用自带的 MCP 服务器，就在你的电脑上：无需账户，无需 API 密钥。它会选用器件、连好原理图、完成 PCB 布局布线并运行检查；工具本身会拒绝任何短接网络的操作。
+      Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code 或 Goose 在应用的 AI 面板中运行，用的是你自己的套餐：无需账户，无需 API 密钥。它会选用器件、连好原理图、完成 PCB 布局布线并运行检查；工具本身会拒绝任何短接网络的操作。
     </td>
     <td width="33%" valign="top">
       <h3>⚡ 布线与检查</h3>
@@ -101,32 +101,26 @@
 
 ## 用你自己的 AI 设计
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI 窗口：MCP 服务器已在 http://127.0.0.1:47821/mcp 上开启，带可直接复制的 Claude Code 和 Codex 命令，以及一个 Add to Claude Desktop 按钮" width="44%" align="right">
+AI 面板（`⌃L`）运行你已经在用的编程智能体，用的是你自己的套餐：在“发送”（Send）旁边的菜单中选中它，然后提问即可。无需连接、登录或配置任何东西，也无需创建 API 密钥。应用会自动找到你电脑上已安装的智能体：
 
-应用会在你的电脑上运行一个 MCP 服务器，让你已经在用的 AI 助手可以在你的项目上使用 Sakura 的工具，也就是浏览器版内置的 AI 智能体做设计时所用的同一套工具。模型用的是你自己的订阅，无需登录，也无需创建 API 密钥；它工作时，修改会实时显示在应用中。
+| 智能体 | 需要 | 选择器中的模型 |
+|---|---|---|
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup) | `claude`，已用你的 Claude 套餐或 API 密钥登录 | 你账户可用的模型，以及各自的推理强度（effort）和快速模式 |
+| [Codex](https://developers.openai.com/codex/cli) | `codex`，已用 ChatGPT 或 API 密钥登录 | 你账户可用的模型，以及各自的推理强度（effort）和快速模式 |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini`，已登录 | 它提供的模型，在它回复过一条消息之后列出 |
+| [OpenCode](https://opencode.ai) | `opencode`，已登录 | 你配置过的每个提供商的全部模型 |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen`，已登录 | 它提供的模型，在它回复过一条消息之后列出 |
+| [Goose](https://block.github.io/goose/) | `goose`，已配置好提供商 | 它提供的模型，在它回复过一条消息之后列出 |
 
-在应用中打开 **Help > Connect Your AI**，里面有各个客户端的设置方法，可直接复制：
+未安装或未登录的智能体会说明如何解决，并附上可直接复制的命令；准备就绪后，菜单中的 **Look again** 就能找到它。
 
-- **Claude Code：**
-  ```bash
-  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
-  ```
-- **Codex**（CLI、Codex 应用和 IDE 扩展共用同一份设置）：
-  ```bash
-  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
-  ```
-- **Claude Desktop：** 点击 **Add to Claude Desktop**，然后重启 Claude Desktop。Claude Desktop 随后会启动一个小型桥接程序，应用未运行时会自动将其打开。
-- **Cursor、VS Code、Windsurf 及其他任何 MCP 客户端：** 添加一个 Streamable HTTP 服务器，地址为 `http://127.0.0.1:47821/mcp`。
+它可以在打开的项目上使用 Sakura 的工具，也就是浏览器版内置的 AI 智能体做设计时所用的同一套工具，并拿到 Sakura 的设计指南，但无法访问 shell 或文件。它工作时，修改会实时显示在画布上，每处修改都只占一步撤销。
 
-然后这样提问：
+打开一个项目，然后这样提问：
 
-> 在 Cherry Blossom 中设计一个 USB-C 供电的 LED 驱动电路，完成 PCB 布局和布线，再检查一遍。
+> 设计一个 USB-C 供电的 LED 驱动电路，完成 PCB 布局和布线，再检查一遍。
 
-> 导出我那个 LED 闪烁电路的 Gerber 文件。
-
-你的 AI 助手会先调用 `list_projects` 或 `create_project`，阅读设计指南（`read_guide`），并在回复中给出一个 `cherryblossom://p/<id>` 链接，点击即可在应用中打开该项目。服务器只监听 `127.0.0.1`，并拒绝来自网页的请求；在同一个窗口中即可将其关闭。
-
-<br clear="right">
+> 修复这些警告，然后导出 Gerber 文件。
 
 ### AI 能做什么
 
@@ -136,15 +130,15 @@
 - **自己检查自己的成果。** 运行设计规则检查和电气规则检查，并用 `look` 查看原理图、PCB 或 3D 视图：一张图片，外加背后的数据（重叠、穿过符号的导线、未连接的引脚、超出板外的器件、未布通的连接），从而在汇报前把看到的问题修好。
 - **把文件交到你手上。** 生产文件、BOM 和贴片坐标文件、KiCad 或 Altium 工程、STEP 模型、Circuit JSON 或项目文件，直接写入你的“下载”（Downloads）文件夹（`export_files`）。
 
-浏览器版的 MCP 服务器还提供需要依托 Cherry Blossom 服务的工具：用供应商数据创建的器件、替 AI 阅读的数据手册（`find_part`、`read_datasheet`），以及版本历史（`save_version`、`restore_version`）。在桌面版中，库里没有的芯片由你的 AI 助手自行绘制，并标记为未验证；大改之前，它会先复制一份项目。
+浏览器版还提供需要依托 Cherry Blossom 服务的工具：用供应商数据创建的器件、替 AI 阅读的数据手册（`find_part`、`read_datasheet`），以及版本历史（`save_version`、`restore_version`）。在桌面版中，库里没有的芯片由你的智能体自行绘制，并标记为未验证；大改之前，它会先复制一份项目。
 
 ### 为什么板子能做对
 
 - **网络连接不容破坏。** 每次工具调用都会与网表比对。如果某次编辑会把两个没人要求相连的网络连到一起，或让某个引脚悬空，就会被拒绝，并指明涉及的引脚和网络，且不做任何改动（[`src/model/merges.ts`](src/model/merges.ts)）。
 - **用真实器件，而不是凭记忆。** 凭记忆创建的器件会被标记为未验证，检查结果中也会注明。
 - **它看得见自己做了什么。** `look` 会按你看到的样子绘制原理图或 PCB，检查结果则精确指出每个问题所在的器件、引脚和位置。
-- **所有 AI 共用一份设计指南。** Sakura 的提示词（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）和 MCP 服务器交给你的 AI 助手的指南（`read_guide`）讲的是同一套规则：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的 AI 助手和 Sakura 遵循同样的设计规则。
-- **AI 的编辑就是你的编辑。** 与你的手动编辑使用同一个文档模型、遵守同样的规则。你的 AI 助手的修改会像协作者的编辑一样实时呈现，它做出来的东西，从来不是只能全盘接受或整个丢弃的黑盒。
+- **所有 AI 共用一份设计指南。** Sakura 的提示词（[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）也会交给你的智能体：如何给电路分组、如何给芯片加去耦、如何把模块连得清晰易读、如何布线。因此你自己的智能体和 Sakura 遵循同样的设计规则。
+- **AI 的编辑就是你的编辑。** 与你的手动编辑使用同一个文档模型、遵守同样的规则。你的智能体的修改会像协作者的编辑一样实时呈现，它做出来的东西，从来不是只能全盘接受或整个丢弃的黑盒。
 
 ## 浏览器版 Cherry Blossom，内置 Sakura
 
@@ -156,7 +150,7 @@
       <h3>🌸 Sakura：编辑器内置的 AI 智能体</h3>
       打开项目直接提问即可。Sakura 会上网搜索、阅读数据手册，用供应商数据创建库里没有的器件，连线并整理原理图，完成布局布线，运行检查，并在汇报之前亲自检查自己的成果。
       <br><br>
-      保持 <b>Agent</b> 模式让它动手设计，或切换到 <b>Ask</b> 模式让它只读取并回答。可以附上草图、数据手册 PDF 或 BOM，并选择 Claude 或 GPT，也可以交给 Auto 自动选择。
+      可以附上草图、数据手册 PDF 或 BOM，并选择 Claude 或 GPT，也可以交给 Auto 自动选择。
       <br><br>
       它做的每处修改都能像你自己的修改一样撤销，聊天记录随项目保存。<b>Pro</b> 及以上套餐提供。
     </td>
@@ -176,31 +170,6 @@
   <a href="https://www.trycherryblossom.com/pricing"><b>套餐 →</b></a>
 </p>
 
-### 在浏览器版中使用你自己的 AI
-
-你的 AI 助手也可以通过浏览器版的 MCP 服务器，在你的云端项目上做设计，所有套餐均可使用，Free 套餐也不例外。它的修改会实时出现在所有打开了该项目的标签页中。
-
-**Claude Code、Codex 和 Cursor：** [Cherry Blossom 插件](https://github.com/cherryblossomhq/skills)会添加该服务器，以及一个技能（skill），让你的智能体先阅读 Cherry Blossom 的设计指南。
-
-```bash
-# Claude Code：安装后在 Claude Code 中运行 /mcp 登录
-claude plugin marketplace add cherryblossomhq/skills
-claude plugin install cherryblossom@cherryblossom
-
-# Codex：会在浏览器中打开登录页面
-codex plugin marketplace add cherryblossomhq/skills
-codex plugin add cherryblossom@cherryblossom
-
-# Cursor：然后执行 Developer: Reload Window，并在 Cursor 的 MCP 设置中登录
-git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cherryblossom
-```
-
-**Claude、ChatGPT 及其他 MCP 客户端：** 将下面的 URL 添加为自定义连接器（远程 MCP 服务器，Streamable HTTP，OAuth 登录），无需创建或粘贴任何 API 密钥。[配置指南](https://www.trycherryblossom.com/docs/mcp)中有各个客户端的详细步骤。
-
-```text
-https://www.trycherryblossom.com/api/mcp
-```
-
 ### 桌面版还是浏览器版？
 
 | | 桌面应用（本仓库） | 在浏览器中 |
@@ -209,7 +178,7 @@ https://www.trycherryblossom.com/api/mcp
 | **价格** | 免费开源 | 编辑器免费；Sakura 从 Pro 起 |
 | **离线可用** | ✅ | — |
 | **你的项目** | 你电脑上某个文件夹中的文件 | 保存在你的账户中，任何电脑都能打开 |
-| **通过 MCP 接入你自己的 AI** | ✅ 运行在你电脑上的服务器，无需登录 | ✅ Claude、ChatGPT、Codex、Cursor 等，需要登录 |
+| **在应用中运行你自己的 AI 智能体** | ✅ Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code、Goose | — |
 | **Sakura：编辑器内置的 AI 智能体** | — | ✅ Pro |
 | **多人协作** | 你电脑上的多个窗口彼此同步 | ✅ 通过邮件或链接共享，实时协作 |
 | **版本历史** | — | ✅ |
@@ -324,9 +293,9 @@ https://www.trycherryblossom.com/api/mcp
 
 ## 技术细节
 
-- **基于真正编辑器的桌面应用。** [`desktop/`](desktop) 是 Electron 应用：主进程负责项目文件夹和 MCP 服务器，页面就是 [`src/`](src) 中的编辑器，运行在沙箱中，无法访问 Node。trycherryblossom.com 上的浏览器版运行的也是同一份 `src/`。
-- **一个写入者，多个窗口。** 只有主进程会写入项目文件夹。编辑器窗口和你的 AI 助手的工具调用都会把每次编辑的改动发给它，所有打开的窗口随之同步，就像浏览器版的标签页同步协作者的编辑一样。
-- **工具调用运行在编辑器自己的代码上。** MCP 服务器把每次调用交给一个隐藏的编辑器窗口处理，因此 `look` 画出的是真实的图片，布线器也在该窗口的 worker 线程中运行，与浏览器中的 Sakura 完全一样。
+- **基于真正编辑器的桌面应用。** [`desktop/`](desktop) 是 Electron 应用：主进程负责项目文件夹并运行你的智能体，页面就是 [`src/`](src) 中的编辑器，运行在沙箱中，无法访问 Node。trycherryblossom.com 上的浏览器版运行的也是同一份 `src/`。
+- **一个写入者，多个窗口。** 只有主进程会写入项目文件夹。编辑器窗口和你的智能体的工具调用都会把每次编辑的改动发给它，所有打开的窗口随之同步，就像浏览器版的标签页同步协作者的编辑一样。
+- **工具调用运行在编辑器自己的代码上。** 你的智能体的调用在发出请求的那个编辑器窗口中运行，使用 Sakura 自己的执行器，因此 `look` 画出的是真实的图片，布线器也在该窗口的 worker 线程中运行，与浏览器中的 Sakura 完全一样。
 - **自有的文档模型。** 强类型的 ECAD 项目，由纯函数进行编辑，从你绘制的内容到屏幕显示之间没有任何编译步骤。连接关系、检查和导出都读取同一个模型。
 - **网络连接不容破坏。** 每次移动、旋转、粘贴、拖动和 Tidy 都会与网表核对；会短接两个网络或让引脚脱离网络的编辑会被拒绝，并用一句话说明原因，且不做任何改动。
 - **该快的地方够快。** 空间索引、带缓存的分析；自动布线器、Tidy 和 STEP 解析都在 worker 线程中运行；3D 视图以及 KiCad、Altium 和 EAGLE 转换器只在你需要时才加载。

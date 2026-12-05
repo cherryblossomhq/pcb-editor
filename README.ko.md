@@ -15,13 +15,13 @@
 <p align="center">
   <b>AI를 위해 만든, 내 컴퓨터에서 하는 오픈소스 PCB 설계.</b><br>
   오프라인에서 동작하고 프로젝트를 파일로 보관하는 macOS, Windows, Linux용 회로도·PCB 에디터입니다.<br>
-  Claude Code, Codex, Claude Desktop, Cursor 또는 어떤 MCP 클라이언트든 연결하면, AI가 앱 안에서 실시간으로 부품을 고르고 회로도를 그리며,<br>
+  Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code 또는 Goose를 앱 안에서 바로 실행하면, 에이전트가 실시간으로 부품을 고르고 회로도를 그리며,<br>
   보드를 배치·배선하고, 스스로 결과를 검사합니다.<br>
   KiCad, Altium, EAGLE 설계를 가져오고, 거버 파일, KiCad, Altium, STEP으로 내보낼 수 있습니다.
 </p>
 
 <p align="center">
-  <img alt="내 AI를 위한 MCP 서버" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
+  <img alt="앱 안의 내 AI 에이전트" src="https://img.shields.io/badge/AI-your%20own%20agent-8b5cf6?style=flat-square">
   <img alt="라이선스: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript strict 모드" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
@@ -44,15 +44,15 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="macOS에서 실행한 Cherry Blossom 데스크톱: 빨간색 상단 동박과 파란색 하단 동박으로 배선된 ESP32 로봇 컨트롤러의 PCB, 그리고 툴바, 레이어 전환 버튼, Parts 패널" width="100%">
+  <img src="docs/images/desktop-claude-code.png" alt="macOS에서 실행한 Cherry Blossom 데스크톱과 AI 패널에서 작업 중인 Claude Code: ESP32 로봇 컨트롤러의 디커플링 경고를 고쳐 달라는 요청을 받고, C4를 모터 드라이버 옆에 배치했으며, 두 넷을 단락시킬 이동은 거부당했고, 연결 2개를 배선한 뒤 검사를 실행해 통과함" width="100%">
   <br>
-  <sub>macOS의 데스크톱 앱에서 연 ESP32 로봇 컨트롤러 예제: 부품 45개, 2층 배선과 카퍼 푸어 완료.</sub>
+  <sub>AI 패널에서 ESP32 로봇 컨트롤러의 디커플링을 고치는 Claude Code: C4를 옮기고, 두 넷을 단락시킬 이동은 거부당한 뒤, 다시 배선하고 검사를 실행합니다.</sub>
 </p>
 
 > [!NOTE]
 > **하나의 에디터, 두 가지 실행 방법.** 이 저장소는 Cherry Blossom 데스크톱입니다.
-> 오프라인에서 동작하는 에디터 전체에, 내 컴퓨터에 파일로 저장되는 프로젝트와 이미
-> 쓰고 있는 AI를 위한 MCP 서버를 갖췄습니다. 같은 에디터가 브라우저에서
+> 오프라인에서 동작하는 에디터 전체에, 내 컴퓨터에 파일로 저장되는 프로젝트를 갖췄고, 이미
+> 쓰고 있는 AI 에이전트가 앱 안에 내장되어 있습니다. 같은 에디터가 브라우저에서
 > [trycherryblossom.com](https://www.trycherryblossom.com)을 구동하며, 그곳에서는
 > **Sakura**(에디터 안의 AI 에이전트), 공유하고 함께 편집하는 클라우드 프로젝트,
 > 버전 기록, 공급사 부품 데이터가 더해집니다. 프로젝트 파일은 양쪽에서
@@ -75,7 +75,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🤖 AI를 위해 만든 에디터</h3>
-      내 AI가 내 컴퓨터에서 실행되는 앱 자체의 MCP 서버에 연결됩니다. 계정도, API 키도 필요 없습니다. AI가 부품을 고르고, 회로도를 연결하고, PCB를 배치·배선하고, 검사까지 실행합니다. 도구 자체가 넷 단락을 거부합니다.
+      Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code 또는 Goose가 내 플랜으로 앱의 AI 패널에서 실행됩니다. 계정도, API 키도 필요 없습니다. AI가 부품을 고르고, 회로도를 연결하고, PCB를 배치·배선하고, 검사까지 실행합니다. 도구 자체가 넷 단락을 거부합니다.
     </td>
     <td width="33%" valign="top">
       <h3>⚡ 배선과 검사까지</h3>
@@ -113,42 +113,32 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
 
 ## 내 AI로 설계하기
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI 창: MCP 서버가 http://127.0.0.1:47821/mcp에서 켜져 있고, 바로 복사할 수 있는 Claude Code용, Codex용 명령과 Add to Claude Desktop 버튼이 있음" width="44%" align="right">
+AI 패널(`⌃L`)은 이미 갖고 있는 코딩 에이전트를 내 플랜으로 실행합니다. Send 옆
+메뉴에서 에이전트를 고르고 요청하면 됩니다. 연결하거나 로그인하거나 설정할 것도,
+만들 API 키도 없습니다. 앱이 내 컴퓨터에 설치된 에이전트를 찾아 줍니다.
 
-앱이 내 컴퓨터에서 MCP 서버를 실행하므로, 이미 쓰고 있는 어시스턴트가 내
-프로젝트에서 Sakura의 도구를 쓸 수 있습니다. 브라우저 앱의 에이전트가 설계할 때
-쓰는 바로 그 도구입니다. 모델은 내 구독으로 실행되고, 로그인할 곳도 만들 API 키도
-없으며, 어시스턴트가 작업하는 동안 그 편집이 앱에 실시간으로 나타납니다.
+| 에이전트 | 필요한 것 | 선택기에 나오는 모델 |
+|---|---|---|
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup) | `claude`, Claude 플랜 또는 API 키로 로그인된 상태 | 내 계정의 모델과 각 모델의 effort, fast mode |
+| [Codex](https://developers.openai.com/codex/cli) | `codex`, ChatGPT 또는 API 키로 로그인된 상태 | 내 계정의 모델과 각 모델의 effort, fast mode |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini`, 로그인된 상태 | 에이전트가 제공하는 모델, 메시지에 한 번 답한 뒤부터 |
+| [OpenCode](https://opencode.ai) | `opencode`, 로그인된 상태 | 설정해 둔 모든 프로바이더의 모든 모델 |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen`, 로그인된 상태 | 에이전트가 제공하는 모델, 메시지에 한 번 답한 뒤부터 |
+| [Goose](https://block.github.io/goose/) | `goose`, 프로바이더 설정 완료 | 에이전트가 제공하는 모델, 메시지에 한 번 답한 뒤부터 |
 
-앱에서 **Help > Connect Your AI**를 여세요. 클라이언트별 설정이 바로 복사할 수
-있게 준비되어 있습니다.
+설치되지 않았거나 로그인되지 않은 에이전트는 복사할 명령과 함께 해결 방법을 알려
+주며, 준비가 끝나면 메뉴의 **Look again**으로 다시 찾을 수 있습니다.
 
-- **Claude Code:**
-  ```bash
-  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
-  ```
-- **Codex** (CLI, Codex 앱, IDE 확장 프로그램이 같은 설정을 함께 씁니다):
-  ```bash
-  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
-  ```
-- **Claude Desktop:** **Add to Claude Desktop**을 클릭한 뒤 Claude Desktop을 다시
-  시작하세요. 그러면 Claude Desktop이 작은 브리지를 시작하며, 앱이 실행 중이 아니면
-  이 브리지가 앱을 열어 줍니다.
-- **Cursor, VS Code, Windsurf 및 기타 MCP 클라이언트:** `http://127.0.0.1:47821/mcp`에
-  Streamable HTTP 서버를 추가하세요.
+에이전트는 열려 있는 프로젝트에서 Sakura의 도구, 즉 브라우저 앱의 에이전트가 설계할
+때 쓰는 바로 그 도구와 Sakura의 설계 가이드를 받으며, 셸이나 파일에는 접근할 수
+없습니다. 에이전트가 작업하는 동안 그 편집이 캔버스에 실시간으로 나타나고, 모든
+변경은 실행 취소 한 번으로 되돌릴 수 있습니다.
 
-그런 다음 이렇게 요청해 보세요.
+프로젝트를 열고 이렇게 요청해 보세요.
 
-> Cherry Blossom에서 USB-C 전원 LED 드라이버를 설계하고, 보드를 배치하고 배선한 다음 검사해 줘.
+> USB-C 전원 LED 드라이버를 설계하고, 보드를 배치하고 배선한 다음 검사해 줘.
 
-> 내 LED 점멸 회로의 거버 파일을 내보내 줘.
-
-어시스턴트는 `list_projects`나 `create_project`로 시작해 설계 가이드(`read_guide`)를
-읽고, 앱에서 프로젝트를 여는 `cherryblossom://p/<id>` 링크와 함께 답합니다. 서버는
-`127.0.0.1`에서만 요청을 받고 웹 페이지에서 오는 요청은 거부합니다. 서버는 같은
-창에서 끌 수 있습니다.
-
-<br clear="right">
+> 경고를 고친 다음 거버 파일을 내보내 줘.
 
 ### AI가 할 수 있는 일
 
@@ -171,11 +161,11 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
   STEP 모델, Circuit JSON 또는 프로젝트 파일을 다운로드 폴더에 저장합니다
   (`export_files`).
 
-브라우저 앱의 MCP 서버에는 Cherry Blossom의 서비스가 필요한 도구도 있습니다. 공급사
-데이터로 만드는 부품, AI를 위해 읽어 주는 데이터시트(`find_part`, `read_datasheet`),
-그리고 버전 기록(`save_version`, `restore_version`)입니다. 데스크톱에서는 라이브러리에
-없는 칩을 어시스턴트가 직접 그리며, 그 부품은 미검증으로 표시됩니다. 큰 재작업 전에는
-어시스턴트가 프로젝트를 복사해 둡니다.
+브라우저 앱에는 Cherry Blossom의 서비스가 필요한 도구도 있습니다. 공급사 데이터로
+만드는 부품, AI를 위해 읽어 주는 데이터시트(`find_part`, `read_datasheet`), 그리고
+버전 기록(`save_version`, `restore_version`)입니다. 데스크톱에서는 라이브러리에 없는
+칩을 에이전트가 직접 그리며, 그 부품은 미검증으로 표시됩니다. 큰 재작업 전에는
+에이전트가 프로젝트를 복사해 둡니다.
 
 ### 보드가 제대로 나오는 이유
 
@@ -188,12 +178,12 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
 - **자기가 만든 결과를 직접 봅니다.** `look`은 사용자가 보는 그대로 시트나 보드를 그려
   주고, 검사는 각 문제를 부품, 핀, 위치로 짚어 줍니다.
 - **모든 AI에 하나의 설계 가이드.** Sakura의 프롬프트
-  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))와 MCP 서버가 어시스턴트에게 건네는 가이드
-  (`read_guide`)는 같은 규칙을 가르칩니다. 회로를 묶는 법,
-  칩을 디커플링하는 법, 읽는 사람이 따라갈 수 있게 블록을 연결하는 법, 보드를 배선하는
-  법이 담겨 있어, 내 어시스턴트도 Sakura와 같은 규칙으로 설계합니다.
+  ([`src/ai/designGuide.ts`](src/ai/designGuide.ts))가 내 에이전트에게도 그대로
+  주어집니다. 회로를 묶는 법, 칩을 디커플링하는 법, 읽는 사람이 따라갈 수 있게 블록을
+  연결하는 법, 보드를 배선하는 법이 담겨 있어, 내 에이전트도 Sakura와 같은 규칙으로
+  설계합니다.
 - **AI의 편집이 곧 내 편집입니다.** 내 편집과 같은 문서 모델, 같은 규칙을 씁니다.
-  어시스턴트의 편집은 공동 작업자의 편집처럼 실시간으로 반영되며, 어시스턴트가 만든
+  에이전트의 편집은 공동 작업자의 편집처럼 실시간으로 반영되며, 에이전트가 만든
   결과물은 통째로 받아들이거나 버려야 하는 블랙박스가 아닙니다.
 
 ## 브라우저에서 쓰는 Cherry Blossom, Sakura와 함께
@@ -208,7 +198,7 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
       <h3>🌸 에디터 속 AI 에이전트, Sakura</h3>
       프로젝트를 열고 물어보면 됩니다. Sakura는 웹을 검색하고 데이터시트를 읽고, 라이브러리에 없는 부품은 공급사 데이터로 만들고, 시트를 연결하고 정리하며, 보드를 배치·배선하고, 검사를 실행하고, 보고하기 전에 자기 결과물을 직접 살펴봅니다.
       <br><br>
-      <b>Agent</b> 모드에서는 직접 설계하고, <b>Ask</b> 모드로 바꾸면 읽기만 하고 답합니다. 스케치, 데이터시트 PDF, BOM을 첨부할 수 있고, 모델은 Claude나 GPT 중에서 고르거나 Auto에 맡길 수 있습니다.
+      스케치, 데이터시트 PDF, BOM을 첨부할 수 있고, 모델은 Claude나 GPT 중에서 고르거나 Auto에 맡길 수 있습니다.
       <br><br>
       Sakura가 한 모든 변경은 내 편집처럼 실행 취소할 수 있고, 채팅은 프로젝트별로 저장됩니다. <b>Pro</b> 플랜부터 포함됩니다.
     </td>
@@ -228,37 +218,6 @@ Dropbox나 iCloud Drive, 또는 git 안에 둘 수 있습니다.
   <a href="https://www.trycherryblossom.com/pricing"><b>플랜 →</b></a>
 </p>
 
-### 브라우저 앱에서 쓰는 내 AI
-
-내 어시스턴트는 브라우저 앱의 MCP 서버를 통해 클라우드 프로젝트에서도 설계할 수
-있습니다. Free를 포함한 모든 플랜에서 가능합니다. 어시스턴트의 편집은 해당
-프로젝트를 열어 둔 모든 탭에 실시간으로 반영됩니다.
-
-**Claude Code, Codex, Cursor:** [Cherry Blossom 플러그인](https://github.com/cherryblossomhq/skills)이
-서버와 함께, 에이전트가 먼저 Cherry Blossom의 설계 가이드를 읽게 하는 스킬을 추가합니다.
-
-```bash
-# Claude Code: 설치 후 Claude Code에서 /mcp를 실행해 로그인
-claude plugin marketplace add cherryblossomhq/skills
-claude plugin install cherryblossom@cherryblossom
-
-# Codex: 브라우저에서 로그인 창이 열립니다
-codex plugin marketplace add cherryblossomhq/skills
-codex plugin add cherryblossom@cherryblossom
-
-# Cursor: 이후 Developer: Reload Window를 실행하고, Cursor의 MCP 설정에서 로그인
-git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cherryblossom
-```
-
-**Claude, ChatGPT 및 기타 MCP 클라이언트:** 아래 URL을 커스텀 커넥터(원격 MCP 서버,
-Streamable HTTP, OAuth 로그인)로 추가하세요. 따로 만들거나 붙여 넣을 API 키는
-없습니다. 클라이언트별 절차는 [설정 가이드](https://www.trycherryblossom.com/docs/mcp)에
-모두 있습니다.
-
-```text
-https://www.trycherryblossom.com/api/mcp
-```
-
 ### 데스크톱, 아니면 브라우저?
 
 | | 데스크톱 앱 (이 저장소) | 브라우저에서 |
@@ -267,7 +226,7 @@ https://www.trycherryblossom.com/api/mcp
 | **가격** | 무료 오픈소스 | 에디터는 무료, Sakura는 Pro부터 |
 | **오프라인 동작** | ✅ | — |
 | **내 프로젝트** | 내 컴퓨터 폴더 안의 파일 | 내 계정에, 어느 컴퓨터에서든 |
-| **MCP로 연결하는 내 AI** | ✅ 내 컴퓨터의 서버, 로그인 불필요 | ✅ Claude, ChatGPT, Codex, Cursor 등, 로그인 필요 |
+| **앱 안의 내 AI 에이전트** | ✅ Claude Code, Codex, Gemini CLI, OpenCode, Qwen Code, Goose | — |
 | **에디터 속 AI 에이전트 Sakura** | — | ✅ Pro |
 | **함께 작업하기** | 내 컴퓨터의 창끼리 서로의 편집을 따라감 | ✅ 이메일이나 링크로 공유, 실시간 |
 | **버전 기록** | — | ✅ |
@@ -384,16 +343,16 @@ https://www.trycherryblossom.com/api/mcp
 ## 내부 구조
 
 - **진짜 에디터를 감싼 데스크톱 앱.** [`desktop/`](desktop)은 Electron 앱입니다.
-  메인 프로세스가 프로젝트 폴더와 MCP 서버를 맡고, 페이지는 [`src/`](src)의
+  메인 프로세스가 프로젝트 폴더를 맡고 내 에이전트를 실행하며, 페이지는 [`src/`](src)의
   에디터로, Node 접근 권한 없이 샌드박스 안에서 실행됩니다. 같은 `src/`가
   trycherryblossom.com의 브라우저 앱을 구동합니다.
 - **쓰는 쪽은 하나, 창은 여러 개.** 프로젝트 폴더에 쓰는 것은 메인 프로세스뿐입니다.
-  에디터 창과 어시스턴트의 도구 호출은 편집으로 바뀐 내용을 메인 프로세스에 보내고,
+  에디터 창과 내 에이전트의 도구 호출은 편집으로 바뀐 내용을 메인 프로세스에 보내고,
   열려 있는 모든 창이 이를 따라갑니다. 브라우저 앱의 탭이 공동 작업자의 편집을
   따라가는 것과 같습니다.
-- **도구 호출은 에디터 자체 코드로 실행됩니다.** MCP 서버는 각 호출을 숨겨진 에디터
-  창에 넘기므로, `look`은 실제 이미지를 그리고 라우터는 자기 워커에서 실행됩니다.
-  브라우저의 Sakura와 똑같습니다.
+- **도구 호출은 에디터 자체 코드로 실행됩니다.** 내 에이전트의 호출은 요청한 에디터
+  창에서 Sakura 자신의 실행기(executor)로 실행되므로, `look`은 실제 이미지를 그리고
+  라우터는 자기 워커에서 실행됩니다. 브라우저의 Sakura와 똑같습니다.
 - **자체 문서 모델.** 순수 함수로 편집하는, 타입이 정해진 ECAD 프로젝트입니다. 그린
   것과 화면에 보이는 것 사이에 컴파일 단계가 없습니다. 연결성, 검사, 내보내기 모두
   같은 모델을 읽습니다.

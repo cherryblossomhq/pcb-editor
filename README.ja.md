@@ -15,13 +15,13 @@
 <p align="center">
   <b>手元のコンピューターで動く、AI のために作られたオープンソースのプリント基板設計ツール。</b><br>
   macOS、Windows、Linux 向けの回路図・基板エディタで、オフラインで動作し、プロジェクトはファイルとして保存されます。<br>
-  Claude Code、Codex、Claude Desktop、Cursor など任意の MCP クライアントを接続すれば、AI が部品を選び、回路図を描き、<br>
-  基板のレイアウトと配線を行い、自分の仕事をチェックするところまで、アプリ上でリアルタイムにこなします。<br>
+  Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code、Goose をアプリの中でそのまま動かせば、部品を選び、回路図を描き、<br>
+  基板のレイアウトと配線を行い、自分の仕事をチェックするところまで、リアルタイムにこなします。<br>
   KiCad、Altium、EAGLE のデータを読み込み、ガーバーデータ、KiCad、Altium、STEP で書き出せます。
 </p>
 
 <p align="center">
-  <img alt="お手持ちの AI 向け MCP サーバー" src="https://img.shields.io/badge/MCP-your%20own%20AI-8b5cf6?style=flat-square">
+  <img alt="アプリの中で動く、お手持ちの AI エージェント" src="https://img.shields.io/badge/AI-your%20own%20agent-8b5cf6?style=flat-square">
   <img alt="ライセンス: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-e0335e?style=flat-square">
   <img alt="TypeScript（strict）" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-47848f?style=flat-square&logo=electron&logoColor=white">
@@ -44,15 +44,15 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/desktop.png" alt="macOS で動く Cherry Blossom デスクトップ版。赤の表面銅箔と青の裏面銅箔で配線された ESP32 ロボットコントローラの基板と、ツールバー、レイヤー切り替え、Parts パネル" width="100%">
+  <img src="docs/images/desktop-claude-code.png" alt="macOS で動く Cherry Blossom デスクトップ版。AI パネルで Claude Code が作業している。ESP32 ロボットコントローラのパスコンに関する警告を直すよう頼まれ、C4 をモータードライバの横に配置し、2 つのネットをショートさせる移動を拒否され、2 つの接続を配線してチェックを実行し、チェックに合格している" width="100%">
   <br>
-  <sub>macOS 上のデスクトップアプリで開いた ESP32 ロボットコントローラのサンプル。部品数 45、2 層で配線とベタ済み。</sub>
+  <sub>AI パネルの Claude Code が、ESP32 ロボットコントローラのパスコンを直しているところ。C4 を動かし、2 つのネットをショートさせる移動は拒否され、配線し直してチェックを実行します。</sub>
 </p>
 
 > [!NOTE]
 > **1 つのエディタを、2 つの場所で。** このリポジトリは Cherry Blossom デスクトップ版です。
 > エディタのすべてがオフラインで動き、プロジェクトは手元のコンピューター上のファイルとして保存され、
-> すでにお使いの AI のための MCP サーバーも備えています。同じエディタがブラウザ上で
+> すでにお使いの AI エージェントもアプリの中で動きます。同じエディタがブラウザ上で
 > [trycherryblossom.com](https://www.trycherryblossom.com) を動かしており、そちらでは
 > **Sakura**（エディタ内蔵の AI エージェント）、共有して共同編集できるクラウド上のプロジェクト、
 > バージョン履歴、サプライヤーの部品データが加わります。
@@ -75,7 +75,7 @@
   <tr>
     <td width="33%" valign="top">
       <h3>🤖 AI のための設計</h3>
-      お手持ちの AI は、手元のコンピューター上で動くアプリ自身の MCP サーバーに接続します。アカウントも API キーも不要です。AI が部品を選び、回路図を結線し、基板の部品配置と配線を行い、チェックを実行します。ネットをショートさせる操作はツールが拒否します。
+      Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code、Goose のいずれかが、アプリの AI パネルの中で、あなた自身のプランで動きます。アカウントも API キーも不要です。AI が部品を選び、回路図を結線し、基板の部品配置と配線を行い、チェックを実行します。ネットをショートさせる操作はツールが拒否します。
     </td>
     <td width="33%" valign="top">
       <h3>⚡ 配線もチェックも</h3>
@@ -112,40 +112,31 @@
 
 ## お手持ちの AI で設計する
 
-<img src="docs/images/desktop-connect.png" alt="Connect your AI ウィンドウ。MCP サーバーが http://127.0.0.1:47821/mcp でオンになっており、Claude Code 用と Codex 用のすぐにコピーできるコマンド、Add to Claude Desktop ボタンが表示されている" width="44%" align="right">
+AI パネル（`⌃L`）は、すでにお持ちのコーディングエージェントを、あなた自身のプランで動かします。
+Send の横のメニューでエージェントを選んで、頼むだけです。接続も、サインインも、設定も、API キーの発行も
+必要ありません。アプリは手元のコンピューターにインストールされているエージェントを見つけます。
 
-アプリが手元のコンピューター上で MCP サーバーを動かすので、すでにお使いのアシスタントが、
-あなたのプロジェクト上で Sakura のツールを使えます。ブラウザ版アプリのエージェントが設計に使うのと
-同じツールです。モデルはあなた自身のサブスクリプションで動き、サインインも API キーの発行も不要で、
-アシスタントの編集は作業中もアプリにリアルタイムで反映されます。
+| エージェント | 必要なもの | ピッカーに並ぶモデル |
+|---|---|---|
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/setup) | `claude`。Claude のプランまたは API キーでサインイン済みであること | アカウントで使えるモデルと、その effort と高速モード |
+| [Codex](https://developers.openai.com/codex/cli) | `codex`。ChatGPT または API キーでサインイン済みであること | アカウントで使えるモデルと、その effort と高速モード |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini`。サインイン済みであること | エージェントが提供するモデル。一度メッセージに答えると表示されます |
+| [OpenCode](https://opencode.ai) | `opencode`。サインイン済みであること | 設定済みのすべてのプロバイダーの、すべてのモデル |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen`。サインイン済みであること | エージェントが提供するモデル。一度メッセージに答えると表示されます |
+| [Goose](https://block.github.io/goose/) | `goose`。プロバイダーを設定済みであること | エージェントが提供するモデル。一度メッセージに答えると表示されます |
 
-アプリで **Help > Connect Your AI** を開いてください。各クライアントの設定が、
-すぐにコピーできる形で用意されています。
+インストールされていない、またはサインインしていないエージェントは、コピーできるコマンドを添えて
+直し方を示します。準備ができたら、メニューの **Look again** で見つけられます。
 
-- **Claude Code:**
-  ```bash
-  claude mcp add --transport http cherry-blossom http://127.0.0.1:47821/mcp
-  ```
-- **Codex**（CLI、Codex アプリ、IDE 拡張機能は同じ設定を共有します）:
-  ```bash
-  codex mcp add cherry-blossom --url http://127.0.0.1:47821/mcp
-  ```
-- **Claude Desktop:** **Add to Claude Desktop** をクリックしてから、Claude Desktop を再起動します。
-  すると Claude Desktop が小さなブリッジを起動し、アプリが起動していなければアプリを開きます。
-- **Cursor、VS Code、Windsurf、その他の MCP クライアント:** `http://127.0.0.1:47821/mcp` に
-  Streamable HTTP サーバーを追加します。
+エージェントは、開いているプロジェクト上で Sakura のツールを使えます。ブラウザ版アプリのエージェントが
+設計に使うのと同じツールです。Sakura の設計ガイドも渡され、シェルやファイルへのアクセスはありません。
+エージェントの編集は作業中もキャンバスにリアルタイムで反映され、どの変更も 1 回で元に戻せます。
 
-あとは次のように頼むだけです。
+プロジェクトを開いて、次のように頼んでください。
 
-> Cherry Blossom で USB-C 給電の LED ドライバを設計して、基板のレイアウトと配線をして、チェックまでしてください。
+> USB-C 給電の LED ドライバを設計して、基板のレイアウトと配線をして、チェックまでしてください。
 
-> LED 点滅回路のガーバーデータを書き出してください。
-
-アシスタントは `list_projects` か `create_project` から始め、設計ガイド（`read_guide`）を読み、
-アプリでプロジェクトを開く `cherryblossom://p/<id>` リンクを添えて答えます。サーバーは `127.0.0.1` でのみ
-待ち受け、Web ページからのリクエストは拒否します。サーバーは同じウィンドウでオフにできます。
-
-<br clear="right">
+> 警告を直してから、ガーバーデータを書き出してください。
 
 ### AI にできること
 
@@ -166,11 +157,11 @@
   STEP モデル、Circuit JSON、プロジェクトファイルを、ダウンロードフォルダに書き出します
   （`export_files`）。
 
-ブラウザ版アプリの MCP サーバーには、Cherry Blossom のサービスを必要とするツールもあります。
+ブラウザ版アプリには、Cherry Blossom のサービスを必要とするツールもあります。
 サプライヤーのデータから作る部品、AI のためのデータシートの読み取り（`find_part`、`read_datasheet`）、
 そしてバージョン履歴（`save_version`、`restore_version`）です。デスクトップ版では、ライブラリにない
-チップはアシスタントが自分で描き、その部品は未検証として扱われます。大きな作り直しの前には、
-アシスタントがプロジェクトをコピーします。
+チップはエージェントが自分で描き、その部品は未検証として扱われます。大きな作り直しの前には、
+エージェントがプロジェクトをコピーします。
 
 ### 正しい基板ができる理由
 
@@ -182,12 +173,11 @@
 - **作ったものを自分の目で見る。** `look` はシートや基板をあなたが見ているとおりに描画し、
   チェックは問題ごとに部品、ピン、場所を指し示します。
 - **すべての AI に共通の設計ガイド。** Sakura のプロンプト
-  （[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）と、MCP サーバーがアシスタントに渡すガイド
-  （`read_guide`）は、同じルールを教えています。回路のまとめ方、
-  IC へのパスコンの入れ方、読む人が追えるブロックの結線、基板の配線方法が書かれており、
-  お手持ちのアシスタントも Sakura と同じルールで設計します。
+  （[`src/ai/designGuide.ts`](src/ai/designGuide.ts)）は、お手持ちのエージェントにもそのまま渡されます。
+  回路のまとめ方、IC へのパスコンの入れ方、読む人が追えるブロックの結線、基板の配線方法が書かれており、
+  お手持ちのエージェントも Sakura と同じルールで設計します。
 - **AI の編集はあなたの編集。** あなた自身の編集と同じドキュメントモデル、同じルールで動きます。
-  お手持ちのアシスタントの編集は共同編集者のようにリアルタイムで反映され、アシスタントが作るものは、
+  お手持ちのエージェントの編集は共同編集者のようにリアルタイムで反映され、エージェントが作るものは、
   丸ごと受け入れるか捨てるかしかないブラックボックスではありません。
 
 ## ブラウザ版 Cherry Blossom と Sakura
@@ -201,7 +191,7 @@
       <h3>🌸 エディタ内蔵の AI エージェント Sakura</h3>
       プロジェクトを開いて頼むだけです。Sakura は Web を検索してデータシートを読み、ライブラリにない部品はサプライヤーのデータから作成し、シートを結線して整え、基板の部品配置と配線を行い、チェックを実行し、報告する前に自分の仕事を目で見て確かめます。
       <br><br>
-      <b>Agent</b> モードのままなら設計を進め、<b>Ask</b> モードに切り替えれば読むだけで答えます。手描きのスケッチやデータシートの PDF、BOM を添付でき、モデルは Claude か GPT を選ぶか、Auto に任せられます。
+      手描きのスケッチやデータシートの PDF、BOM を添付でき、モデルは Claude か GPT を選ぶか、Auto に任せられます。
       <br><br>
       Sakura による変更はすべて、自分の編集と同じように元に戻せます。チャットはプロジェクトごとに保存されます。<b>Pro</b> プラン以上で利用できます。
     </td>
@@ -221,37 +211,6 @@
   <a href="https://www.trycherryblossom.com/pricing"><b>プラン →</b></a>
 </p>
 
-### ブラウザ版でお手持ちの AI を使う
-
-お手持ちのアシスタントは、ブラウザ版アプリの MCP サーバーを通じて、クラウド上のプロジェクトでも
-設計できます。Free を含むすべてのプランで使えます。その編集は、プロジェクトを開いているすべての
-タブにリアルタイムで反映されます。
-
-**Claude Code、Codex、Cursor の場合:** [Cherry Blossom プラグイン](https://github.com/cherryblossomhq/skills)
-が、サーバーと、エージェントに最初に Cherry Blossom の設計ガイドを読ませるスキルを追加します。
-
-```bash
-# Claude Code: インストール後、Claude Code で /mcp を実行してサインイン
-claude plugin marketplace add cherryblossomhq/skills
-claude plugin install cherryblossom@cherryblossom
-
-# Codex: ブラウザでサインイン画面が開きます
-codex plugin marketplace add cherryblossomhq/skills
-codex plugin add cherryblossom@cherryblossom
-
-# Cursor: その後 Developer: Reload Window を実行し、Cursor の MCP 設定からサインイン
-git clone https://github.com/cherryblossomhq/skills ~/.cursor/plugins/local/cherryblossom
-```
-
-**Claude、ChatGPT、その他の MCP クライアントの場合:** この URL をカスタムコネクタ
-（リモート MCP サーバー、Streamable HTTP、OAuth によるサインイン）として追加してください。
-API キーの発行や貼り付けは不要です。クライアントごとの手順は[セットアップガイド](https://www.trycherryblossom.com/docs/mcp)に
-まとめてあります。
-
-```text
-https://www.trycherryblossom.com/api/mcp
-```
-
 ### デスクトップ版かブラウザ版か
 
 | | デスクトップアプリ（このリポジトリ） | ブラウザ版 |
@@ -260,7 +219,7 @@ https://www.trycherryblossom.com/api/mcp
 | **価格** | 無料のオープンソース | エディタは無料、Sakura は Pro から |
 | **オフラインで動作** | ✅ | — |
 | **プロジェクトの保存先** | 手元のコンピューター上のフォルダ内のファイル | アカウント内。どのコンピューターからでも |
-| **MCP 経由のお手持ちの AI** | ✅ 手元のコンピューター上のサーバー、サインイン不要 | ✅ Claude、ChatGPT、Codex、Cursor など、サインインあり |
+| **アプリ内で動くお手持ちの AI エージェント** | ✅ Claude Code、Codex、Gemini CLI、OpenCode、Qwen Code、Goose | — |
 | **エディタ内蔵の AI エージェント Sakura** | — | ✅ Pro |
 | **共同作業** | 同じコンピューター上のウィンドウ同士が互いに追従 | ✅ メールやリンクで共有、リアルタイム |
 | **バージョン履歴** | — | ✅ |
@@ -376,15 +335,15 @@ https://www.trycherryblossom.com/api/mcp
 ## 内部の仕組み
 
 - **本物のエディタを包むデスクトップアプリ。** [`desktop/`](desktop) は Electron アプリです。
-  メインプロセスがプロジェクトフォルダと MCP サーバーを受け持ち、各ページは [`src/`](src) のエディタで、
+  メインプロセスがプロジェクトフォルダを受け持ってお手持ちのエージェントを動かし、各ページは [`src/`](src) のエディタで、
   Node へのアクセスを持たないサンドボックス内で動きます。同じ `src/` が trycherryblossom.com の
   ブラウザ版アプリも動かしています。
 - **書き込むのは 1 つ、ウィンドウはいくつでも。** プロジェクトフォルダに書き込むのはメインプロセスだけです。
-  エディタのウィンドウとアシスタントのツール呼び出しは、編集で何が変わったかをメインプロセスに送り、
+  エディタのウィンドウとエージェントのツール呼び出しは、編集で何が変わったかをメインプロセスに送り、
   開いているすべてのウィンドウがそれに追従します。ブラウザ版アプリのタブが共同編集者の編集に追従するのと同じです。
-- **ツール呼び出しはエディタ自身のコードで動く。** MCP サーバーは各呼び出しを非表示のエディタウィンドウに
-  渡すので、`look` は本物の画像を描き、配線エンジンはそのワーカーで動きます。ブラウザ上の Sakura の場合と
-  まったく同じです。
+- **ツール呼び出しはエディタ自身のコードで動く。** エージェントの呼び出しは、依頼元のエディタウィンドウの中で
+  Sakura 自身の実行エンジンによって動くので、`look` は本物の画像を描き、配線エンジンはそのワーカーで動きます。
+  ブラウザ上の Sakura の場合とまったく同じです。
 - **独自のドキュメントモデル。** 型付けされた ECAD プロジェクトを純粋関数で編集します。描いたものと
   画面表示の間にコンパイル工程はありません。接続情報、チェック、エクスポートはすべて同じモデルを読みます。
 - **ネットは不可侵。** 移動、回転、貼り付け、ドラッグ、Tidy はすべてネットリストと照合されます。
