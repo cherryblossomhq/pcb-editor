@@ -141,13 +141,15 @@ const START_MS = 30_000
 
 /** A tool call of Sakura's, by the title the agent gives it (`cherry-blossom_get_design`, `mcp__cherry-blossom__look`). */
 const OURS = /cherry[-_ ]?blossom/i
+/** The kinds agents give an MCP tool's call. A shell command or an edit is never ours, whatever its title names. */
+const MCP_KINDS = new Set([undefined, "", "other"])
 /** The agent's own tools the app lets run: the web, and thinking. */
 const ALLOWED_KINDS = new Set(["fetch", "search", "think"])
 
 type Option = { optionId: string; kind: string }
 type ToolCall = { toolCallId: string; title?: string; kind?: string; status?: string }
 
-const isOurs = (call: ToolCall | undefined) => !!call && OURS.test(call.title ?? "")
+const isOurs = (call: ToolCall | undefined) => !!call && MCP_KINDS.has(call.kind) && OURS.test(call.title ?? "")
 
 /** Why the agent stopped short, for the user; null for an answer or a stop. */
 function stopMessage(name: string, reason: string): string | null {

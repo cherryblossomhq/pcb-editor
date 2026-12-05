@@ -98,6 +98,19 @@ describe("a request to an agent", () => {
     expect(refs()).toEqual(["R1"])
   })
 
+  it("gives each tool call an id of its own, across requests in one chat", async () => {
+    await setup()
+    scripted(async (_request, h) => {
+      await h.callTool("get_design", {}, h.signal)
+      await h.callTool("get_design", { refs: ["R1"] }, h.signal)
+    })
+    const ids: string[] = []
+    for (let i = 0; i < 2; i++)
+      await runAgent("look", { agent: "claude-code", signal: new AbortController().signal, onEvent: (e) => void (e.type === "tool_start" && ids.push(e.id)), chat: "chat-ids" })
+    expect(ids).toHaveLength(4)
+    expect(new Set(ids).size).toBe(4)
+  })
+
   it("only reads in Ask mode: a change is refused before it runs", async () => {
     await setup()
     const answers: string[] = []

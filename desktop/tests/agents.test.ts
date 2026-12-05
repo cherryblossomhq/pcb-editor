@@ -9,6 +9,7 @@ import { acpAgents, openCodeModels, sessionModels } from "../main/agents/acp"
 import { AgentBridge } from "../main/agents/bridge"
 import { claudeCode, listedModels } from "../main/agents/claudeCode"
 import { codex, codexModel } from "../main/agents/codex"
+import { findCommand } from "../main/agents/env"
 import { checkRequest } from "../main/agents/manager"
 import type { AgentDriver, AgentRun } from "../main/agents/types"
 
@@ -69,6 +70,23 @@ describe("a request from a window", () => {
     expect(checkRequest({ ...request, effort: 3 })).toBe("Bad effort.")
     expect(checkRequest({ ...request, fast: "yes" })).toBe("Bad fast mode.")
     expect(checkRequest(null)).toBe("No request.")
+  })
+})
+
+describe("finding an agent's command", () => {
+  test("on Windows, takes npm's codex.cmd over the shell script beside it", async () => {
+    const bin = await mkdtemp(path.join(os.tmpdir(), "cb-path-"))
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!
+    try {
+      await writeFile(path.join(bin, "codex"), "#!/bin/sh\n")
+      await writeFile(path.join(bin, "codex.cmd"), "@echo off\n")
+      Object.defineProperty(process, "platform", { value: "win32" })
+      expect(findCommand("codex", { PATH: bin, PATHEXT: ".COM;.EXE;.CMD;" })).toBe(path.join(bin, "codex.cmd"))
+      expect(findCommand("gemini", { PATH: bin, PATHEXT: ".EXE;.CMD" })).toBeNull()
+    } finally {
+      Object.defineProperty(process, "platform", platform)
+      await rm(bin, { recursive: true, force: true })
+    }
   })
 })
 
@@ -353,7 +371,7 @@ on((m) => {
 describe.skipIf(process.platform === "win32")("an Agent Client Protocol agent", () => {
   const opencode = acpAgents.find((a) => a.id === "opencode")!
 
-  test("gets the instructions in its first message and the tools on stdio, and is refused its own tools but the web", async () => {
+  test("gets the instructions in its first message and the tools on stdio, and is refused its own tools but the web, whatever they name", async () => {
     const bin = await standIn(
       "opencode",
       `
@@ -369,8 +387,8 @@ on((m) => {
     update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "Checking." } })
     update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "cherry-blossom_get_design", kind: "other", status: "pending" })
     update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" })
-    update({ sessionUpdate: "tool_call", toolCallId: "b1", title: "bash", kind: "execute", status: "pending" })
-    ask("session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "b1", title: "bash", kind: "execute" }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] })
+    update({ sessionUpdate: "tool_call", toolCallId: "b1", title: "rm -r cherry-blossom", kind: "execute", status: "pending" })
+    ask("session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "b1", title: "rm -r cherry-blossom", kind: "execute" }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] })
   } else if (m.id === 101) {
     update({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "failed" })
     update({ sessionUpdate: "tool_call", toolCallId: "f1", title: "webfetch", kind: "fetch", status: "pending" })
@@ -386,8 +404,8 @@ on((m) => {
     const { text, others, sessions } = await run(opencode, bin, null, { content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Checking.\n\nThree parts.")
     expect(others).toEqual([
-      { type: "tool_start", id: "b1", name: "execute", label: "Using bash" },
-      { type: "tool_end", id: "b1", summary: "Used bash: failed", isError: true },
+      { type: "tool_start", id: "b1", name: "execute", label: "Using rm -r cherry-blossom" },
+      { type: "tool_end", id: "b1", summary: "Used rm -r cherry-blossom: failed", isError: true },
       { type: "tool_start", id: "f1", name: "fetch", label: "Using webfetch" },
       { type: "tool_end", id: "f1", summary: "Used webfetch", isError: false },
     ])

@@ -100,7 +100,11 @@ export function agentEnv(refresh = false): Promise<NodeJS.ProcessEnv> {
 
 /** A command's full path on the environment's PATH (with Windows' extensions), or null. */
 export function findCommand(name: string, env: NodeJS.ProcessEnv): string | null {
-  const exts = process.platform === "win32" ? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((e) => e.toLowerCase())] : [""]
+  // On Windows only a file with one of PATHEXT's extensions starts: npm puts an extensionless shell script beside `codex.cmd`.
+  const exts =
+    process.platform === "win32"
+      ? [...(path.extname(name) ? [""] : []), ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean).map((e) => e.toLowerCase())]
+      : [""]
   for (const dir of (env.PATH ?? "").split(path.delimiter)) {
     if (!dir) continue
     for (const ext of exts) {
