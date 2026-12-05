@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { agentTools, runAgent } from "../src/ai/agentRun"
 import { agentChoice, agentModelKey, connectAgents, type AgentHandlers, type AgentInfo, type AgentPicks, type AgentRequest, type AgentSource } from "../src/ai/agents"
-import { ASK_REFUSAL } from "../src/ai/askMode"
 import { clearHistory, type CopilotEvent } from "../src/ai/copilot"
 import { addComponent, createProject } from "../src/model/ops"
 import { connectProjectStorage, settleSaves, useProjectStore } from "../src/store/projectStore"
@@ -11,7 +10,7 @@ import { memoryStorage } from "./memoryStorage"
 /**
  * A request to an agent of the user's own (the desktop app's Claude Code, Codex...): the agent runs
  * the conversation, and its calls to Sakura's tools run here as Sakura's do, on the open project,
- * each change one of Sakura's undo steps, refused in Ask mode.
+ * each change one of Sakura's undo steps.
  */
 
 const api = () => useProjectStore.getState()
@@ -109,20 +108,6 @@ describe("a request to an agent", () => {
       await runAgent("look", { agent: "claude-code", signal: new AbortController().signal, onEvent: (e) => void (e.type === "tool_start" && ids.push(e.id)), chat: "chat-ids" })
     expect(ids).toHaveLength(4)
     expect(new Set(ids).size).toBe(4)
-  })
-
-  it("only reads in Ask mode: a change is refused before it runs", async () => {
-    await setup()
-    const answers: string[] = []
-    const requests = scripted(async (_request, h) => {
-      answers.push(text(await h.callTool("add_component", { part_id: "led" }, h.signal)))
-      answers.push(text(await h.callTool("get_design", {}, h.signal)))
-    })
-    await runAgent("what's here?", { agent: "claude-code", signal: new AbortController().signal, onEvent: () => {}, chat: "chat-2", mode: "ask" })
-    expect(refs()).toEqual(["R1"])
-    expect(answers[0]).toBe(`Error: ${ASK_REFUSAL}`)
-    expect(answers[1]).toMatch(/R1/)
-    expect(requests[0].content[0]).toMatchObject({ type: "text", text: expect.stringMatching(/Ask/) })
   })
 
   it("runs nothing once stopped", async () => {

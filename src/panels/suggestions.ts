@@ -1,5 +1,3 @@
-import type { CopilotMode } from "../store/settings"
-
 // What a new chat offers under Sakura's welcome: starters on an empty project, and on a board, what the board
 // itself says is next (parts to place, connections to route, the checks' findings), then a review and a tour.
 // Pure, so the tests read it without a browser; `SuggestionCards` draws it.
@@ -13,7 +11,6 @@ export interface Suggestion {
   detail: string
   /** What is sent, or with `attach`, what becomes the draft once the files are picked. */
   prompt: string
-  mode: CopilotMode
   /** Opens the file picker rather than sending, the prompt left in the composer: it is about what the user attaches. */
   attach?: true
 }
@@ -42,11 +39,10 @@ export const STARTERS: Suggestion[] = [
     title: "Power it from USB-C",
     detail: "5 V in, 3.3 V out, with its capacitors",
     prompt: "Add a USB-C power input and a 3.3 V regulator with its input and output capacitors",
-    mode: "agent",
   },
-  { id: "led", icon: "led", title: "Blink an LED", detail: "About 1 Hz, from a 555 timer", prompt: "Blink an LED at about 1 Hz with a 555 timer", mode: "agent" },
-  { id: "sensor", icon: "sensor", title: "Add a BME280 sensor", detail: "On I2C, with pull-up resistors", prompt: "Add a BME280 sensor on I2C with pull-up resistors", mode: "agent" },
-  { id: "sketch", icon: "sketch", title: "Build it from a sketch", detail: "Attach a photo, a PDF or a netlist", prompt: "Build the circuit in the attached file", mode: "agent", attach: true },
+  { id: "led", icon: "led", title: "Blink an LED", detail: "About 1 Hz, from a 555 timer", prompt: "Blink an LED at about 1 Hz with a 555 timer" },
+  { id: "sensor", icon: "sensor", title: "Add a BME280 sensor", detail: "On I2C, with pull-up resistors", prompt: "Add a BME280 sensor on I2C with pull-up resistors" },
+  { id: "sketch", icon: "sketch", title: "Build it from a sketch", detail: "Attach a photo, a PDF or a netlist", prompt: "Build the circuit in the attached file", attach: true },
 ]
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
@@ -68,7 +64,6 @@ export function boardSuggestions(board: BoardState): Suggestion[] {
       title: "Lay out the board",
       detail: n === board.parts ? `Place all ${n} ${plural(n, "part", "parts")} and route them` : `${listed(board.unplaced)} ${plural(n, "isn't", "aren't")} on the board yet`,
       prompt: "Place the parts that aren't on the board yet, then route the board.",
-      mode: "agent",
     })
   } else if (board.open) {
     const n = board.open
@@ -79,7 +74,6 @@ export function boardSuggestions(board: BoardState): Suggestion[] {
       title: `Route the ${n === 1 ? "open connection" : `${n} open connections`}`,
       detail: nets.length ? `On ${listed(nets)}` : "Traces for what isn't joined yet",
       prompt: `Route the ${n === 1 ? "open connection" : `${n} open connections`}.`,
-      mode: "agent",
     })
   }
   const errors = board.findings.filter((f) => f.severity === "error")
@@ -94,7 +88,6 @@ export function boardSuggestions(board: BoardState): Suggestion[] {
       title: n === 1 ? `Fix the ${kind}` : `Fix the ${n} ${kind}s`,
       detail: first,
       prompt: n === 1 ? `Fix this ${kind} from the rule checks: ${first}` : `Run the checks and fix the ${n} ${kind}s, starting with: ${first}`,
-      mode: "agent",
     })
   }
   if (!board.blocks && board.parts >= 3) {
@@ -104,7 +97,6 @@ export function boardSuggestions(board: BoardState): Suggestion[] {
       title: "Tidy the schematic",
       detail: "Group it in blocks and lay out the sheet",
       prompt: "Tidy the schematic: group the parts in blocks by function, then lay out the sheet.",
-      mode: "agent",
     })
   }
   out.push(
@@ -114,9 +106,8 @@ export function boardSuggestions(board: BoardState): Suggestion[] {
       title: "Review it before ordering",
       detail: "Rule checks plus a design review",
       prompt: "Review this design before I order it: run the checks, look at the schematic and the board, and tell me what you would change.",
-      mode: "ask",
     },
-    { id: "explain", icon: "explain", title: "Explain this board", detail: "Walk me through each block", prompt: "Explain this board: walk me through each block and what it does.", mode: "ask" },
+    { id: "explain", icon: "explain", title: "Explain this board", detail: "Walk me through each block", prompt: "Explain this board: walk me through each block and what it does." },
   )
   return out.slice(0, SHOWN)
 }

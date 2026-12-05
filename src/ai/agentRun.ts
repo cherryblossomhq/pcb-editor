@@ -1,10 +1,8 @@
 import { acquireBoard, wholeBoardAction } from "../store/boardLease"
 import { projectStorage, useProjectStore } from "../store/projectStore"
-import type { CopilotMode } from "../store/settings"
 import type { Project } from "../model/types"
 import { uid } from "../lib/id"
 import { agentSource, type AgentContent, type AgentToolResult, type AgentToolSpec } from "./agents"
-import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_NAMES } from "./askMode"
 import { ATTACHMENTS_HEADER, attachedOnlyPrompt, type Attachment } from "./attachments"
 import type { CopilotEvent } from "./copilot"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE } from "./designGuide"
@@ -20,8 +18,8 @@ import { WEB_TOOL_NAMES } from "./webTools"
 // A request to an agent of the user's own (`agents.ts`): the agent runs the conversation on the
 // user's computer, with its own model and subscription, and calls Sakura's tools, which run here as
 // they do for Sakura (`copilot.ts`): on the open project, each change one of Sakura's undo steps
-// (so `undo` and the user's Undo take it back), under the board lease for whole-board work, refused
-// in Ask mode before it runs. What the agent says and does lands in the panel as Sakura's would,
+// (so `undo` and the user's Undo take it back), under the board lease for whole-board work. What
+// the agent says and does lands in the panel as Sakura's would,
 // through the same events.
 
 /** Tools that need the supplier lookups, which only the hosted app has. */
@@ -60,10 +58,9 @@ export function agentInstructions(project: Project): string {
   return [AGENT_PROMPT, ...notes].join("\n\n")
 }
 
-/** The user's message as the agent gets it: the text, what they attached, and Ask mode's rule when it is on. */
-function messageContent(prompt: string, attachments: Attachment[], mode: CopilotMode): AgentContent[] {
+/** The user's message as the agent gets it: the text and what they attached. */
+function messageContent(prompt: string, attachments: Attachment[]): AgentContent[] {
   const content: AgentContent[] = []
-  if (mode === "ask") content.push({ type: "text", text: `[${ASK_NOTE}]` })
   content.push({ type: "text", text: prompt.trim() ? prompt : attachedOnlyPrompt(attachments.length) })
   if (attachments.length) content.push({ type: "text", text: ATTACHMENTS_HEADER })
   for (const a of attachments) {
@@ -90,7 +87,6 @@ export interface AgentRunOptions {
   onEvent: (e: CopilotEvent) => void
   /** The chat the request belongs to: the agent carries on its session for it. */
   chat: string
-  mode?: CopilotMode
   attachments?: Attachment[]
 }
 
@@ -100,7 +96,7 @@ const nativeName = (name: string) => (/search/i.test(name) ? "web_search" : /fet
 const errorResult = (text: string): AgentToolResult => ({ content: [{ type: "text", text: `Error: ${text}` }], isError: true })
 
 /** Send one message to an agent and let it work until it is done, fails or is stopped. */
-export async function runAgent(prompt: string, { agent, model, effort, fast, signal, onEvent, chat, mode = "agent", attachments = [] }: AgentRunOptions): Promise<void> {
+export async function runAgent(prompt: string, { agent, model, effort, fast, signal, onEvent, chat, attachments = [] }: AgentRunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const source = agentSource()
   const project = useProjectStore.getState().project
@@ -132,7 +128,6 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, sig
     if (signal.aborted || callSignal.aborted) return refuse("Stopped by the user before this ran.")
     if (!current || current.id !== projectId) return refuse("The project was closed, so this change was not applied.")
     if (!offered.has(name)) return refuse(`There is no tool ${name} here.`)
-    if (mode === "ask" && !ASK_TOOL_NAMES.has(name)) return refuse(ASK_REFUSAL)
     const repeated = repeats.refusal(name, input)
     if (repeated) return refuse(repeated)
     // A tool that rewrites much of the board or sheet takes the board lease first, as Sakura's do.
@@ -144,17 +139,10 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, sig
         const p = useProjectStore.getState().project
         return p && p.id === projectId ? p : null
       }
-      const context = editorToolContext({ projectId, start: project, mode, signal: callSignal, looks })
+      const context = editorToolContext({ projectId, start: project, signal: callSignal, looks })
       const outcome = await executeTool(current, latest, name, input, context)
       if (!(name === "look" && outcome.summary === LOOK_LIMIT_SUMMARY)) repeats.record(name, input, outcome.isError, outcome.empty === true)
-      let changed = outcome.base !== null && outcome.project !== outcome.base
-      if (changed && mode === "ask") {
-        // A reading tool changed something anyway: Ask keeps nothing.
-        changed = false
-        outcome.result = `Error: ${ASK_REFUSAL}`
-        outcome.summary = "Not applied: Ask mode"
-        outcome.isError = true
-      } else if (changed) changed = await commitOutcome(outcome, callSignal)
+      const changed = outcome.base !== null && outcome.project !== outcome.base && (await commitOutcome(outcome, callSignal))
       onEvent({ type: "tool_end", id, name, summary: outcome.summary, isError: outcome.isError, changed: changed || (outcome.applied === true && !outcome.isError) })
       const pictures = outcome.isError ? [] : (outcome.images ?? [])
       return {
@@ -175,7 +163,7 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, sig
   let stopReason: string | null = null
   try {
     await source.run(
-      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), chat, content: messageContent(prompt, attachments, mode), instructions: agentInstructions(project), tools },
+      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), chat, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
       {
         signal,
         callTool,

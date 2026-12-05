@@ -1037,7 +1037,7 @@ test.describe("parts and Sakura", () => {
   // The model picker's names, its locked models and the usage gauge need the hosted app's model roster, which this build stands in
   // for with none (`host/ai-models.ts`): the hosted app's own suite covers them.
 
-  test("a new chat suggests what the board needs, each sent in its own mode", async ({ page }) => {
+  test("a new chat suggests what the board needs", async ({ page }) => {
     const requests: { tools: { function: { name: string } }[]; messages: { role: string; content: unknown }[] }[] = [];
     await page.route("**/api/v1/me", (route) =>
       route.fulfill({
@@ -1069,18 +1069,18 @@ test.describe("parts and Sakura", () => {
     await expect(sakura.getByText("Suggested for this board")).toBeVisible();
     await expect(sakura.getByRole("button", { name: /^Power it from USB-C/ })).toHaveCount(0);
 
-    // A review only reads: it goes in Ask, and the composer stays in the mode the user picked.
+    // Every request is Agent's: Sakura has every tool, a review included.
     await sakura.getByRole("button", { name: /^Review it before ordering/ }).click();
     await expect(sakura.getByText("Reviewed.")).toBeVisible();
     expect(requests).toHaveLength(1);
     const names = requests[0].tools.map((t) => t.function.name);
     expect(names).toContain("run_checks");
-    expect(names).not.toContain("add_component");
-    await expect(sakura.getByRole("button", { name: /^Mode:/ })).toHaveText(/Agent/);
+    expect(names).toContain("add_component");
+    await expect(sakura.getByRole("button", { name: /^Mode:/ })).toHaveCount(0);
   });
 
-  test("Ask sends only the tools that read and changes nothing; files attach from the paperclip and a drop", async ({ page }) => {
-    const requests: { body: { model: string; reasoning: { effort: string }; tools: { function: { name: string } }[]; messages: { role: string; content: unknown }[] } }[] = [];
+  test("files attach from the paperclip and a drop, and go with the message", async ({ page }) => {
+    const requests: { body: { model: string; reasoning: { effort: string }; messages: { role: string; content: unknown }[] } }[] = [];
     await page.route("**/api/v1/me", (route) =>
       route.fulfill({
         json: {
@@ -1109,12 +1109,7 @@ test.describe("parts and Sakura", () => {
     const sakura = page.getByRole("complementary", { name: "Sakura" });
     const composer = sakura.getByRole("textbox", { name: "Message Sakura" });
 
-    const modeButton = sakura.getByRole("button", { name: /^Mode:/ });
-    await expect(modeButton).toHaveText(/Agent/);
-    await modeButton.click();
-    await sakura.getByRole("menu", { name: "Mode" }).getByRole("menuitemradio", { name: /Ask/ }).click();
-    await expect(modeButton).toHaveText(/Ask/);
-    await expect(composer).toHaveAttribute("placeholder", "Ask about this design");
+    await expect(composer).toHaveAttribute("placeholder", "Describe a circuit or a change");
 
     const pdf = makePdf([[[50, 700, "TPS61023 boost converter"]], [[50, 700, "Pin 1 is VIN"]]]);
     await sakura.locator("input[type=file]").setInputFiles([
@@ -1146,10 +1141,6 @@ test.describe("parts and Sakura", () => {
     await expect(sakura.getByLabel("Attached files").getByText("bom.csv")).toBeVisible();
 
     expect(requests).toHaveLength(1);
-    const names = requests[0].body.tools.map((t) => t.function.name);
-    expect(names).toContain("get_design");
-    expect(names).not.toContain("add_component");
-    expect(names).not.toContain("connect");
     expect(requests[0].body.model).toBe("anthropic/claude-sonnet-5.5");
     expect(requests[0].body.reasoning).toEqual({ effort: "medium" });
     const files = requests[0].body.messages[2].content as { type: string; text: string }[];

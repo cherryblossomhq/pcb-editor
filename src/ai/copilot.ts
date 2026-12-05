@@ -14,10 +14,8 @@ import { KEEP_IMAGES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "./vision/limi
 import { LOOK_LIMIT_SUMMARY } from "./lookTool"
 import { pictureMessage, pruneImages } from "./vision/messages"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE, WEB_GUIDE } from "./designGuide"
-import { ASK_NOTE, ASK_REFUSAL, ASK_TOOL_DEFINITIONS, ASK_TOOL_NAMES } from "./askMode"
 import { attachedOnlyPrompt, attachmentMessage, type Attachment } from "./attachments"
 import { chooseModel, maxTokensFor } from "./modelChoice"
-import type { CopilotMode } from "../store/settings"
 
 export { hasKicadSymbols, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "./designGuide"
 
@@ -47,8 +45,8 @@ const SYSTEM_MESSAGE: Extract<ChatMessage, { role: "system" }> = {
  * holds), and after it a note about units when the design has parts that need it, and a note about KiCad's net names
  * when the design came from KiCad.
  */
-export function systemMessageFor(project: Project, mode: CopilotMode = "agent"): Extract<ChatMessage, { role: "system" }> {
-  const notes = [...designNotes(project), ...(mode === "ask" ? [ASK_NOTE] : [])]
+export function systemMessageFor(project: Project): Extract<ChatMessage, { role: "system" }> {
+  const notes = designNotes(project)
   if (!notes.length) return SYSTEM_MESSAGE
   return {
     role: "system",
@@ -133,13 +131,11 @@ export interface RunOptions {
   tools?: ToolSet
   /** The chat this request belongs to (`store/chats.ts`), whose conversation it continues; the open project's id when absent. */
   chat?: string
-  /** Ignored with `tools`: a request's own tool set always runs in Agent. */
-  mode?: CopilotMode
   attachments?: Attachment[]
 }
 
 /** Send one user message and run the tool loop until the model finishes, errors or is stopped. */
-export async function runCopilot(prompt: string, { signal, onEvent, tools, chat, mode: asked, attachments = [] }: RunOptions): Promise<void> {
+export async function runCopilot(prompt: string, { signal, onEvent, tools, chat, attachments = [] }: RunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const project = useProjectStore.getState().project
   if (!project) {
@@ -156,7 +152,6 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
     return finish(null)
   }
   const access = copilotAccess(account)
-  const mode: CopilotMode = tools ? "agent" : (asked ?? "agent")
   const key = chat ?? project.id
   const choice = access === "ready" ? chooseModel(account.plan.allowedModels, useUi.getState().settings) : null
   if (access !== "ready" || !choice) {
@@ -217,8 +212,8 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
       const turn = await streamChat(
         {
           model: choice.model,
-          messages: [systemMessageFor(working, mode), ...history],
-          tools: tools?.definitions ?? (mode === "ask" ? ASK_TOOL_DEFINITIONS : TOOL_DEFINITIONS),
+          messages: [systemMessageFor(working), ...history],
+          tools: tools?.definitions ?? TOOL_DEFINITIONS,
           tool_choice: "auto",
           max_tokens: maxTokensFor(choice.effort),
           reasoning: { effort: choice.effort },
@@ -275,7 +270,6 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           reason = "The sheet was edited while Sakura worked, so this change was not applied."
           failed = true
         } else if ("error" in parsed) reason = parsed.error
-        else if (mode === "ask" && !ASK_TOOL_NAMES.has(name)) reason = ASK_REFUSAL
         // A request's own tool set has its own way to stop (`halt`), which counts every call that
         // fails; refusing a repeat before it runs would hide it from that count.
         else if (!tools) reason = repeats.refusal(name, input)
@@ -300,7 +294,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           held = lease
           leases.add(lease)
         }
-        const context = editorToolContext({ projectId, start: project, mode, signal, looks })
+        const context = editorToolContext({ projectId, start: project, signal, looks })
         // A request's own tool set works on the project alone and runs at once; the whole kit's tools
         // with lookups await them first, then make their change to the project as it is then: an
         // edit the user made meanwhile stays.
@@ -316,13 +310,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
         if (!tools && !(name === "look" && outcome.summary === LOOK_LIMIT_SUMMARY)) repeats.record(name, input, outcome.isError, outcome.empty === true)
         if (outcome.images?.length && !outcome.isError) pictures.push(...outcome.images)
         let changed = outcome.base !== null && outcome.project !== outcome.base
-        if (changed && mode === "ask") {
-          // A reading tool changed something anyway: Ask keeps nothing.
-          changed = false
-          outcome.result = `Error: ${ASK_REFUSAL}`
-          outcome.summary = "Not applied: Sakura is in Ask mode"
-          outcome.isError = true
-        } else if (changed && together) working = outcome.project
+        if (changed && together) working = outcome.project
         else if (changed) changed = await commitOutcome(outcome, signal)
         history.push({ role: "tool", tool_call_id: call.id, content: outcome.result })
         // An undo changed the project itself, with nothing to commit, and is still a change in the transcript.
