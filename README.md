@@ -413,8 +413,7 @@ npm --prefix desktop run test:e2e   # launches the app and drives it over MCP
 ```
 
 New contributors and AI agents: start with [`AGENTS.md`](AGENTS.md). It covers the
-architecture, the desktop app, the file format, how Tidy and the router work,
-and the sharp edges.
+architecture, the desktop app, the file format and the sharp edges.
 
 > [!IMPORTANT]
 > **Beta.** The schematic and PCB editors work end to end and the examples go
