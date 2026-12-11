@@ -201,10 +201,18 @@ const segBox = (a: Vec2, b: Vec2, w: number): Box => ({
 
 const inflate = (b: Box, d: number): Box => ({ minX: b.minX - d, minY: b.minY - d, maxX: b.maxX + d, maxY: b.maxY + d })
 
-/** Edge-to-edge distance between two pads; with a `limit`, a pad drawn as a polygon is measured exactly only below it (`shapeShapeDistance`). */
+/** A pad whose copper is its box: a level rectangle with square corners. */
+const isBoxPad = (p: WorldPad) => p.shape === "rect" && !p.corner && !padRingsOf(p)
+
+/**
+ * Edge-to-edge distance between two pads; with a `limit`, a pad drawn as a polygon is measured exactly only below it (`shapeShapeDistance`).
+ * Two level rectangles are measured box to box, which is exact for them; any pair with a circle or a pill in it is measured on its real
+ * outline. Until December 2026 only polygons and rounded corners were, so a round mounting hole was held to its box's corners against a
+ * square pad beside it, and a gap of more than the clearance across the diagonal was reported as under it.
+ */
 function padPadDistance(p: WorldPad, q: WorldPad, limit = Infinity): number {
   if (p.shape === "circle" && q.shape === "circle") return Math.max(0, dist(p, q) - p.width / 2 - q.width / 2)
-  if (padRingsOf(p) || padRingsOf(q) || p.corner || q.corner) return shapeShapeDistance(padCopper(p), padCopper(q), limit)
+  if (!isBoxPad(p) || !isBoxPad(q)) return shapeShapeDistance(padCopper(p), padCopper(q), limit)
   const a = padBox(p)
   const b = padBox(q)
   const dx = Math.max(a.minX - b.maxX, b.minX - a.maxX, 0)
