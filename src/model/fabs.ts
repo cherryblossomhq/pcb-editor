@@ -316,11 +316,14 @@ const PCBWAY_TWO_LAYER: FabStackup = {
 }
 
 /**
- * PCBWay at its base price, from its KiCad DRC rules and its tolerances page. Traces and spacing of 6 mil (0.1524 mm): PCBWay advises them "to save
- * cost", though its rules let 5 mil through on two layers. One clearance of 0.2 mm, its plated pad to track and copper to pour, which also keeps its
- * via's hole 0.254 mm from a track; the floor is 6 mil. Holes from 0.3 mm (smaller ones cost extra), with its standard via (0.5 mm on two layers,
- * 0.45 mm on more) and that via's ring. Holes of different nets 0.5 mm apart (its same-net vias may go to 0.254 mm, which one rule can't tell apart),
- * and copper 0.3 mm from a routed edge (0.4 mm from a V-cut).
+ * PCBWay at its base price, from its capabilities page, its KiCad DRC rules and its API's prices. Traces and spacing of 6 mil (0.1524 mm):
+ * PCBWay advises them "to save cost", though its rules let 5 mil through on two layers. One clearance of 0.2 mm, its plated pad to track and copper
+ * to pour, which also keeps its via's hole 0.254 mm from a track; the floor is 6 mil. Holes from 0.2 mm, vias included: its capabilities charge extra
+ * only under 0.2 mm, and its API prices 0.2 mm holes as 0.3 mm ones on 2 to 8 layers, 0.8 to 2 mm thick (0.15 mm costs about 12 times as much; on
+ * 0.4 mm boards, and 6 layers at 0.6 mm, 0.2 mm adds under 2% to a price already far above the base one). A ring
+ * of 0.15 mm, its published minimum (its DRC rules' 0.45 mm via round 0.3 mm on four layers, a 0.075 mm ring, is under it), so the smallest via is
+ * 0.5 mm. Holes of different nets 0.5 mm apart (its same-net vias may go to 0.254 mm, which one rule can't tell apart), and copper 0.3 mm from a routed
+ * edge (0.4 mm from a V-cut).
  */
 const PCBWAY: FabProfile = {
   id: "pcbway",
@@ -331,18 +334,18 @@ const PCBWAY: FabProfile = {
     { label: "stackups", url: "https://www.pcbway.com/multi-layer-laminated-structure.html" },
     { label: "DRC rules", url: "https://www.pcbway.com/helpcenter/design_instruction/PCBWay_Custom_Design_Rules.html" },
   ],
-  checked: "November 2026",
+  checked: "December 2026",
   layers: [2, 4, 6, 8],
   thicknesses: [0.4, 0.6, 0.8, 1, 1.2, 1.6, 2],
   copperWeights: [1, 2],
   finishes: ["hasl", "lf-hasl", "enig", "osp"],
-  limits: (layers) => ({
+  limits: () => ({
     minTraceWidth: 0.1524,
     clearance: 0.2,
     minClearance: 0.1524,
-    minDrill: 0.3,
-    minViaDiameter: layers === 2 ? 0.5 : 0.45,
-    minAnnularRing: layers === 2 ? 0.1 : 0.075,
+    minDrill: 0.2,
+    minViaDiameter: 0.5,
+    minAnnularRing: 0.15,
     holeClearance: 0.5,
     edgeClearance: 0.3,
   }),

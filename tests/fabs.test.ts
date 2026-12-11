@@ -95,15 +95,17 @@ describe("applying a fab", () => {
     expect([thin.board.thickness, thin.board.copperWeight]).toEqual([0.8, 2])
   })
 
-  it("PCBWay: its base-price limits, its standard via per layer count, and the stackup for the board's thickness", () => {
+  it("PCBWay: its base-price limits on every layer count, and the stackup for the board's thickness", () => {
     const p0 = createProject("t")
     const two = applied({ ...p0, board: { ...p0.board, thickness: 1.2 } }, "PCBWay")
     expect(two.board.fab).toEqual({ id: "pcbway", stackup: "PCBWay 2L" })
     expect(two.board.thickness).toBe(1.2)
-    expect(two.rules).toMatchObject({ minTraceWidth: 0.1524, clearance: 0.2, minClearance: 0.1524, minDrill: 0.3, minViaDiameter: 0.5, minAnnularRing: 0.1, holeClearance: 0.5, edgeClearance: 0.3 })
+    // 0.2 mm holes at no extra cost, a 0.15 mm ring, so the smallest via is 0.5 mm; the working via (0.3 mm round 0.6) already holds it.
+    expect(two.rules).toMatchObject({ minTraceWidth: 0.1524, clearance: 0.2, minClearance: 0.1524, minDrill: 0.2, minViaDiameter: 0.5, minAnnularRing: 0.15, holeClearance: 0.5, edgeClearance: 0.3 })
+    expect([two.rules.viaDrill, two.rules.viaDiameter]).toEqual([0.3, 0.6])
     const four = applied(layered(4), "pcbway")
     expect(four.board.fab?.stackup).toBe("PCBWay 4L 1.6mm")
-    expect(four.rules).toMatchObject({ minViaDiameter: 0.45, minAnnularRing: 0.075 })
+    expect(four.rules).toMatchObject({ minDrill: 0.2, minViaDiameter: 0.5, minAnnularRing: 0.15 })
     const rows = four.board.stack!.rows!
     expect(rows.filter((r) => r.type === "prepreg" || r.type === "core").map((r) => [r.type, r.thickness, r.material, r.epsilonR])).toEqual([
       ["prepreg", 0.1855, "FR-4 7628", 4.74],
@@ -185,7 +187,7 @@ describe("changing the layer count of a board made for a fab", () => {
     const six = refitFab(setCopperLayerCount(p, 6).project, 2)
     expect(six.board.fab?.stackup).toBe("PCBWay 6L 1.2mm")
     expect(six.board.thickness).toBe(1.2)
-    expect(six.rules.minViaDiameter).toBe(0.45)
+    expect(six.rules.minAnnularRing).toBe(0.15)
     expect(fabIssues(six)).toEqual([])
   })
 
