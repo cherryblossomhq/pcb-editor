@@ -1,4 +1,4 @@
-import { AlertTriangle, Box, Braces, CheckCircle2, CircuitBoard, Download, FileJson, FileSpreadsheet, Package, X } from "lucide-react"
+import { AlertTriangle, Box, Braces, CheckCircle2, CircuitBoard, Download, FileJson, FileSpreadsheet, Loader2, Package, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { isTyping } from "../ui/keys"
 import { buildFabricationZip, downloadBlob, downloadProjectFile, downloadText, projectFileName } from "../export/bundle"
@@ -15,7 +15,7 @@ import { onBoard } from "../model/partFlags"
 import { autoPlacePcb } from "../model/ops"
 import { resolvedComponents } from "../model/ruleAreas"
 import type { Project } from "../model/types"
-import { getPcbAnalysis } from "../store/analysis"
+import { getLiveAnalysis, getPcbAnalysis, useFillTick } from "../store/analysis"
 import { projectApi, useProjectStore } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
 import { useUi } from "../store/uiStore"
@@ -413,21 +413,30 @@ function Check({ checked, onChange, label, hint, disabled }: { checked: boolean;
 /** What the board means for the export chosen, before it is made: what a fab would refuse, and which parts have no 3D model. */
 function BoardStatus({ format, models }: { format: ExportFormat; models: ExportModelSettings }) {
   const project = useProjectStore((s) => s.project)
+  // A refill done off the page's thread changes the tick, and the checks below are asked again.
+  const fillTick = useFillTick((s) => s.tick)
   const lines = useMemo(() => {
     if (!project) return []
-    const out: { tone: "warn" | "ok"; text: string }[] = []
+    const out: { tone: "warn" | "ok" | "wait"; text: string }[] = []
     const unplaced = resolvedComponents(project).filter((c) => !c.pcb.placed && onBoard(c)).length
     const board = format === "fabrication" || format === "bom" || format === "pnp" || format === "kicad" || format === "altium" || format === "step" || format === "circuit-json"
     if (board && unplaced) out.push({ tone: "warn", text: `${plural(unplaced, "part isn't", "parts aren't")} on the board yet; ${unplaced === 1 ? "it is" : "they are"} placed when you export.` })
     if (format === "fabrication") {
       const warning = outlineWarning(project)
       if (warning) out.push({ tone: "warn", text: warning })
-      const analysis = getPcbAnalysis(project)
-      // Unrouted connections are counted on their own (a project from KiCad makes them errors, as KiCad's unconnected_items is one).
-      const errors = analysis.violations.filter((v) => v.severity === "error" && v.kind !== "unrouted").length
-      const unrouted = analysis.ratsnest.length
-      if (errors || unrouted) out.push({ tone: "warn", text: `${[errors && plural(errors, "DRC error"), unrouted && plural(unrouted, "unrouted connection")].filter(Boolean).join(" and ")}. Check before ordering.` })
-      else if (!warning) out.push({ tone: "ok", text: "Checks pass: no DRC errors and nothing unrouted." })
+      // The views' analysis, not `getPcbAnalysis`: that one fills every pour on the page's thread, and the dialog waited for it before it showed
+      // (110 s on an 8-layer board of 715 parts opened on its schematic, the page frozen meanwhile). Pours with no fill yet are filled in the
+      // worker, and a big board is checked there; until then the dialog says it is checking.
+      const analysis = getLiveAnalysis(project)
+      if (analysis.opening || analysis.checksPending || analysis.zonesPending || analysis.connectionsPending?.length) {
+        out.push({ tone: "wait", text: "Checking the board for DRC errors and unrouted connections…" })
+      } else {
+        // Unrouted connections are counted on their own (a project from KiCad makes them errors, as KiCad's unconnected_items is one).
+        const errors = analysis.violations.filter((v) => v.severity === "error" && v.kind !== "unrouted").length
+        const unrouted = analysis.ratsnest.length
+        if (errors || unrouted) out.push({ tone: "warn", text: `${[errors && plural(errors, "DRC error"), unrouted && plural(unrouted, "unrouted connection")].filter(Boolean).join(" and ")}. Check before ordering.` })
+        else if (!warning) out.push({ tone: "ok", text: "Checks pass: no DRC errors and nothing unrouted." })
+      }
     }
     const withModels = format === "step" || (format === "kicad" && models.kicad) || (format === "altium" && models.altium)
     if (withModels) {
@@ -437,13 +446,13 @@ function BoardStatus({ format, models }: { format: ExportFormat; models: ExportM
       else if (parts.length) out.push({ tone: "ok", text: `Every part on the board has a 3D model (${parts.length}).` })
     }
     return out
-  }, [project, format, models.kicad, models.altium])
+  }, [project, format, models.kicad, models.altium, fillTick])
   if (!lines.length) return null
   return (
     <div className="mt-auto space-y-1.5 pt-4">
       {lines.map((l) => (
         <div key={l.text} className={`flex gap-2 rounded-[7px] px-2.5 py-1.5 text-[12.5px] leading-[1.45] ${l.tone === "warn" ? "bg-warn/10 text-ink" : "bg-chrome text-ink-2"}`}>
-          {l.tone === "warn" ? <AlertTriangle size={14} className="mt-[2px] shrink-0 text-warn" /> : <CheckCircle2 size={14} className="mt-[2px] shrink-0 text-ok" />}
+          {l.tone === "warn" ? <AlertTriangle size={14} className="mt-[2px] shrink-0 text-warn" /> : l.tone === "wait" ? <Loader2 size={14} className="mt-[2px] shrink-0 animate-spin text-ink-3" /> : <CheckCircle2 size={14} className="mt-[2px] shrink-0 text-ok" />}
           <span>{l.text}</span>
         </div>
       ))}
