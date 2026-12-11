@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { hasKicadSymbols, systemMessageFor, UNITS_NOTE, KICAD_NET_NOTE } from "../src/ai/copilot"
+import { KICAD_BOARD_NOTE } from "../src/ai/designGuide"
 import { TOOL_DEFINITIONS } from "../src/ai/tools"
 import { EXAMPLES } from "../src/model/examples"
 import { importSheet, place } from "./kicad-sch-parts"
@@ -9,7 +10,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "11a67f577a55d11a60e58f298435a6030b3a16b4"
+const BASE_SHA = "bc63a6623a316c3496235429dac52cff2d1c91bd"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -64,8 +65,35 @@ const BASE_SHA = "11a67f577a55d11a60e58f298435a6030b3a16b4"
  * Then 31 longer: Share moved between Redo and Settings, and the tools' panel lies over the canvas's right side.
  * Then 204 longer: ordering says JLCPCB orders on its own site only, and Download for JLCPCB makes the .zip for its order page.
  * Then the same length: the Export dialog's prices went, and ordering names its Order list (PCBWay, JLCPCB, OSH Park).
+ * Then 1,018 longer (December 2026, from production chats): never trade correctness for a clean check (no lowered rules, moved
+ * pins, swapped parts), choose and carry on when the user leaves a choice to Sakura, and the chat takes attachments (it said
+ * text only, and Sakura told a user who had attached three screenshots that it couldn't see them).
+ * Then 552 longer: a microcontroller's strapping pins get nothing that holds them off their boot level, and a signal from off the
+ * board has its voltage range asked or stated and the pin kept within its ratings (production designs used ESP32 strap pins for
+ * loads, and drew an external input three times over as the user named 5 V, then 2 to 16 V).
+ * Then 448 longer: a dev board plugs into one socket per row, its nets named for its pins and its pinout read from the maker's
+ * page (an "ESP32 expansion board" came out as four 1x8 sockets with nets L1 to L16 and R1 to R16).
+ * Then 1305 longer: a review of a designed circuit before the report (decoupling per supply pin, input protection, a regulator's
+ * dropout, a switch transistor's saturation, part checks resolved against the datasheet, standard connectors), from a blind design
+ * benchmark whose examiner named those in both arms' boards.
+ * Then 639 longer: hand work on a routed board reads the copper as numbers and places and moves vias with their own tools, and
+ * says what "straight", "along the edge" and "hugging" mean (1,156 hand-drawn traces, 22% refused, December 2026).
+ * Then 115 longer: run_checks' board findings name their place and id, and a dangling via or track end goes with clear_routing ids.
+ * Then 1497 longer: a request for a board is the whole job (schematic, layout, routing, fixes until no unrouted connection and no
+ * error), a new board's size is the agent's to choose, and a request has 5 looks (production, December 2026: "I need to design an
+ * AEM13921 module" ended on "Say if you want the board laid out and routed").
+ * Then 964 longer: on the board, a part that serves one pin beside it, plug-in connectors flush on the edge, current paths apart
+ * from the logic and a dev board's sockets where its rows land; strapping pins pulled to their boot level; a converter's inductor
+ * rated for its current (a whole-board benchmark's examiner, December 2026).
+ * Then 1268 longer: what a reviewer checks on a board before routing (an RF module's antenna at an edge with a keepout, nothing
+ * tall or meant to be seen under a plugged-in module, a relay's contacts apart in a net class of their own, corner mounting
+ * holes), a fuse that holds above its current, and a board finished only with its warnings fixed or explained (the same
+ * benchmark's second round).
+ * Then 1966 shorter: what one kind of circuit or board needs (a converter's loop, a Li-ion cell, an MCU's strapping and flash
+ * pins, a dev board's sockets, an antenna, a relay's contacts) went to topic guides read with read_guide when the design has one
+ * (`topicGuides.ts`), and the prompt lists them in a line: the general guide is for every board.
  */
-const BASE_CHARS = 29508
+const BASE_CHARS = 35348
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
 const TOOLS_ON_MAIN = 35524
 /** What the board lanes added on top of the join, in bytes: X2 (`set_board` takes an outline and cutouts, `place_parts` takes degrees: 617 bytes) and X3 (`set_pour` takes a polygon, a priority, a keepout and an id: 511 bytes); X1, X4 and X5 add the layers to `set_board` and the tracks (245 bytes); X10, X11, X12 and X14 add none. */
@@ -183,6 +211,20 @@ const AGENT_LISTS_GROWTH = 68164 - 66488
  * fitted to A3 and printed small on a half-empty page. The budget below was raised by exactly this.
  */
 const FIT_PAGE_GROWTH = 68277 - 68164
+/**
+ * What production's chats asked for in December 2026, in bytes (340): `edit_net` takes a list, `nets`, as connect and add_component
+ * take theirs, since one chat renamed 32 generated net names in 32 calls. The budget below was raised by exactly this.
+ */
+const EDIT_NET_LIST_GROWTH = 340
+/**
+ * What hand-routing a USB-C board through chat asked for in December 2026, in bytes (1,855): `place_vias` (a via on its own, at a point
+ * or a pin, snapped to the nearest clear spot: 131 were drawn as a stub ending on one) and `move_via` (312 draws came right after a
+ * delete), and get_design's `copper`, `nets` and `region` (the copper as numbers: via positions were read off pictures, and 22
+ * clear_routing at calls missed). The budget below was raised by exactly this.
+ */
+const HAND_COPPER_GROWTH = 70132 - 68277
+/** read_guide, Sakura's topic guides (`topicGuides.ts`), each named with what it covers: the prompt lost more than this when they left it. */
+const TOPIC_GUIDES_GROWTH = 71960 - 70539
 
 const text = (blocks: ReturnType<typeof systemMessageFor>["content"]) => (typeof blocks === "string" ? [blocks] : blocks.map((b) => b.text))
 
@@ -195,6 +237,15 @@ describe("Sakura's system prompt", () => {
       expect(blocks[0]).toHaveLength(BASE_CHARS)
       expect(createHash("sha1").update(blocks[0]).digest("hex")).toBe(BASE_SHA)
     }
+  })
+
+  it("tells Sakura a board brought from KiCad is the user's work, checked in their KiCad, and no other board", () => {
+    const routed = EXAMPLES.find((e) => e.project.traces.length > 0)!.project
+    const imported = { ...routed, properties: [...(routed.properties ?? []), { key: "KiCad file version", value: "20241229" }] }
+    expect(text(systemMessageFor(imported).content)).toEqual([expect.any(String), KICAD_BOARD_NOTE])
+    expect(KICAD_BOARD_NOTE).toMatch(/never answer that your checks pass/)
+    // A KiCad import with no copper yet has nothing of the user's to protect on the board.
+    expect(text(systemMessageFor({ ...imported, traces: [], vias: [] }).content)).toHaveLength(1)
   })
 
   it("adds the note about units after the old prompt, which keeps its own cache breakpoint, for a design with a KiCad part", () => {
@@ -216,6 +267,6 @@ describe("Sakura's system prompt", () => {
 
   it("keeps the growth of the tool descriptions and schemas small", () => {
     const size = Buffer.byteLength(JSON.stringify(TOOL_DEFINITIONS))
-    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH).toBeLessThan(2100)
+    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH - EDIT_NET_LIST_GROWTH - HAND_COPPER_GROWTH - TOPIC_GUIDES_GROWTH).toBeLessThan(2100)
   })
 })

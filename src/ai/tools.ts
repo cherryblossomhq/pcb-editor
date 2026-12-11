@@ -1,13 +1,13 @@
 import { copperLayers } from "../model/stack"
 import { setCopperLayerCount } from "../model/layerOps"
 import { applyFab, boardFab, fabIssues, FABS, forgetFab, refitFab } from "../model/fabs"
-import { boxesOverlap, pointOnSegment, round, samePoint, snap } from "../lib/geometry"
+import { boxesOverlap, pointOnSegment, round, samePoint, snap, type Box } from "../lib/geometry"
 import { resolvedComponents } from "../model/ruleAreas"
-import { pinKey } from "../model/connectivity"
+import { bareName, pinKey } from "../model/connectivity"
 import { footprintPinProblem, isValidFootprint } from "../model/footprints"
 import { footprintOptionProblem } from "../model/supplier/footprintGuard"
 import { labelTextFor } from "../model/netNames"
-import { componentFootprint, hasUnits, isPhysical, isSchematicPart, pcbPads, powerNetName, schematicBounds, schematicPins, unitGroup, unitOwners, valueText } from "../model/instances"
+import { componentFootprint, hasUnits, isPhysical, isSchematicPart, pcbCourtyard, pcbPads, powerNetName, schematicBounds, schematicPins, unitGroup, unitOwners, valueText } from "../model/instances"
 import { uid } from "../lib/id"
 import { removeStitching, restitch, restitchableNets, routeAroundStitching, stitchVias } from "../model/stitch"
 import { pourMissNote } from "../model/pourReach"
@@ -18,7 +18,9 @@ import { blockPorts, readingOrder } from "../model/blockPorts"
 import { connectRail, netInfo } from "../model/tidy/nets"
 import { followNetNames, tidySchematic } from "../model/tidy"
 import { decouplingSummary } from "../model/decoupling"
-import { clearanceRuleRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
+import { supportGaps } from "../model/supportParts"
+import { TOPIC_NAMES, TOPICS, topicByName, topicHint, topicList, topicsOf } from "./topicGuides"
+import { clearanceRuleRows, copperRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
 import { batchCall, batchOutcome, MAX_BATCH, withBatch, type Batch } from "./batch"
 import { dimensionsReport, drawingsReport, groupsReport, imagesReport, textsReport } from "./shapeReport"
 import { padMachining, protectionWords, viaProtection } from "../model/machining"
@@ -54,6 +56,7 @@ import {
   updateComponent,
 } from "../model/ops"
 import { copperRemovedNote, removeCopper } from "../model/boardCopper"
+import { designatorLikeName } from "../model/netEdit"
 import { isAutoNetName } from "../model/netNames"
 import { rekeyAutoNets } from "../model/rekeyNets"
 import { addUnit, mirrorSelection, renameReference, setFieldPlace, setSymbolVariant } from "../model/schematicEdit"
@@ -311,13 +314,16 @@ export const DESIGN_BUDGET = 45_000
 const getDesign: ToolSpec = {
   name: "get_design",
   description:
-    "Read the open project: every component (real parts only; power and ground symbols are listed apart as power_symbols and are not counted) with its part id, value, footprint, schematic position, each pin's net and, when it has any, its flags (do not populate, not in the BOM or position file, not on the board, board only, virtual, net ties), plus the net list, each sheet's page (the area inside its border, the title block), the schematic's blocks with their parts and frames, the schematic's drawings (texts, lines, shapes, pictures and tables, with their ids), board size, the board's own drawings and texts (counts per layer and on parts, copper drawings listed, parts with no pins) when there are any, and a check summary, and the variants (the one shown and what each changes on which parts) when the project has any. Parts from KiCad symbols also list their mirror, fields, units, pin types and pin functions. Call this before editing an existing design; get_wiring gives the coordinates of pin ends, wires and labels. block or refs reads only those parts, with the nets that touch them and each placed part's pad per pin (board centre x y, size w h, layer): a design too big for one answer lists its parts and nets by name only, to read again so.",
+    "Read the open project: every component (real parts only; power and ground symbols are listed apart as power_symbols and are not counted) with its part id, value, footprint, schematic position, each pin's net and, when it has any, its flags (do not populate, not in the BOM or position file, not on the board, board only, virtual, net ties), plus the net list, each sheet's page (the area inside its border, the title block), the schematic's blocks with their parts and frames, the schematic's drawings (texts, lines, shapes, pictures and tables, with their ids), board size, the board's own drawings and texts (counts per layer and on parts, copper drawings listed, parts with no pins) when there are any, and a check summary, and the variants (the one shown and what each changes on which parts) when the project has any. Parts from KiCad symbols also list their mirror, fields, units, pin types and pin functions. Call this before editing an existing design; get_wiring gives the coordinates of pin ends, wires and labels. block or refs reads only those parts, with the nets that touch them and each placed part's pad per pin (board centre x y, size w h, layer): a design too big for one answer lists its parts and nets by name only, to read again so. copper true answers with the traces (id, net, layer, width, corners) and vias (id, net, x, y, size) instead, of nets and in region if given; with block or refs, their parts and the copper around them.",
   input_schema: {
     type: "object",
     properties: {
       sheet: SHEET_PROPERTY,
       block: { type: "string", description: "Only this block's parts" },
       refs: { type: "array", items: { type: "string" }, description: "Only these parts, e.g. [\"U1\", \"C3\"]" },
+      copper: { type: "boolean" },
+      nets: { type: "array", items: { type: "string" } },
+      region: { type: "array", items: { type: "number" }, description: "min_x, min_y, max_x, max_y in mm" },
     },
   },
   run: (project, input) => {
@@ -350,6 +356,12 @@ const getDesign: ToolSpec = {
       if (typeof found === "string") return fail(project, found)
       picked = new Set(found.map((c) => c.id))
       missingRefs = refs.filter((r) => !known.includes(r))
+    }
+    // The board's copper as numbers (`copperRows`), of the nets and in the region asked, and around the parts read: alone, the answer is that.
+    const copper = copperAsked(project, input, picked)
+    if (typeof copper === "string") return fail(project, copper)
+    if (copper && !picked) {
+      return ok(project, JSON.stringify(withCopper({ project: project.name }, copper)), `Read the copper (${plural(copper.traces.length, "trace")}, ${plural(copper.vias.length, "via")})`)
     }
     const shown = (c: ComponentInstance) => (!only || (c.inst ?? "") === only.path) && (!picked || picked.has(c.id))
     const useOfRef = new Map(project.components.map((c) => [c.ref, c.inst ?? ""]))
@@ -506,14 +518,16 @@ const getDesign: ToolSpec = {
         ...(blocks.length ? { blocks } : {}),
       }
       const summary = `Read ${pickedBlock ? pickedBlock.name : `${components.length} part${components.length === 1 ? "" : "s"}`} of the design`
+      // Still too much for one answer (a block of a hundred parts): the parts by name, to ask for fewer at a time.
+      const byName = () => ({ ...scoped, too_big: `${plural(components.length, "component")} with their pins are too many for one answer: ask again with fewer refs.`, components: components.map((c) => [c.ref, c.part, c.value].filter(Boolean).join(" ")), nets: nets.map((n) => n.name) })
+      if (copper) {
+        // The parts' pins and the copper share one answer; parts too many for it leave room for the copper by name.
+        const whole = JSON.stringify(withCopper(scoped, copper))
+        return ok(project, whole.length <= DESIGN_BUDGET ? whole : JSON.stringify(withCopper(byName(), copper)), `${summary} and the copper around ${components.length === 1 ? "it" : "them"}`)
+      }
       const scopedText = JSON.stringify(scoped)
       if (scopedText.length <= DESIGN_BUDGET) return ok(project, scopedText, summary)
-      // Still too much for one answer (a block of a hundred parts): the parts by name, to ask for fewer at a time.
-      return ok(
-        project,
-        JSON.stringify({ ...scoped, too_big: `${plural(components.length, "component")} with their pins are too many for one answer: ask again with fewer refs.`, components: components.map((c) => [c.ref, c.part, c.value].filter(Boolean).join(" ")), nets: nets.map((n) => n.name) }),
-        summary,
-      )
+      return ok(project, JSON.stringify(byName()), summary)
     }
     const text = JSON.stringify(design)
     if (text.length <= DESIGN_BUDGET) return ok(project, text, `Read the design (${components.length} components, ${nets.length} nets)`)
@@ -528,6 +542,56 @@ const getDesign: ToolSpec = {
     }
     return ok(project, JSON.stringify(overview), `Read the design's parts and nets by name (${components.length} components, ${nets.length} nets)`)
   },
+}
+
+type CopperListing = ReturnType<typeof copperRows> & { notes: string[] }
+
+/**
+ * The copper get_design is asked for (`copper`, `nets`, `region`), or why it can't be read: of those nets, in that box, and with block or
+ * refs within 1 mm of their parts' courtyards. Undefined when none is asked.
+ */
+function copperAsked(project: Project, input: ToolInput, picked: Set<string> | undefined): CopperListing | string | undefined {
+  const netsIn = Array.isArray(input?.nets) ? input.nets.map((n) => String(n).trim()).filter(Boolean) : []
+  if (input?.copper !== true && !netsIn.length && input?.region === undefined) return undefined
+  const notes: string[] = []
+  let box: Box | null = null
+  if (input.region !== undefined) {
+    const r = input.region
+    if (!Array.isArray(r) || r.length !== 4 || !r.every((n) => typeof n === "number" && Number.isFinite(n))) return "region is min_x, min_y, max_x, max_y in mm"
+    box = { minX: Math.min(r[0], r[2]), minY: Math.min(r[1], r[3]), maxX: Math.max(r[0], r[2]), maxY: Math.max(r[1], r[3]) }
+  }
+  if (picked) {
+    const yards = project.components.filter((c) => picked.has(c.id) && c.pcb.placed && onBoard(c)).flatMap((c) => pcbCourtyard(c) ?? [])
+    const around = yards.length
+      ? { minX: Math.min(...yards.map((b) => b.minX)) - 1, minY: Math.min(...yards.map((b) => b.minY)) - 1, maxX: Math.max(...yards.map((b) => b.maxX)) + 1, maxY: Math.max(...yards.map((b) => b.maxY)) + 1 }
+      : null
+    if (!around) notes.push("None of these parts is on the board, so no copper is around them.")
+    box = !around ? { minX: 0, minY: 0, maxX: -1, maxY: -1 } : box ? { minX: Math.max(box.minX, around.minX), minY: Math.max(box.minY, around.minY), maxX: Math.min(box.maxX, around.maxX), maxY: Math.min(box.maxY, around.maxY) } : around
+  }
+  const known = new Set(getConnectivity(project).nets.map((n) => n.name))
+  const unknown = netsIn.filter((n) => !known.has(n))
+  if (unknown.length) notes.push(`No net named ${unknown.join(", ")}.`)
+  const empty = !!box && (box.maxX < box.minX || box.maxY < box.minY)
+  const rows = empty ? { traces: [], vias: [] } : copperRows(project, { nets: netsIn.length ? new Set(netsIn) : undefined, box })
+  return { ...rows, notes }
+}
+
+/** An answer with the copper asked for, its lists cut to what one answer holds (`DESIGN_BUDGET`), saying how many more there are. */
+function withCopper<T extends object>(answer: T, copper: CopperListing) {
+  const { notes, ...all } = copper
+  let keep = 1
+  let out: T & { copper: ReturnType<typeof copperRows> } = { ...answer, copper: all }
+  for (let i = 0; i < 8; i++) {
+    const traces = all.traces.slice(0, Math.floor(all.traces.length * keep))
+    const vias = all.vias.slice(0, Math.floor(all.vias.length * keep))
+    const more = all.traces.length - traces.length + all.vias.length - vias.length
+    const said = [...notes, ...(more ? [`${all.traces.length - traces.length} more trace(s) and ${all.vias.length - vias.length} more via(s): ask again with nets or region.`] : [])]
+    out = { ...answer, copper: { traces, vias }, ...(said.length ? { copper_notes: said.join(" ") } : {}) }
+    const size = JSON.stringify(out).length
+    if (size <= DESIGN_BUDGET) break
+    keep *= (DESIGN_BUDGET / size) * 0.95
+  }
+  return out
 }
 
 /**
@@ -839,7 +903,11 @@ const addComponentTool: ToolSpec = {
     }
     const box = schematicBounds(component)
     const over = project.components.filter((c) => boxesOverlap(box, schematicBounds(c))).map((c) => c.ref)
-    const note = over.length ? ` Note: it overlaps ${over.join(", ")}; update_component can move it (a move that would join nets is refused, and says where it fits).` : ""
+    const overlap = over.length ? ` Note: it overlaps ${over.join(", ")}; update_component can move it (a move that would join nets is refused, and says where it fits).` : ""
+    // A library part that brings a topic the design didn't have (its first relay, its first USB-C): a project part's was named by create_part.
+    const had = new Set(topicsOf(project).map((t) => t.topic))
+    const fresh = project.parts?.some((p) => p.id === partId) ? [] : topicsOf(next, new Set([component.id])).filter((t) => !had.has(t.topic))
+    const note = `${overlap}${topicHint(fresh, "for its support circuit and layout")}`
     if (units < 2 && style < 2 && !mirror) {
       return ok(
         next,
@@ -1266,6 +1334,9 @@ const connectTool: ToolSpec = {
         unique.push(through)
       } else if (isAutoNetName(givenName) && !nets.some((n) => n.name === givenName)) {
         return fail(project, `No net is called ${givenName} now: names nothing gives change as the sheet changes. Read get_design, or connect to a pin of that net.`)
+      } else if (!nets.some((n) => n.name === givenName || (n.named && bareName(n) === givenName))) {
+        const like = designatorLikeName(project, givenName)
+        if (like) return fail(project, `Not connected: ${like}`)
       }
     }
     const labels = unique.map((r) => pinLabel(project, r))
@@ -1543,7 +1614,7 @@ function nextStep(project: Project, refs: PinRef[], netName: string, blocked: Pi
 const runChecksTool: ToolSpec = {
   name: "run_checks",
   description:
-    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads, floating copper, silkscreen over pads and pours cut in pieces; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
+    "Run electrical and PCB checks against the design rules: unconnected pins, electrical mistakes (an LED with no series resistor, a two-pin part with both pins on one net, a pin that only reaches a label no other pin has), shorts, clearance, unrouted connections, parts off the board, trace width, drill size and annular ring, hole spacing, copper too near the edge, vias in pads, floating and dangling copper, silkscreen over pads and pours cut in pieces; and project parts whose pinout or footprint wasn't built from or checked against supplier data.",
   input_schema: { type: "object", properties: {} },
   run: (project) => {
     const conn = getConnectivity(project)
@@ -1581,7 +1652,12 @@ const runChecksTool: ToolSpec = {
     const counts = new Map<string, number>()
     for (const v of violations) counts.set(v.kind, (counts.get(v.kind) ?? 0) + 1)
     if (counts.size) lines.push(`PCB: ${[...counts].map(([k, n]) => `${n} ${k}`).join(", ")}`)
-    for (const v of violations.filter((x) => x.kind !== "unrouted").slice(0, 25)) lines.push(`- ${v.severity}: ${v.message}`)
+    // Where, and the trace or via by its id: without them Sakura could not find a dangling via KiCad reported, nor clear it by id.
+    const where = (v: (typeof violations)[number]) => {
+      const ids = (v.items ?? []).flatMap((k) => (k.startsWith("t:") ? [`trace ${k.slice(2)}`] : k.startsWith("v:") ? [`via ${k.slice(2)}`] : []))
+      return ` at (${round(v.at.x, 3)}, ${round(v.at.y, 3)})${ids.length ? ` [${ids.join(", ")}]` : ""}`
+    }
+    for (const v of violations.filter((x) => x.kind !== "unrouted").slice(0, 25)) lines.push(`- ${v.severity}: ${v.message}${where(v)}`)
     // Which connections, by their pins: a count alone sent Sakura moving parts at random to find the one that was open.
     if (pcb.ratsnest.length && counts.has("unrouted")) {
       const netName = new Map(conn.nets.map((n) => [n.id, n.name]))
@@ -1657,6 +1733,18 @@ function relayoutKept(project: Project, next: Project, standalone: boolean): str
   return ` Kept where they were: ${kept.join("; ")}.${apart}`
 }
 
+/** The share of the board's area (its bounding box) the courtyards of its parts take; null for a board with no area or no parts. */
+function courtyardShare(project: Project): number | null {
+  const area = project.board.width * project.board.height
+  let parts = 0
+  for (const c of resolvedComponents(project)) {
+    if (!onBoard(c)) continue
+    const box = componentFootprint(c)?.courtyard
+    if (box) parts += (box.maxX - box.minX) * (box.maxY - box.minY)
+  }
+  return area > 0 && parts > 0 ? parts / area : null
+}
+
 const layoutPcbTool: ToolSpec = {
   name: "layout_pcb",
   description:
@@ -1677,12 +1765,20 @@ const layoutPcbTool: ToolSpec = {
     const off = getPcbAnalysis(next).violations.filter((v) => v.kind === "outside-board" && v.at)
     const offText = off.slice(0, 8).map((v) => `${v.message.replace(/ is outside the board outline$/, "")} at (${round(v.at!.x, 2)}, ${round(v.at!.y, 2)})`).join(", ")
     const hint = off.length
-      ? ` ${off.length} part(s) did not fit on the ${b.width}x${b.height} mm board, and were left past its edge: ${offText}${off.length > 8 ? " and more" : ""}. Tell the user, and enlarge it with set_board only if they say its size may change.`
+      ? ` ${off.length} part(s) did not fit on the ${b.width}x${b.height} mm board, and were left past its edge: ${offText}${off.length > 8 ? " and more" : ""}. If its size is yours (a new board whose size the user didn't give), make it bigger with set_board and lay out again; else tell the user, and enlarge it only if they say its size may change.`
       : ""
+    // How full the board is, so a board whose size is the agent's to choose is sized to its parts rather than left at the 50 x 40 mm a project starts with.
+    const share = courtyardShare(next)
+    const shareNote = share !== null ? ` The parts' courtyards take ${Math.round(share * 100)}% of the board's area.` : ""
     // X20: parts that do not sit in the placement area that holds them (an area too small for them, or a part locked outside it).
     const out = placementProblems(next).map((p) => p.component.ref)
     const areaHint = out.length ? ` ${out.length} part(s) are outside their placement area (${out.slice(0, 8).join(", ")}${out.length > 8 ? " and more" : ""}): make it bigger with set_pour and its id, or unlock them (place_parts lock: false).` : ""
     const caps = decouplingSummary(next, moved)
+    // Parts that serve one pin (a CC pull-down, a base or filter resistor) left away from it: placement keeps only decoupling and power stages at their pins.
+    const far = supportGaps(next, moved)
+    const farNote = far.length
+      ? ` Far from the one pin each serves: ${far.slice(0, 6).map((g) => `${g.ref} ${g.gap.toFixed(1)} mm from ${g.serves}`).join(", ")}${far.length > 6 ? ` and ${far.length - 6} more` : ""}; move each beside it (place_parts near, small max_gap_mm).`
+      : ""
     const capNote = caps.total ? ` ${caps.near} of ${caps.total} decoupling capacitor(s) placed within 2 mm of their chip's supply pin.` : ""
     const stages = stageGaps(next)
       .map((s) => `${s.chipRef} ${s.kind} stage: ${s.gaps.slice(0, 6).map((g) => `${g.label} ${g.gap.toFixed(1)} mm`).join(", ")}.`)
@@ -1692,7 +1788,7 @@ const layoutPcbTool: ToolSpec = {
     const clearNote = copper.traces || copper.vias ? " Unlocked traces and vias were cleared; route again with route_pcb." : ""
     const stitchNote = copper.stitchedBefore || copper.stitchedAfter ? ` Pour stitching vias were placed again on the new layout (${copper.stitchedBefore} before, ${copper.stitchedAfter} now).` : ""
     const keptNote = all ? relayoutKept(project, next, ctx?.standalone === true) : ""
-    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${keptNote}${capNote}${stageNote}${hint}${areaHint}${clearNote}${stitchNote}`, `Placed ${moved.size} part(s) on the PCB`)
+    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${shareNote}${keptNote}${capNote}${stageNote}${farNote}${hint}${areaHint}${clearNote}${stitchNote}${topicHint(topicsOf(next), "for their placement before routing")}`, `Placed ${moved.size} part(s) on the PCB`)
   },
 }
 
@@ -2505,6 +2601,18 @@ const [addHierLabelTool, wireSheetPinTool] = sheetWiringTools(connectTool)
 // A net with no name is renamed by putting a label on it, which is connect's to draw, on the sheet of its pins.
 const editNet = editNetTool((project, input) => runSpec(connectTool, project, input, undefined, {}))
 
+/** A topic guide (`topicGuides.ts`): what one kind of circuit or board needs beyond the design guide, read when the design has one. */
+const readGuideTool: ToolSpec = {
+  name: "read_guide",
+  description: `Read a topic guide: what one kind of circuit or board needs beyond the design guide (its parts, values, layout and what a reviewer checks). Read the one that fits before you design or lay out such a circuit, once per chat; layout_pcb, create_part and add_component name the ones a design's parts call for. guide: ${topicList()}.`,
+  input_schema: { type: "object", properties: { guide: { type: "string", enum: [...TOPIC_NAMES] } }, required: ["guide"] },
+  run: (project, input) => {
+    const topic = topicByName(input.guide)
+    if (!topic) return fail(project, `guide is one of ${TOPIC_NAMES.join(", ")}`)
+    return ok(project, TOPICS[topic].text, `Read the ${topic} guide`)
+  },
+}
+
 const SPECS: ToolSpec[] = [
   getDesign,
   getWiringTool,
@@ -2512,6 +2620,7 @@ const SPECS: ToolSpec[] = [
   findPartTool,
   getPartDataTool,
   readDatasheetTool,
+  readGuideTool,
   ...WEB_TOOLS,
   createPartTool,
   verifyPartsTool,
@@ -2559,6 +2668,11 @@ const BATCHES: Record<string, Batch> = {
     field: "parts",
     describe: "Several parts' changes at once, each with this tool's fields and its ref, made in order; instead of ref",
     sentence: "To change several parts in one call, pass parts, a list of objects with these fields, each with its ref: each is changed in turn and the reply answers each.",
+  },
+  edit_net: {
+    field: "nets",
+    describe: "Several nets at once, each {net, rename_to, draw_as}, changed in order; instead of net",
+    sentence: "To rename or restyle several nets in one call, pass nets, a list of {net, rename_to, draw_as}: each is changed in turn and the reply answers each.",
   },
   remove_component: {
     field: "refs",
@@ -2683,7 +2797,7 @@ function runBatch(spec: ToolSpec, batch: Batch, project: Project, input: ToolInp
   const results: { outcome: ToolOutcome; label: string }[] = []
   for (const item of list) {
     const call = normalizeInput(current, spec.name, batchCall(input, batch, item)) as ToolInput
-    const label = [call.ref, call.part_id, Array.isArray(call.pins) ? call.pins.join(", ") : undefined, call.net_name].filter((x) => typeof x === "string" && x).join(" ") || "this one"
+    const label = [call.ref, call.part_id, Array.isArray(call.pins) ? call.pins.join(", ") : undefined, call.net_name, call.net].filter((x) => typeof x === "string" && x).join(" ") || "this one"
     if ("__invalid" in call || call[batch.field] !== undefined) {
       results.push({ outcome: fail(current, batch.scalar ? `each of ${batch.field} is a designator` : `each of ${batch.field} is an object of this tool's fields`), label })
       continue
@@ -2749,7 +2863,8 @@ const ALIASES: Record<string, Record<string, string>> = {
   connect: { pin: "pins" },
   find_part: { q: "query", search: "query", part: "query" },
   search_parts: { q: "query", search: "query" },
-  get_design: { ref: "refs" },
+  get_design: { ref: "refs", net: "nets" },
+  move_via: { via: "id", via_id: "id", at: "to" },
   pcb_text: { ref: "refs" },
   web_search: { q: "query" },
   read_web_page: { link: "url" },
@@ -2816,6 +2931,11 @@ function padFields(pad: unknown): unknown {
 function coerce(schema: JsonSchema, value: unknown): unknown {
   if (schema.type === "boolean" && (value === "true" || value === "false")) return value === "true"
   if ((schema.type === "number" || schema.type === "integer") && typeof value === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(value)) return Number(value)
+  // One point given as {x, y} for a field that takes x, y.
+  if (schema.type === "array" && schema.items?.type === "number" && value && typeof value === "object" && !Array.isArray(value)) {
+    const { x, y } = value as { x?: unknown; y?: unknown }
+    if (typeof x === "number" && typeof y === "number") return [x, y]
+  }
   if (schema.type === "array" && Array.isArray(value) && schema.items) {
     const items = schema.items
     if (items.type === "number" && value.length && value.every((v) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number"))) return value.flat()
@@ -2913,6 +3033,8 @@ export function toolActivityLabel(name: string, input: unknown): string {
   switch (name) {
     case "get_design":
       return "Reading the design"
+    case "read_guide":
+      return `Reading the ${String(i.guide ?? "topic")} guide`
     case "search_parts":
       return `Searching parts for "${String(i.query ?? "")}"`
     case "find_part":
@@ -3003,6 +3125,7 @@ export function toolPhase(name: string): string {
     case "look":
     case "read_datasheet":
     case "read_web_page":
+    case "read_guide":
       return "Reading"
     case "web_search":
       return "Searching the web"
@@ -3042,6 +3165,8 @@ export function toolPhase(name: string): string {
     case "set_net_class":
     case "set_clearance_rule":
     case "draw_trace":
+    case "place_vias":
+    case "move_via":
       return "Routing"
     case "list_versions":
       return "Reading"

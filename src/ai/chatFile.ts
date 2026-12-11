@@ -1,6 +1,6 @@
 import type { Entry } from "../store/copilotStore"
 import type { ChatMessage, UserContentPart } from "./managedAi"
-import { OMITTED } from "./vision/messages"
+import { omittedNote } from "./vision/messages"
 
 /**
  * A Sakura chat as it is stored (`store/chats.ts`): what the panel shows (`entries`) and what the model was told
@@ -17,7 +17,7 @@ import { OMITTED } from "./vision/messages"
  * - **No entry ids.** They are the tab's own (`nextEntryId`), and numbered again when a chat is opened; stored, they
  *   would make every part of a chat opened again differ from what storage has.
  * - **No pictures.** A `look` picture is a base64 PNG of up to 640 KB, and a chat carried on later takes a new one
- *   anyway. Each becomes the line an old picture becomes in the conversation (`OMITTED`).
+ *   anyway. Each becomes the line an old picture becomes in the conversation (`omittedNote`).
  * - **No reasoning but each request's last.** A provider needs the thinking of the turn a tool loop is in (a stopped
  *   request's), not of every round of a request that ended. Keeping each request's last, rather than the chat's
  *   last alone, is what leaves a request's part as it was when the next one starts.
@@ -117,10 +117,11 @@ function storedMessages(messages: ChatMessage[]): ChatMessage[] {
   return withEveryResult(messages).map((m): ChatMessage => {
     if (m.role === "user" && Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")) {
       const parts: UserContentPart[] = []
+      const note = omittedNote(m)
       for (const part of m.content) {
-        const kept = part.type === "image_url" ? { type: "text" as const, text: OMITTED } : part
+        const kept = part.type === "image_url" ? { type: "text" as const, text: note } : part
         const last = parts[parts.length - 1]
-        if (!(kept.type === "text" && kept.text === OMITTED && last?.type === "text" && last.text === OMITTED)) parts.push(kept)
+        if (!(kept.type === "text" && kept.text === note && last?.type === "text" && last.text === note)) parts.push(kept)
       }
       return { role: "user", content: parts }
     }

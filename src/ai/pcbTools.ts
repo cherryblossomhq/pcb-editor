@@ -1,4 +1,5 @@
-import { boxesOverlap, closestPointOnSegment, normalizeAngle, polylineSegments, round, samePoint, segmentSegmentDistance, type Box } from "../lib/geometry"
+import { boxesOverlap, closestPointOnSegment, normalizeAngle, pointInBox, pointSegmentDistance, polylineSegments, round, samePoint, segmentCrossesBox, segmentSegmentDistance, type Box } from "../lib/geometry"
+import { uid } from "../lib/id"
 import { neckDown, padNeck, routeConnection, type RoutedConnection } from "../model/autoroute"
 import { resolvedComponents } from "../model/ruleAreas"
 import { besideText, boardObstacles, exitCorridors, lockedBeside, type Obstacle } from "../model/autoplace"
@@ -6,12 +7,13 @@ import { boxOnBoard, outlineGeometry } from "../model/outline"
 import { mountingHoles } from "../model/board"
 import { pinKey } from "../model/connectivity"
 import { padGap } from "../model/decoupling"
-import { isPhysical, pcbCourtyard, pcbPads, type WorldPad } from "../model/instances"
+import { isPhysical, pcbCourtyard, pcbPads, slotEnds, type WorldPad } from "../model/instances"
 import { findPart } from "../model/library"
 import {
   addNetClass,
   assignNet,
   classIndex,
+  classValues,
   classValuesOfClass,
   DEFAULT_CLASS_NAME,
   defaultClassName,
@@ -25,17 +27,20 @@ import {
 } from "../model/netClasses"
 import { addTrace, addVia, netTraceWidth, resolvePinSpec, updateComponent } from "../model/ops"
 import { pourMissNote } from "../model/pourReach"
-import { copperCount, copperLayers } from "../model/stack"
+import { copperCount, copperLayers, viaBetween, viaLayers } from "../model/stack"
 import { addBoardText, removeBoardTexts, resetPartTexts, updateBoardTexts, updatePartText, withDesignatorText } from "../model/textOps"
 import { isTextLayer, partTextWorld, textLayerKind } from "../model/texts"
 import { getDesignators } from "../model/silk"
 import { defaultTextStyle } from "../editor/pcb/textEditing"
 import { copperOn, removeCopper } from "../model/boardCopper"
-import { pointPadDistance, segmentPadDistance } from "../model/pcb"
+import { pruneDangling } from "../model/danglingCopper"
+import { holeCentre } from "../model/padDistance"
+import { analyzePcb, copperTouches, pointPadDistance, segmentPadDistance, shortOf } from "../model/pcb"
 import { areaNames, areasOfPart, nearestInAreas, partInAreas } from "../model/placementAreas"
 import { findNearSpot, inflateBox, type NearAnchor } from "../model/placeNear"
+import { fillTester, type FillPolygon } from "../model/pour"
 import { matchCapability } from "../model/rules"
-import type { ClearanceRule, ComponentInstance, CopperLayer, PcbSide, Project, Vec2 } from "../model/types"
+import type { ClearanceRule, ComponentInstance, CopperLayer, PcbSide, Project, Vec2, Via } from "../model/types"
 import { getConnectivity, getPcbAnalysis } from "../store/analysis"
 import type { JsonSchema, ToolOutcome } from "./tools"
 import { onBoard } from "../model/partFlags"
@@ -66,6 +71,16 @@ const mm = (n: number) => n.toFixed(2)
 const gapMm = (n: number) => (n > 0 && n < 0.005 ? n.toFixed(3) : n.toFixed(2))
 /** A width as written: 0.8, 1, 0.125. */
 const len = (n: number) => String(Number(n.toFixed(3)))
+/**
+ * A gap short of a clearance: to the decimals that show it short (`shortOf`), and how much is missing. Two decimals printed 0.197 as
+ * "comes 0.20 mm from (clearance 0.2)" 12 times in a month, and the median refused gap was 0.168 mm against 0.2 (December 2026).
+ */
+const shortGap = (gap: number, clearance: number) => {
+  const missing = clearance - gap
+  let k = 3
+  while (k < 6 && !(Number(missing.toFixed(k)) > 0)) k++
+  return { gap: shortOf(gap, clearance), missing: missing.toFixed(k) }
+}
 
 /** Courtyard to the courtyards around it when a part is put beside a pin (mm). */
 const SPACING = 0.25
@@ -576,14 +591,14 @@ function placeNear(
       parts.length ? `move ${parts.length === 1 ? parts[0] : "those parts"} (place_parts)` : "",
       names.some((n) => n === "a trace" || n === "a via") ? "take up that copper (clear_routing)" : "",
     ].filter(Boolean)
-    return `${ways.length ? `${ways.join(" or ")}, or ` : ""}try the other side${names.includes("the board edge") ? "; a bigger board only if the user has said its size may change" : ""}`
+    return `${ways.length ? `${ways.join(" or ")}, or ` : ""}try the other side${names.includes("the board edge") ? "; a bigger board only if its size is yours to choose or the user has said it may change" : ""}`
   }
   if (!spot) {
     const w = inTheWay()
     return {
       error: w?.names.length
         ? `no clear spot within ${FAR_REACH} mm of ${spec}: at ${gapMm(w.gap)} mm it would stand on ${inWords(w.names)}. To get it there, ${moveThem(w.names)}`
-        : `no clear spot within ${FAR_REACH} mm of ${spec}: the courtyards, holes, copper and pin exits around it are in the way. Move something aside first or try the other side; a bigger board only if the user has said its size may change`,
+        : `no clear spot within ${FAR_REACH} mm of ${spec}: the courtyards, holes, copper and pin exits around it are in the way. Move something aside first or try the other side; a bigger board only if its size is yours to choose or the user has said it may change`,
     }
   }
 
@@ -714,7 +729,7 @@ const setNetWidthTool: PcbToolSpec = {
 const clearRoutingTool: PcbToolSpec = {
   name: "clear_routing",
   description:
-    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only). ids (a trace's or via's id, as draw_trace and refusals give them) or at (x, y in mm: the vias there and the traces through it, whole) delete just those, locked or not.",
+    "Delete copper: traces and vias that are not pour stitching. With no arguments, every unlocked one. nets limits it to those nets, refs to copper touching those parts' pads. Locked copper stays unless include_locked is true. Use it before route_pcb after moving parts or changing a net's width, so the traces are made again. Blind, buried and micro vias stay (the router makes through vias only). ids (a trace's or via's id, as draw_trace and refusals give them) or at (x, y in mm: the vias there and the traces through it, whole) delete just those, locked or not. Unlocked copper this leaves leading nowhere goes too.",
   input_schema: {
     type: "object",
     properties: {
@@ -747,8 +762,8 @@ const clearRoutingTool: PcbToolSpec = {
         for (const t of project.traces) if (polylineSegments(t.points).some(([a, b]) => reaches(a, b, t.width / 2))) traceIds.add(t.id)
         if (!traceIds.size && !viaIds.size) return fail(project, `No trace or via at (${point.x}, ${point.y})`)
       }
-      const next = removeCopper(project, traceIds, viaIds)
-      return ok(next, `Removed ${traceIds.size} trace(s) and ${viaIds.size} via(s) (${[...traceIds, ...viaIds].join(", ")}).`, `Removed ${traceIds.size + viaIds.size} piece(s) of copper`)
+      const pruned = pruneLeftDangling(project, traceIds, viaIds, removeCopper(project, traceIds, viaIds))
+      return ok(pruned.project, `Removed ${traceIds.size} trace(s) and ${viaIds.size} via(s) (${[...traceIds, ...viaIds].join(", ")}).${pruned.note}`, `Removed ${traceIds.size + viaIds.size} piece(s) of copper`)
     }
     const nets = (input.nets ?? []) as string[]
     const refs = (input.refs ?? []) as string[]
@@ -779,10 +794,56 @@ const clearRoutingTool: PcbToolSpec = {
     if (!traces.length && !vias.length) {
       return ok(project, `There is no ${includeLocked ? "" : "unlocked "}copper to clear${nets.length || refs.length ? " there" : ""}.`, "No copper to clear")
     }
-    const next = removeCopper(project, new Set(traces.map((t) => t.id)), new Set(vias.map((v) => v.id)))
+    const traceIds = new Set(traces.map((t) => t.id))
+    const viaIds = new Set(vias.map((v) => v.id))
+    const pruned = pruneLeftDangling(project, traceIds, viaIds, removeCopper(project, traceIds, viaIds))
     const kept = lockedKept ? ` ${lockedKept} locked trace(s) stay.` : ""
-    return ok(next, `Removed ${traces.length} trace(s) and ${vias.length} via(s).${kept} Pour stitching vias stay. route_pcb routes the connections again.`, `Cleared ${traces.length} traces and ${vias.length} vias`)
+    return ok(pruned.project, `Removed ${traces.length} trace(s) and ${vias.length} via(s).${pruned.note}${kept} Pour stitching vias stay. route_pcb routes the connections again.`, `Cleared ${traces.length} traces and ${vias.length} vias`)
   },
+}
+
+/**
+ * After `clear_routing` took copper up: the unlocked copper of the same nets that it left leading nowhere, taken up too (`pruneDangling`), and a
+ * sentence that says what went. Taking a trace by `at` or `ids`, or the copper on a part's pads, left the rest of its branch behind as stubs and
+ * vias on one layer, which KiCad's DRC reported as dangling after Sakura's own checks had passed. Only copper that touched what was taken, and what
+ * that frees in turn, is looked at; locked copper, stitching vias and copper of other nets stay.
+ */
+function pruneLeftDangling(before: Project, traceIds: Set<string>, viaIds: Set<string>, after: Project): { project: Project; note: string } {
+  if (!traceIds.size && !viaIds.size) return { project: after, note: "" }
+  const was = getPcbAnalysis(before)
+  const left = new Set(after.vias.map((v) => v.id))
+  // The vias the removal took with it (a via a removed trace ended on and nothing else reaches) count as removed.
+  const removed = new Set([...[...traceIds].map((id) => `t:${id}`), ...before.vias.filter((v) => !left.has(v.id)).map((v) => `v:${v.id}`)])
+  const nets = new Set<string | null>([...traceIds].map((id) => was.traceNet.get(id) ?? null))
+  for (const v of before.vias) if (!left.has(v.id)) nets.add(was.viaNet.get(v.id) ?? null)
+  const touched = copperTouches(was)
+  const from = new Set<string>()
+  const owner = (i: number) => {
+    const it = was.items[i]
+    return it.kind === "segment" ? `t:${it.traceId}` : it.kind === "via" ? `v:${it.viaId}` : null
+  }
+  for (const id of traceIds) for (const s of touched.traces.get(id)?.segs ?? []) for (const i of s.touch) from.add(owner(i) ?? "")
+  for (const o of removed) if (o.startsWith("v:")) for (const i of touched.vias.get(o.slice(2))?.touch.keys() ?? []) from.add(owner(i) ?? "")
+  for (const o of [...from]) if (!o || removed.has(o)) from.delete(o)
+  if (!from.size) return { project: after, note: "" }
+  const traceOf = new Map(after.traces.map((t) => [t.id, t]))
+  const viaOf = new Map(after.vias.map((v) => [v.id, v]))
+  const may = (o: string) => {
+    const id = o.slice(2)
+    if (o.startsWith("t:")) {
+      const t = traceOf.get(id)
+      return !!t && !t.locked && nets.has(was.traceNet.get(id) ?? null)
+    }
+    const v = viaOf.get(id)
+    return !!v && !v.locked && !v.net && nets.has(was.viaNet.get(id) ?? null)
+  }
+  // The pours as they were: what the removal changes of them does not change what leads nowhere, and filling them again is the slow part.
+  const pruned = pruneDangling(after, analyzePcb(after, getConnectivity(after), { fills: was.zoneFills }), may, from)
+  const list = (ids: string[]) => (ids.length > 8 ? `${ids.slice(0, 8).join(", ")} and ${ids.length - 8} more` : ids.join(", "))
+  const said: string[] = []
+  if (pruned.traces.length || pruned.vias.length) said.push(`took up ${pruned.traces.length} trace(s) and ${pruned.vias.length} via(s) it left leading nowhere (${list([...pruned.traces, ...pruned.vias])})`)
+  if (pruned.shortened.length) said.push(`cut back ${pruned.shortened.length} trace(s) to where they still touch their net (${list(pruned.shortened)})`)
+  return { project: pruned.project, note: said.length ? ` Also ${said.join(", and ")}.` : "" }
 }
 
 // ---------- set_net_class ----------
@@ -811,6 +872,11 @@ const errorsAdded = (before: Project, after: Project, kinds: readonly string[]) 
 
 /** The errors that copper put down by hand may not bring: anything that shorts, crowds or leaves the board. */
 const COPPER_ERRORS = ["short", "clearance", "edge-clearance", "outside-board", "hole-clearance", "keepout", "via-in-pad", "trace-width"]
+/** And a via put down by hand: its drill, ring and kind within the rules too. */
+const VIA_ERRORS = [...COPPER_ERRORS, "drill", "annular-ring", "via-size"]
+
+/** A check's message as a sentence. */
+const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim()}.`)
 
 const setNetClassTool: PcbToolSpec = {
   name: "set_net_class",
@@ -1030,9 +1096,10 @@ type Piece = { points: Vec2[]; width: number; layer: string }
  * touches or comes closer to than their clearance, each with where. Read on the board before the
  * trace is added. Refusals used to say only "Short between GND, 5V", with no item and no place, and
  * an assistant then moved its detour half a millimetre at a time, 24 tries in a row (November 2026). A trace that necks down at a small
- * pad comes as its pieces, in order, each at its own width.
+ * pad comes as its pieces, in order, each at its own width. Of a trace of several stretches, the one that comes close is named by its two
+ * corners; a gap short of the clearance says how much is missing. `sayLayer` names the layer of the traces it meets (for a via, on every layer).
  */
-export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: string, max = 4): string[] {
+export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: string, max = 4, sayLayer = false): string[] {
   const sch = getConnectivity(project)
   const analysis = getPcbAnalysis(project)
   const classes = classIndex(project.rules)
@@ -1044,17 +1111,22 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
   const starts: number[] = []
   segs.reduce((sum, { a, b }) => (starts.push(sum), sum + Math.hypot(b.x - a.x, b.y - a.y)), 0)
   const hits: { along: number; key: string; text: string }[] = []
-  /** The nearest edge of the trace's copper to a point, and how far along the trace it is. */
+  /** The nearest edge of the trace's copper to a point, how far along the trace it is, and on which stretch. */
   const nearest = (p: Vec2) => {
-    let best = { d: Infinity, along: 0, point: p }
+    let best = { d: Infinity, along: 0, point: p, seg: 0 }
     segs.forEach(({ a, b, half }, i) => {
       const q = closestPointOnSegment(p, a, b)
       const d = Math.hypot(q.x - p.x, q.y - p.y) - half
-      if (d < best.d) best = { d, along: starts[i] + Math.hypot(q.x - a.x, q.y - a.y), point: q }
+      if (d < best.d) best = { d, along: starts[i] + Math.hypot(q.x - a.x, q.y - a.y), point: q, seg: i }
     })
     return best
   }
-  const how = (gap: number, clearance: number) => (gap <= 1e-6 ? "crosses" : `comes ${gapMm(gap)} mm from (clearance ${len(clearance)})`)
+  const stretch = (i: number) => (segs.length > 1 ? `its stretch from ${at(segs[i].a)} to ${at(segs[i].b)} ` : "")
+  const how = (gap: number, clearance: number, what: string, seg: number) => {
+    if (gap <= 1e-6) return `${stretch(seg)}crosses ${what}`
+    const s = shortGap(gap, clearance)
+    return `${stretch(seg)}comes ${s.gap} mm from ${what} (clearance ${len(clearance)}, ${s.missing} short)`
+  }
   for (const c of project.components) {
     if (!c.pcb.placed || !onBoard(c)) continue
     for (const pad of pcbPads(c)) {
@@ -1062,11 +1134,16 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
       const padNet = pad.pin ? (names.get(sch.pinNet.get(pinKey(c.id, pad.pin)) ?? "") ?? null) : null
       if (padNet === net) continue
       const clearance = classes.pair(net, padNet, null, c.id)
-      const gap = Math.min(...segs.map(({ a, b, half }) => segmentPadDistance(a, b, pad) - half))
+      let gap = Infinity
+      let seg = 0
+      segs.forEach(({ a, b, half }, i) => {
+        const d = segmentPadDistance(a, b, pad) - half
+        if (d < gap) [gap, seg] = [d, i]
+      })
       if (gap >= clearance - 1e-6) continue
       const n = nearest({ x: pad.x, y: pad.y })
       const name = pad.pin ?? pad.padNumber ?? "?"
-      hits.push({ along: n.along, key: `p${c.id}${name}`, text: `${how(gap, clearance)} ${c.ref}.${name}'s pad (${padNet ?? (pad.plated === false ? "a hole" : "no net")}) at ${at({ x: pad.x, y: pad.y })}` })
+      hits.push({ along: n.along, key: `p${c.id}${name}`, text: how(gap, clearance, `${c.ref}.${name}'s pad (${padNet ?? (pad.plated === false ? "a hole" : "no net")}) at ${at({ x: pad.x, y: pad.y })}`, seg) })
     }
   }
   for (const t of project.traces) {
@@ -1074,24 +1151,26 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
     const tNet = names.get(analysis.traceNet.get(t.id) ?? "") ?? null
     if (tNet === net) continue
     const clearance = classes.pair(net, tNet)
-    let best = { gap: Infinity, p: t.points[0] }
+    let best = { gap: Infinity, p: t.points[0], seg: 0 }
     for (const [c, d] of polylineSegments(t.points)) {
-      for (const { a, b, half } of segs) {
+      segs.forEach(({ a, b, half }, i) => {
         const gap = segmentSegmentDistance(a, b, c, d) - half - t.width / 2
-        if (gap < best.gap) best = { gap, p: closestPointOnSegment(nearest(c).point, c, d) }
-      }
+        if (gap < best.gap) best = { gap, p: closestPointOnSegment(nearest(c).point, c, d), seg: i }
+      })
     }
     if (best.gap >= clearance - 1e-6) continue
-    hits.push({ along: nearest(best.p).along, key: `t${t.id}`, text: `${how(best.gap, clearance)} a ${tNet ?? "loose"} trace${t.locked ? " (locked)" : ""} near ${at(best.p)} (id ${t.id})` })
+    const what = `a ${tNet ?? "loose"} trace${t.locked ? " (locked)" : ""}${sayLayer ? ` on ${t.layer}` : ""} near ${at(best.p)} (id ${t.id})`
+    hits.push({ along: nearest(best.p).along, key: `t${t.id}`, text: how(best.gap, clearance, what, best.seg) })
   }
   for (const v of project.vias) {
+    if (!viaLayers(project.board, v).includes(layer as CopperLayer)) continue
     const vNet = names.get(analysis.viaNet.get(v.id) ?? "") ?? v.net ?? null
     if (vNet === net) continue
     const clearance = classes.pair(net, vNet)
     const n = nearest(v)
     const gap = n.d - v.diameter / 2
     if (gap >= clearance - 1e-6) continue
-    hits.push({ along: n.along, key: `v${v.id}`, text: `${how(gap, clearance)} a ${vNet ?? "loose"} via at ${at(v)} (id ${v.id})` })
+    hits.push({ along: n.along, key: `v${v.id}`, text: how(gap, clearance, `a ${vNet ?? "loose"} via at ${at(v)} (id ${v.id})`, n.seg) })
   }
   const seen = new Set<string>()
   const out = hits.sort((a, b) => a.along - b.along).filter((h) => !seen.has(h.key) && seen.add(h.key))
@@ -1099,15 +1178,64 @@ export function obstaclesAlong(project: Project, trace: Piece | Piece[], net: st
 }
 
 /**
- * What a via would run into: it goes through every copper layer, so other nets' pads, traces and vias on any of them. via_at_end's
- * via was never checked by `obstaclesAlong`, which follows the trace on its one layer: 109 of 118 refusals over MCP that named
+ * What a via would run into: it goes through every copper layer (or the ones given), so other nets' pads, traces and vias on any of them.
+ * via_at_end's via was never checked by `obstaclesAlong`, which follows the trace on its one layer: 109 of 118 refusals over MCP that named
  * nothing in the way, and 70 of 74 trace-to-via clearance refusals, were draw_trace calls ending on a via (November 2026).
  */
-function obstaclesAtVia(project: Project, via: { x: number; y: number; diameter: number }, net: string, max = 4): string[] {
+function obstaclesAtVia(project: Project, via: { x: number; y: number; diameter: number }, net: string, max = 4, layers: readonly CopperLayer[] = copperLayers(project.board)): string[] {
   const p = { x: via.x, y: via.y }
-  const all = copperLayers(project.board).flatMap((layer) => obstaclesAlong(project, { points: [p, p], width: via.diameter, layer }, net, Infinity))
+  const all = layers.flatMap((layer) => obstaclesAlong(project, { points: [p, p], width: via.diameter, layer }, net, Infinity, true))
   const out = [...new Set(all)]
   return [...out.slice(0, max), ...(out.length > max ? [`and ${out.length - max} more`] : [])]
+}
+
+/**
+ * Other holes closer to a hole at `p` (`drill` across) than the board's hole clearance, nearest first, each with what it is and where:
+ * the check's "Drill holes overlap" and "Holes 0.10 mm apart" named neither hole nor place (December 2026).
+ */
+function holesNear(project: Project, p: Vec2, drill: number, except?: string): string[] {
+  const min = project.rules.holeClearance
+  const found: { gap: number; what: string }[] = []
+  const add = (gap: number, what: string) => {
+    if (gap < min - 1e-6) found.push({ gap, what })
+  }
+  for (const v of project.vias) if (v.id !== except && v.kind !== "micro") add(Math.hypot(v.x - p.x, v.y - p.y) - v.drill / 2 - drill / 2, `via ${v.id}'s hole at ${at(v)}`)
+  for (const c of project.components) {
+    if (!c.pcb.placed || !onBoard(c)) continue
+    for (const pad of pcbPads(c)) {
+      if (!pad.holeDiameter) continue
+      const [a, b] = slotEnds(pad) ?? [holeCentre(pad), holeCentre(pad)]
+      add(pointSegmentDistance(p, a, b) - pad.holeDiameter / 2 - drill / 2, `${c.ref}.${pad.pin ?? pad.padNumber ?? "?"}'s hole at ${at(holeCentre(pad))}`)
+    }
+  }
+  for (const h of mountingHoles(project.board)) add(Math.hypot(h.x - p.x, h.y - p.y) - h.drill / 2 - drill / 2, `a mounting hole at ${at(h)}`)
+  return found.sort((a, b) => a.gap - b.gap).map((h) => (h.gap <= 1e-6 ? `overlaps ${h.what}` : `is ${shortOf(h.gap, min)} mm from ${h.what}`))
+}
+
+const HOLE_ERROR = /^(Drill holes overlap|Holes [\d.]+ mm apart)/
+
+/** Check messages with the hole errors said again with the holes named: each new hole (`what`, "Its hole"), with the ones it comes too close to on the board before it. */
+function holesNamed(before: Project, messages: string[], holes: { at: Vec2; drill: number; what: string }[]): string[] {
+  if (!messages.some((m) => HOLE_ERROR.test(m))) return messages
+  const named = holes.flatMap((h) => {
+    const near = holesNear(before, h.at, h.drill)
+    return near.length ? [`${h.what}, at ${at(h.at)}, ${near.slice(0, 3).join("; ")} (holes keep ${len(before.rules.holeClearance)} mm apart)`] : []
+  })
+  return named.length ? [...messages.filter((m) => !HOLE_ERROR.test(m)), ...named] : messages
+}
+
+/**
+ * What stands on the straight line between two ends, on each copper layer, nearest `a` first, with ids: what a refusal that the router
+ * found no way names. It named nothing, and agents gave up there 13 times of 17 (December 2026).
+ */
+function blockersBetween(project: Project, a: Vec2, b: Vec2, width: number, net: string, skip?: string): string {
+  const per = copperLayers(project.board)
+    .filter((l) => l !== skip)
+    .flatMap((layer) => {
+      const hits = obstaclesAlong(project, { points: [a, b], width, layer }, net, 2)
+      return hits.length ? [`on ${layer}, ${hits.join("; ")}`] : []
+    })
+  return per.length ? ` On the straight line between them${skip ? ` (besides ${skip})` : ""}, nearest ${at(a)} first: ${per.join("; ")}.` : ""
 }
 
 /** Where back along the trace's last stretch a via would be clear, in 0.05 mm steps up to 3 mm: the trace up to there is clear already. */
@@ -1264,15 +1392,24 @@ const drawTraceTool: PcbToolSpec = {
       if (!endA || !endB) return fail(project, "route true needs both ends: from and to (pins), or points whose first and last are on copper of the net")
       const r = routed()
       if (r === "joined") return fail(project, `${endsText} are already joined by copper of ${net}: there is nothing to route between them.`)
-      if (!r) return fail(project, `The router found no way between ${endsText} at ${len(width0)} mm that keeps every clearance. Move what is in the way (place_parts, clear_routing ids), go narrower (width), or draw it by hand on another layer.`)
+      if (!r) {
+        return fail(
+          project,
+          `The router found no way between ${endsText} at ${len(width0)} mm that keeps every clearance.${blockersBetween(project, endA, endB, width0, net)} Move what is in the way (place_parts, clear_routing ids), go narrower (width), or draw it by hand on another layer.`,
+        )
+      }
       return drawRouted(r, "")
     }
-    /** A refusal, with the way round when the router finds one: drawn at once for from and to with no points, else said. */
-    const refuse = (why: string): ToolOutcome => {
+    /**
+     * A refusal, with the way round when the router finds one: drawn at once for from and to with no points, else said. When it finds none,
+     * what stands on the straight line between the ends, on the layers `why` has not named already (`named`).
+     */
+    const refuse = (why: string, named?: string): ToolOutcome => {
       const auto = !corners.length && !!from && !!to && input.via_at_end !== true
       const r = routed()
       if (r === "joined") return fail(project, `${why} ${endsText} are already joined by copper of ${net}: nothing needs drawing between them.`)
-      if (!r) return fail(project, why)
+      // Between two pins only: between points, the router finds nothing when a point is on no copper of the net, which is no way to say it.
+      if (!r) return fail(project, from && to ? `${why} The router found no way round at ${len(width0)} mm either.${blockersBetween(project, endA!, endB!, width0, net, auto ? named : undefined)}` : why)
       if (auto) return drawRouted(r, `The straight way was blocked (${why.replace(/^Not drawn[^:]*: /, "").split(/(?<=\.) /)[0].replace(/\.$/, "")}), so it goes round it. `)
       const vias = r.vias.length ? ` through ${r.vias.length} via${r.vias.length > 1 ? "s" : ""}` : ""
       return fail(project, `${why} A clear way between ${endsText} at ${len(width0)} mm exists (on ${[...new Set(r.traces.map((t) => t.layer))].join(" and ")}${vias}): call draw_trace again with route true and the same ends to draw it.`)
@@ -1321,16 +1458,16 @@ const drawTraceTool: PcbToolSpec = {
       const neck = !narrow ? null : startNeck && samePoint(piece.points[0], start!) ? fromEnd!.spec : endNeck && samePoint(piece.points.at(-1)!, finish!) ? toEnd!.spec : null
       drawnPieces.push({ id: added.trace.id, width: piece.width, points: added.trace.points, neck })
     }
-    if (!drawnPieces.length) return fail(project, "Those points make no trace: give two different points or more")
+    if (!drawnPieces.length) return fail(project, "Those points make no trace: give two different points or more (place_vias puts a via on its own)")
     const drawnPoints = drawnPieces.flatMap((t, i) => (i ? t.points.slice(1) : t.points))
     const asPieces = drawnPieces.map((t) => ({ points: t.points, width: t.width, layer }))
     const end = drawnPoints[drawnPoints.length - 1]
-    let endVia: { id: string; at: Vec2; hits: string[]; clear: Vec2 | null } | undefined
+    let endVia: { id: string; at: Vec2; drill: number; hits: string[]; clear: Vec2 | null } | undefined
     if (input.via_at_end === true) {
       const added = addVia(next, end, { locked: lock, net })
       next = added.project
       const hits = obstaclesAtVia(project, added.via, net)
-      endVia = { id: added.via.id, at: added.via, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
+      endVia = { id: added.via.id, at: added.via, drill: added.via.drill, hits, clear: hits.length && !toEnd ? clearViaBack(project, drawnPoints, added.via, net) : null }
     }
     const after = getPcbAnalysis(next)
     const on = drawnPieces.map((t) => after.traceNet.get(t.id))
@@ -1342,18 +1479,18 @@ const drawTraceTool: PcbToolSpec = {
       // Nothing found along it or at its via (a pour of another net, a fill kept from KiCad, copper drawn on the layer): the check's own words
       // say what touches what. About half of Sakura's short refusals named nothing in the way (November 2026).
       const checked = along.length || endVia?.hits.length ? "" : errorsAdded(project, next, ["short"]).slice(0, 2).map((m) => ` The check says: ${m}.`).join("")
-      return refuse(`Not drawn${where}: it would short ${net} to another net.${checked}${aroundIt(along, net, endVia)}`)
+      return refuse(`Not drawn${where}: it would short ${net} to another net.${checked}${aroundIt(along, net, endVia)}`, along.length ? layer : undefined)
     }
     if (on.some((n) => n !== netId)) {
       const touched = on.find((n) => n !== netId)
       return fail(project, `Not drawn: it touches no copper of ${net}${touched ? "" : " (nothing at all)"}. Start or end it on a pin (from, to), or on a pad's centre, a via or a trace of ${net}.`)
     }
-    const bad = errorsAdded(project, next, COPPER_ERRORS)
+    const bad = holesNamed(project, errorsAdded(project, next, COPPER_ERRORS), endVia ? [{ at: endVia.at, drill: endVia.drill, what: "The hole of the via at its end" }] : [])
     if (bad.length) {
       const obstacles = obstaclesAlong(project, asPieces, net)
-      const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim()}.`)
       return refuse(
         `Not drawn${where}: ${bad.slice(0, 4).map(sentence).join(" ")}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ""}${aroundIt(obstacles, net, endVia)}${obstacles.length || endVia?.hits.length ? "" : " Or narrow it."}`,
+        obstacles.length ? layer : undefined,
       )
     }
     const open = (a: typeof after) => a.ratsnest.filter((r) => r.netId === netId).length
@@ -1371,6 +1508,295 @@ const drawTraceTool: PcbToolSpec = {
       `Drew a ${len(width)} mm trace of ${net}`,
     )
   },
+}
+
+// ---------- place_vias, move_via ----------
+
+/** What copper a point is on, by what a via there would join: a pin's pad, a via, a trace, a pour. */
+interface Under {
+  kind: "pad" | "via" | "trace" | "pour" | "none"
+  /** Its net's name; "short" for copper on two, null for none. */
+  net: string | null
+  /** It, in words, with its id or where it is. */
+  what: string
+  pad?: WorldPad
+}
+
+const testers = new WeakMap<FillPolygon, (p: Vec2) => boolean>()
+const inFill = (poly: FillPolygon, p: Vec2) => {
+  let t = testers.get(poly)
+  if (!t) testers.set(poly, (t = fillTester(poly)))
+  return t(p)
+}
+
+/** Net names by the analysis' ids: "short" stays "short". */
+function copperNetNames(project: Project) {
+  const names = new Map(getConnectivity(project).nets.map((n) => [n.id, n.name]))
+  return (id: string | null | undefined) => (id === "short" ? "short" : id ? (names.get(id) ?? null) : null)
+}
+
+function copperUnder(project: Project, p: Vec2, layers: readonly CopperLayer[]): Under {
+  const sch = getConnectivity(project)
+  const analysis = getPcbAnalysis(project)
+  const nameOf = copperNetNames(project)
+  for (const c of project.components) {
+    if (!c.pcb.placed || !onBoard(c)) continue
+    for (const pad of pcbPads(c)) {
+      if (pad.plated === false || !pad.layers.some((l) => layers.includes(l)) || pointPadDistance(p, pad) > 1e-6) continue
+      return { kind: "pad", net: pad.pin ? nameOf(sch.pinNet.get(pinKey(c.id, pad.pin))) : null, what: `${c.ref}.${pad.pin ?? pad.padNumber ?? "?"}'s pad`, pad }
+    }
+  }
+  for (const v of project.vias) if (Math.hypot(v.x - p.x, v.y - p.y) < v.diameter / 2) return { kind: "via", net: nameOf(analysis.viaNet.get(v.id)) ?? v.net ?? null, what: `via ${v.id} at ${at(v)}` }
+  for (const t of project.traces) {
+    if (!layers.includes(t.layer) || !polylineSegments(t.points).some(([a, b]) => pointSegmentDistance(p, a, b) <= t.width / 2 + 1e-6)) continue
+    const net = nameOf(analysis.traceNet.get(t.id))
+    return { kind: "trace", net, what: `a ${net ?? "loose"} trace on ${t.layer} (id ${t.id})` }
+  }
+  for (const f of analysis.zoneFills) {
+    if (f.netName && layers.includes(f.layer) && f.polygons.some((poly) => inFill(poly, p))) return { kind: "pour", net: f.netName, what: `the ${f.netName} pour on ${f.layer}` }
+  }
+  return { kind: "none", net: null, what: "no copper" }
+}
+
+/** A point as agents give one: [x, y] or {x, y}. */
+function pointOf(v: unknown): Vec2 | null {
+  if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && Number.isFinite(n))) return { x: v[0], y: v[1] }
+  const o = v as { x?: unknown; y?: unknown } | null
+  return o && typeof o === "object" && typeof o.x === "number" && typeof o.y === "number" && Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null
+}
+
+const VIA_IN_PAD = "a via in a pad needs via-in-pad, which the design rules don't allow (set_design_rules via_in_pad true, if the fab fills and caps vias); or put it beside the pad with at and join it with draw_trace"
+
+/** Where a via asked for goes, on which net, and what it sits on: a pin's pad centre, or a point on the copper there; else why not. */
+function viaSpot(project: Project, ask: { at?: unknown; pin?: unknown }, net: string, span: readonly CopperLayer[]): { at: Vec2; net: string; under: Under; label: string } | string {
+  if (ask.pin !== undefined) {
+    const end = traceEnd(project, ask.pin, "pin")
+    if (typeof end === "string") return end
+    if (!end.net) return `${end.spec} is on no net: connect it on the schematic first`
+    if (net && net !== end.net) return `${end.spec} is on ${end.net}, not ${net}`
+    if (end.pads.some((p) => p.holeDiameter)) return `${end.spec} is a through-hole pin: its pad is on every layer already`
+    if (!project.rules.viaInPad) return `${end.spec}: ${VIA_IN_PAD}`
+    const pad = end.pads[0]
+    return { at: { x: pad.x, y: pad.y }, net: end.net, under: { kind: "pad", net: end.net, what: `${end.spec}'s pad`, pad }, label: end.spec }
+  }
+  const p = pointOf(ask.at)
+  if (!p) return "each via needs at (x, y in mm) or pin"
+  const label = at(p)
+  const under = copperUnder(project, p, span)
+  if (under.kind === "via") return `${label}: there is a via there already, ${under.what}`
+  if (under.net === "short") return `${label} is on ${under.what}, which shorts two nets`
+  if (under.kind === "pad" && under.pad!.holeDiameter) return `${label} is on ${under.what}, a through-hole pad on every layer already`
+  if (under.kind === "pad" && !project.rules.viaInPad) return `${label} is on ${under.what}: ${VIA_IN_PAD}`
+  const owns = under.kind === "pad" || under.kind === "trace"
+  if (owns && net && under.net && under.net !== net) return `${label} is on ${under.what}, of ${under.net}, not ${net}`
+  const n = (owns && under.net) || net || under.net
+  if (!n) return under.kind === "none" ? `${label} is on no copper: give net, or put it on a pad, trace or pour of its net` : `${label} is on ${under.what}, which is on no net: give net`
+  return { at: p, net: n, under, label }
+}
+
+/** The open connections left on these nets, said as draw_trace says them. */
+const openLeft = (project: Project, nets: string[]) => {
+  const conn = getConnectivity(project)
+  const ratsnest = getPcbAnalysis(project).ratsnest
+  return [...new Set(nets)]
+    .map((name) => {
+      const id = conn.nets.find((n) => n.name === name)?.id
+      const left = ratsnest.filter((r) => r.netId === id).length
+      return `${name} has ${left ? `${left} open connection(s) left` : "no open connections left"}.`
+    })
+    .join(" ")
+}
+
+const MAX_SNAP = 1
+const SNAP_STEP = 0.05
+
+const placeViasTool: PcbToolSpec = {
+  name: "place_vias",
+  description:
+    "Put vias on the board by themselves, one or many: a pin, trace or pour taken to another layer, or stitching. Each at a point (at: x, y in mm) or at a pin's pad centre (pin; via-in-pad only if the rules allow it). It takes the net of the pad, trace or pour it sits on and joins it with no trace; on no copper, give net. Size: its net class's, or diameter and drill; layers [from, to] for a blind or buried via. Checked like draw_trace's copper: a refused via is not placed and the reply names what is in the way; the others are. snap_mm (up to 1) moves a refused one to the nearest clear spot on the same copper. lock keeps them through route_pcb clear.",
+  input_schema: {
+    type: "object",
+    properties: {
+      vias: {
+        type: "array",
+        minItems: 1,
+        items: {
+          type: "object",
+          properties: {
+            at: { type: "array", items: { type: "number" } },
+            pin: { type: "string" },
+          },
+        },
+      },
+      net: { type: "string" },
+      layers: { type: "array", items: { type: "string" } },
+      diameter: { type: "number" },
+      drill: { type: "number" },
+      snap_mm: { type: "number" },
+      lock: { type: "boolean" },
+    },
+  },
+  run: (project, input) => {
+    // One via given without the list, as agents give it.
+    const asks = (Array.isArray(input.vias) ? input.vias : input.at !== undefined || input.pin !== undefined ? [{ at: input.at, pin: input.pin }] : []) as { at?: unknown; pin?: unknown }[]
+    if (!asks.length) return fail(project, "Give vias, a list of {at: [x, y]} or {pin: \"C1.2\"}")
+    const net = typeof input.net === "string" ? input.net.trim() : ""
+    const { has, hint } = netNames(project)
+    if (net && !has(net)) return fail(project, `No net named ${net}.${hint(net)}`)
+    const all = copperLayers(project.board)
+    let kind: Pick<Via, "kind" | "from" | "to"> = {}
+    if (input.layers !== undefined) {
+      const ls = (input.layers as string[]).map((l) => String(l).trim())
+      if (ls.length !== 2 || ls[0] === ls[1] || !ls.every((l) => (all as string[]).includes(l))) return fail(project, `layers is two of ${all.join(", ")}, the via's ends`)
+      kind = viaBetween(project.board, ls[0] as CopperLayer, ls[1] as CopperLayer)
+      if (kind.kind && project.rules.blindBuriedViasAllowed === false) return fail(project, "The design rules allow no blind or buried vias: leave layers out for a via through the board")
+    }
+    const span = viaLayers(project.board, kind)
+    const snap = typeof input.snap_mm === "number" ? Math.min(Math.max(input.snap_mm, 0), MAX_SNAP) : 0
+    const lock = input.lock === true
+    let current = project
+    const placed: string[] = []
+    const refused: string[] = []
+    const nets: string[] = []
+    for (const ask of asks) {
+      const spot = viaSpot(current, ask ?? {}, net, span)
+      if (typeof spot === "string") {
+        refused.push(spot)
+        continue
+      }
+      const size = classValues(current.rules, spot.net)
+      const diameter = typeof input.diameter === "number" ? round(input.diameter, 4) : size.viaDiameter
+      const drill = typeof input.drill === "number" ? round(input.drill, 4) : size.viaDrill
+      if (!(drill > 0 && drill < diameter)) {
+        refused.push(`${spot.label}: the drill (${len(drill)} mm) must be smaller than the diameter (${len(diameter)} mm)`)
+        continue
+      }
+      const base = current
+      const tryAt = (p: Vec2) => {
+        const via: Via = { id: uid("v"), x: round(p.x, 4), y: round(p.y, 4), diameter, drill, routedNet: spot.net, ...kind, ...(lock ? { locked: true } : {}) }
+        const next = { ...base, updatedAt: Date.now(), vias: [...base.vias, via] }
+        return { project: next, via, bad: holesNamed(base, errorsAdded(base, next, VIA_ERRORS), [{ at: p, drill, what: "Its hole" }]) }
+      }
+      let made = tryAt(spot.at)
+      let moved = 0
+      if (made.bad.length && snap > 0) {
+        // The nearest spot within snap_mm on the same copper (the same pad, a trace or pad of the net, the pour), cheap checks first.
+        const keeps = (q: Vec2) => {
+          const u = copperUnder(base, q, span)
+          if (u.kind === "via") return false
+          if (spot.under.kind === "pad") return !!u.pad && u.pad.componentId === spot.under.pad!.componentId && u.pad.pin === spot.under.pad!.pin
+          if (spot.under.kind === "trace") return (u.kind === "trace" || u.kind === "pad") && u.net === spot.net
+          if (spot.under.kind === "pour") return u.net === spot.net
+          return u.kind === "none" || u.kind === "pour" || u.net === spot.net
+        }
+        const smd = base.rules.viaInPad ? [] : base.components.flatMap((c) => (c.pcb.placed && onBoard(c) ? pcbPads(c).filter((p) => !p.holeDiameter) : []))
+        const steps = Math.floor(snap / SNAP_STEP + 1e-9)
+        const around: { p: Vec2; d: number }[] = []
+        for (let i = -steps; i <= steps; i++) {
+          for (let j = -steps; j <= steps; j++) {
+            const d = Math.hypot(i, j) * SNAP_STEP
+            if (d > 0 && d <= snap + 1e-9) around.push({ p: { x: round(spot.at.x + i * SNAP_STEP, 3), y: round(spot.at.y + j * SNAP_STEP, 3) }, d })
+          }
+        }
+        around.sort((a, b) => a.d - b.d)
+        let tries = 0
+        for (const { p, d } of around) {
+          if (!keeps(p) || holesNear(base, p, drill).length || smd.some((pad) => pointPadDistance(p, pad) < drill / 2)) continue
+          if (obstaclesAtVia(base, { ...p, diameter }, spot.net, 1, span).length) continue
+          const t = tryAt(p)
+          if (!t.bad.length) {
+            made = t
+            moved = d
+            break
+          }
+          if (++tries >= 6) break
+        }
+      }
+      if (made.bad.length) {
+        const hits = obstaclesAtVia(base, made.via, spot.net, 4, span)
+        refused.push(
+          `${spot.label}: ${made.bad.slice(0, 3).map(sentence).join(" ")}${hits.length ? ` It ${hits.join("; ")}.` : ""}${snap > 0 ? ` No clear spot on the same copper within ${len(snap)} mm.` : " snap_mm moves it to the nearest clear spot."}`,
+        )
+        continue
+      }
+      current = made.project
+      nets.push(spot.net)
+      const v = made.via
+      const on = spot.under.kind === "pad" ? `in ${spot.under.what}` : spot.under.kind === "none" ? "on no copper yet: draw_trace from it" : `on ${spot.under.what}`
+      const span2 = kind.kind ? `, ${kind.kind} ${kind.from} to ${kind.to}` : ""
+      placed.push(`${v.id} at ${at(v)}${ask.pin !== undefined ? ` (${spot.label})` : ""}, ${spot.net}, ${len(diameter)}/${len(drill)} mm${span2}${lock ? ", locked" : ""}, ${on}${moved ? `; moved ${len(round(moved, 3))} mm from ${at(spot.at)}, the nearest clear spot` : ""}`)
+    }
+    if (!placed.length) return fail(project, `No via placed. ${refused.join(" ")}`)
+    const tail = refused.length ? `\nNot placed: ${refused.join(" ")}` : ""
+    return ok(current, `Placed ${placed.length} via${placed.length > 1 ? "s" : ""}:\n${placed.join("\n")}\n${openLeft(current, nets)}${tail}`, `Placed ${placed.length} via${placed.length > 1 ? "s" : ""}${refused.length ? ` (${refused.length} refused)` : ""}`)
+  },
+}
+
+const moveViaTool: PcbToolSpec = {
+  name: "move_via",
+  description:
+    "Move a via by its id to (x, y in mm) or by (dx, dy), the ends of the traces on it dragged along. Checked like place_vias.",
+  input_schema: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      to: { type: "array", items: { type: "number" } },
+      by: { type: "array", items: { type: "number" } },
+    },
+    required: ["id"],
+  },
+  run: (project, input) => {
+    const id = String(input.id).trim()
+    const v = project.vias.find((x) => x.id === id)
+    if (!v) return fail(project, `No via with id ${id}: get_design with copper true lists them`)
+    const to = pointOf(input.to)
+    const by = pointOf(input.by)
+    if (!to === !by) return fail(project, "Give to (x, y in mm) or by (dx, dy), one of them")
+    const dest = to ? { x: round(to.x, 4), y: round(to.y, 4) } : { x: round(v.x + by!.x, 4), y: round(v.y + by!.y, 4) }
+    if (samePoint(dest, v)) return ok(project, `Via ${id} is at ${at(v)} already.`, "Moved nothing")
+    const net = copperNetNames(project)(getPcbAnalysis(project).viaNet.get(v.id)) ?? v.net ?? v.routedNet ?? ""
+    // The traces that end (or bend) on the via follow it.
+    const dragged = project.traces.filter((t) => t.points.some((p) => samePoint(p, v)))
+    const traces = project.traces.map((t) => (dragged.includes(t) ? { ...t, points: t.points.map((p) => (samePoint(p, v) ? dest : p)) } : t))
+    const next = { ...project, updatedAt: Date.now(), traces, vias: project.vias.map((x) => (x.id === id ? { ...x, ...dest } : x)) }
+    const without = { ...project, vias: project.vias.filter((x) => x.id !== id) }
+    const bad = holesNamed(without, errorsAdded(project, next, VIA_ERRORS), [{ at: dest, drill: v.drill, what: "Its hole" }])
+    if (bad.length) {
+      const hits = net ? obstaclesAtVia(without, { ...dest, diameter: v.diameter }, net, 4, viaLayers(project.board, v)) : []
+      const along = net ? dragged.flatMap((t) => obstaclesAlong(project, { points: traces.find((x) => x.id === t.id)!.points, width: t.width, layer: t.layer }, net, 2).map((h) => `trace ${t.id} ${h}`)) : []
+      const named = [...hits.map((h) => `the via ${h}`), ...along]
+      return fail(project, `Not moved to ${at(dest)}: ${bad.slice(0, 3).map(sentence).join(" ")}${named.length ? ` In the way: ${named.join("; ")}.` : ""} Pick another spot, or place_vias with snap_mm for the nearest clear one.`)
+    }
+    const ends = dragged.length ? `, with the ${dragged.length === 1 ? "trace" : `${dragged.length} traces`} on it (${dragged.map((t) => t.id).join(", ")})` : ""
+    return ok(next, `Moved via ${id} from ${at(v)} to ${at(dest)}${ends}.${net ? ` ${openLeft(next, [net])}` : ""}`, `Moved via ${id}`)
+  },
+}
+
+// ---------- get_design copper ----------
+
+/**
+ * The board's copper as numbers, for get_design: each trace (id, net, layer, width, corners) and via (id, net, place, size), of these nets
+ * and touching this box when given. Models read via positions off look's picture ("these are estimates"), and clear_routing at missed
+ * them 22 times in a month (December 2026).
+ */
+export function copperRows(project: Project, scope: { nets?: ReadonlySet<string>; box?: Box | null }) {
+  const analysis = getPcbAnalysis(project)
+  const nameOf = copperNetNames(project)
+  const { nets, box } = scope
+  const r3 = (n: number) => round(n, 3)
+  const traces = project.traces.flatMap((t) => {
+    const net = nameOf(analysis.traceNet.get(t.id)) ?? t.net ?? null
+    if (nets && !nets.has(net ?? "")) return []
+    if (box && !t.points.some((p) => pointInBox(p, box, t.width / 2)) && !polylineSegments(t.points).some(([a, b]) => segmentCrossesBox(a, b, box))) return []
+    return [{ id: t.id, net, layer: t.layer, width: t.width, points: t.points.map((p) => [r3(p.x), r3(p.y)]), ...(t.locked && { locked: true }) }]
+  })
+  const vias = project.vias.flatMap((v) => {
+    const net = nameOf(analysis.viaNet.get(v.id)) ?? v.net ?? v.routedNet ?? null
+    if (nets && !nets.has(net ?? "")) return []
+    if (box && !pointInBox(v, box, v.diameter / 2)) return []
+    return [{ id: v.id, net, x: r3(v.x), y: r3(v.y), diameter: v.diameter, drill: v.drill, ...(v.kind && { layers: [v.from, v.to] }), ...(v.net && { stitching: true }), ...(v.locked && { locked: true }) }]
+  })
+  return { traces, vias }
 }
 
 // ---------- pcb_text ----------
@@ -1561,7 +1987,7 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
   return ok(next, result, summary)
 }
 
-export const pcbToolSpecs: PcbToolSpec[] = [placePartsTool, setNetWidthTool, setNetClassTool, setClearanceRuleTool, clearRoutingTool, drawTraceTool, pcbTextTool]
+export const pcbToolSpecs: PcbToolSpec[] = [placePartsTool, setNetWidthTool, setNetClassTool, setClearanceRuleTool, clearRoutingTool, drawTraceTool, placeViasTool, moveViaTool, pcbTextTool]
 
 /** Activity labels of these tools, for the transcript. */
 export function pcbToolLabel(name: string, input: Record<string, unknown>): string | null {
@@ -1584,6 +2010,12 @@ export function pcbToolLabel(name: string, input: Record<string, unknown>): stri
       return input.net === undefined && input.from !== undefined
         ? `Drawing a trace from ${String(input.from)}${input.to !== undefined ? ` to ${String(input.to)}` : ""}`
         : `Drawing a trace of ${String(input.net ?? "a net")}`
+    case "place_vias": {
+      const n = Array.isArray(input.vias) ? input.vias.length : 1
+      return `Placing ${n} via${n === 1 ? "" : "s"}`
+    }
+    case "move_via":
+      return `Moving via ${String(input.id ?? "")}`.trim()
     case "pcb_text": {
       if (input.refs !== undefined) {
         const refs = (Array.isArray(input.refs) ? input.refs : [input.refs]).map(String)

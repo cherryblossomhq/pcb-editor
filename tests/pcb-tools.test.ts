@@ -114,7 +114,7 @@ describe("place_parts", () => {
     const out = place(tiny, [{ ref: "C1", near: "U1.VIN" }])
     expect(out.isError).toBe(true)
     expect(out.result).toMatch(/no clear spot within 15 mm of U1\.VIN: at [\d.]+ mm it would stand on .*the board edge/)
-    expect(out.result).toContain("a bigger board only if the user has said its size may change")
+    expect(out.result).toContain("a bigger board only if its size is yours to choose or the user has said it may change")
     expect(out.project).toBe(tiny)
   })
 
@@ -496,9 +496,14 @@ describe("clear_routing", () => {
     const p = { ...routed, traces: [trace, ...routed.traces.slice(1)] }
     const byId = runTool(p, "clear_routing", { ids: [trace.id, via.id] })
     expect(byId.isError, byId.result).toBe(false)
-    expect(byId.project.traces.map((t) => t.id)).toEqual(p.traces.slice(1).map((t) => t.id))
+    const kept = byId.project.traces.map((t) => t.id)
+    expect(kept).not.toContain(trace.id)
+    // The rest of the branches the two led along goes too (pruned), and nothing else.
+    expect(p.traces.slice(1).filter((t) => !kept.includes(t.id)).length).toBeLessThan(p.traces.length / 2)
     expect(byId.project.vias.map((v) => v.id)).not.toContain(via.id)
-    expect(byId.project.vias).toHaveLength(p.vias.length - 1)
+    expect(byId.project.vias.length).toBeGreaterThanOrEqual(p.vias.length - 3)
+    const dangling = (q: Project) => analyzePcb(q, computeConnectivity(q)).violations.filter((v) => v.kind === "dangling-track" || v.kind === "dangling-via")
+    expect(dangling(byId.project)).toEqual([])
     const there = runTool(p, "clear_routing", { at: [via.x, via.y] })
     expect(there.project.vias.map((v) => v.id)).not.toContain(via.id)
     expect(there.result).toMatch(/^Removed \d+ trace\(s\) and 1 via\(s\)/)

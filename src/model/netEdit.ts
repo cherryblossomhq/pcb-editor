@@ -35,6 +35,20 @@ export function netNameProblem(name: string): string | null {
   return null
 }
 
+/**
+ * Why a new net name an assistant gives reads as a part: a designator of the project, or one shaped like a resistor's, capacitor's,
+ * chip's, connector's, transistor's, switch's or test point's (R1, C12, U3, J2, Q1, SW1, TP4). A label "R1" reads as the part R1;
+ * production's "ESP32 expansion board" named its 32 nets L1 to L16 and R1 to R16. Not D (a data bus's D0 to D7) or L (mains phases
+ * L1 to L3). The editor's own rename never asks this: a user names a net as they like.
+ */
+export function designatorLikeName(project: Project, name: string): string | null {
+  const n = name.trim()
+  const upper = n.toUpperCase()
+  const part = project.components.find((c) => !c.ref.startsWith("#") && c.ref.toUpperCase() === upper)
+  if (!part && !/^(R|C|U|J|Q|SW|TP|IC)\d+$/i.test(n)) return null
+  return `"${n}" reads as ${part ? `the part ${part.ref}` : "a part's designator"}, not a signal: name the net by what it carries (GPIO4, SDA, 3V3, LED_A) or the pin it comes from.`
+}
+
 /** Why `net` can't take the name `target`: a name the editor makes up, or one another net has (taking it would join the two). */
 export function renameTargetProblem(project: Project, conn: SchematicConnectivity, net: Net, target: string): string | null {
   const problem = netNameProblem(target)

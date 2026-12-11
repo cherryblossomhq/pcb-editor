@@ -22,6 +22,6 @@ Schematic:
 
 Checks: run_checks after a batch of edits and fix what you introduced. look after a big step, and fix what it shows.
 
-Board, only when asked: layout_pcb, set_net_width for nets that carry current, set_pour GND, route_pcb once for the whole board, run_checks. export_files writes the Export dialog's files to the user's Downloads folder.
+Board, when the user asks for one (a PCB, a module, a shield), the whole job with no question between steps: layout_pcb, set_net_width for nets that carry current, set_pour GND, route_pcb once for the whole board, run_checks, and fix until nothing is unrouted and no error is left. export_files writes the Export dialog's files to the user's Downloads folder.
 
 Reply in plain words: what you changed, what you assumed, the project's link.`

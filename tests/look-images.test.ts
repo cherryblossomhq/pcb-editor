@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { fakePicture } from "./fixtures/pictures"
 import type { ChatMessage } from "../src/ai/managedAi"
 import { KEEP_IMAGES, MAX_IMAGE_BYTES, MAX_LOOKS_PER_REQUEST, PROXY_MAX_IMAGE_CHARS_EACH, PROXY_MAX_IMAGE_CHARS_TOTAL, PROXY_MAX_IMAGES } from "../src/ai/vision/limits"
-import { countImages, dataUrl, OMITTED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
+import { ATTACHMENTS_HEADER, countImages, dataUrl, OMITTED, OMITTED_ATTACHED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
 // The proxy's rules for pictures, so what the editor sends is checked against its limits.
 import { imagePolicyError } from "./fixtures/imagePolicy"
 
@@ -26,6 +26,14 @@ describe("pruning pictures part by part", () => {
     expect(first).toEqual({ type: "text", text: OMITTED })
     expect(rest.map((p) => p.type)).toEqual(["image_url", "image_url"])
     expect(imageUrls(history)).toEqual([dataUrl(fakePicture("b")), dataUrl(fakePicture("c"))])
+  })
+
+  it("says a picture the user attached is theirs to attach again, not one to look at again", () => {
+    const attached: ChatMessage = { role: "user", content: [{ type: "text", text: ATTACHMENTS_HEADER }, { type: "text", text: "Picture: sketch.png" }, { type: "image_url", image_url: { url: dataUrl(fakePicture("u")) } }] }
+    const history: ChatMessage[] = [{ role: "user", content: "like this" }, attached, { role: "assistant", content: "ok" }, pictureMessage([fakePicture("a"), fakePicture("b")])]
+    pruneImages(history, 2)
+    expect(imageUrls(history)).toEqual([dataUrl(fakePicture("a")), dataUrl(fakePicture("b"))])
+    expect((history[1].content as { text?: string }[]).at(-1)).toEqual({ type: "text", text: OMITTED_ATTACHED })
   })
 
   it("keeps the newest across messages and says once where several went", () => {
@@ -91,7 +99,8 @@ describe("what the proxy would be sent", () => {
     for (let i = 0; i < 6; i++) history.push(pictureMessage([fakePicture(String(i), MAX_IMAGE_BYTES)]))
     expect(policy(history)).toMatch(/more images/)
     pruneImages(history, MAX_LOOKS_PER_REQUEST)
-    expect(countImages(history)).toBe(3)
+    // A request's five looks at the byte cap are 3.0 MB as base64, inside the proxy's 3.2 MB.
+    expect(countImages(history)).toBe(MAX_LOOKS_PER_REQUEST)
     expect(policy(history)).toBeNull()
   })
 

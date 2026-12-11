@@ -168,7 +168,7 @@ describe("draw_trace", () => {
     const under = runTool(board(), "draw_trace", { from: "J1.2", to: "J2.2", layer: "bottom" }).project
     const out = runTool(under, "draw_trace", { from: "J1.1", points: [0, 3.75, 0, -3.75], via_at_end: true })
     expect(out.isError).toBe(true)
-    expect(out.result).toMatch(/it would short L1 to another net\. The via at its end, at \(0, -3\.75\), goes through every layer and crosses a L2 trace near \(0, -3\.75\)/)
+    expect(out.result).toMatch(/it would short L1 to another net\. The via at its end, at \(0, -3\.75\), goes through every layer and crosses a L2 trace on bottom near \(0, -3\.75\)/)
     const clear = /A via at \((-?[\d.]+), (-?[\d.]+)\), back along the last stretch, is clear/.exec(out.result)
     expect(clear, out.result).not.toBeNull()
     const there = runTool(under, "draw_trace", { from: "J1.1", points: [0, 3.75, Number(clear![1]), Number(clear![2])], via_at_end: true })

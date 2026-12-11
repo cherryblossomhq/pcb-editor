@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "../src/ai/designGuide"
+import { KICAD_BOARD_NOTE, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "../src/ai/designGuide"
 import { DESIGN_BUDGET, runTool } from "../src/ai/tools"
 import { computeConnectivity } from "../src/model/connectivity"
 import { EXAMPLES } from "../src/model/examples"
@@ -39,7 +39,7 @@ describe("get_design's size", () => {
   })
 
   it("leaves room for the notes the MCP server adds under Claude Code's 50,000 characters", () => {
-    expect(DESIGN_BUDGET + UNITS_NOTE.length + KICAD_NET_NOTE.length + SHEETS_NOTE.length + 100).toBeLessThan(50_000)
+    expect(DESIGN_BUDGET + UNITS_NOTE.length + KICAD_NET_NOTE.length + KICAD_BOARD_NOTE.length + SHEETS_NOTE.length + 100).toBeLessThan(50_000)
   })
 
   const big = largeDesign(150)
@@ -79,6 +79,14 @@ describe("get_design's size", () => {
     expect(design.too_big).toBeUndefined()
     expect(design.components.map((c) => c.ref).sort()).toEqual(refs)
     expect(design.components.every((c) => c.pins?.length)).toBe(true)
+  })
+
+  it("answers parts too many for one answer by name with the copper asked for, within the budget", () => {
+    const { out, design } = read(big, { refs: realRefs(big), copper: true })
+    expect(out.isError).toBe(false)
+    expect(out.result.length).toBeLessThanOrEqual(DESIGN_BUDGET)
+    expect(design.too_big).toMatch(/ask again with fewer refs/)
+    expect((design as Design & { copper?: unknown }).copper).toBeDefined()
   })
 
   it("refuses a block or a part that isn't there, and block with refs", () => {

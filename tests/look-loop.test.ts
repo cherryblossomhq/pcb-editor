@@ -152,24 +152,27 @@ describe("a request that looks at its own work", () => {
     }
   })
 
+  // As many looks in one turn as a request allows.
+  const fullBatch = () => Array.from({ length: MAX_LOOKS_PER_REQUEST }, () => ["look", { target: "schematic" }] as [name: string, input: object])
+
   it("refuses a look past the cap with a plain message, draws nothing, and the model still reports", async () => {
     replies = [
       calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]),
-      calls(["look", { target: "schematic" }], ["look", { target: "schematic" }], ["look", { target: "schematic" }]),
+      calls(...fullBatch()),
       calls(["look", { target: "schematic" }]),
-      says("I looked three times and then stopped; here is what I saw."),
+      says("I looked as often as I could and then stopped; here is what I saw."),
     ]
     const events = await run("check it over and over")
 
     const looks = lookEnds(events)
-    expect(looks.map((e) => e.isError)).toEqual([false, false, false, true])
-    expect(looks[3].summary).toBe("Look limit reached for this request")
+    expect(looks.map((e) => e.isError)).toEqual([...Array(MAX_LOOKS_PER_REQUEST).fill(false), true])
+    expect(looks[MAX_LOOKS_PER_REQUEST].summary).toBe("Look limit reached for this request")
     expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST)
 
     const last = sent.at(-1)!.messages
     expect(lastToolResult(last)).toContain(`all ${MAX_LOOKS_PER_REQUEST} pictures`)
     expect(lastToolResult(last)).toContain("tell the user plainly")
-    // The refused look added no picture: the three of the turn before are all there is.
+    // The refused look added no picture: the ones of the turn before are all there is.
     expect(imagesIn(last)).toHaveLength(MAX_LOOKS_PER_REQUEST)
     expect(events.at(-1)).toMatchObject({ type: "done" })
 
@@ -183,7 +186,7 @@ describe("a request that looks at its own work", () => {
   it("keeps answering a look past the cap with the cap's own message: the repeat guard never takes over", async () => {
     replies = [
       calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]),
-      calls(["look", { target: "schematic" }], ["look", { target: "schematic" }], ["look", { target: "schematic" }]),
+      calls(...fullBatch()),
       calls(["look", { target: "schematic" }]),
       calls(["look", { target: "schematic" }]),
       calls(["look", { target: "schematic" }]),
@@ -192,7 +195,7 @@ describe("a request that looks at its own work", () => {
     const events = await run("keep looking")
 
     // Three refusals in a row for the same input, each the cap's message, none the guard's.
-    const refused = lookEnds(events).slice(3)
+    const refused = lookEnds(events).slice(MAX_LOOKS_PER_REQUEST)
     expect(refused).toHaveLength(3)
     expect(refused.every((e) => e.isError && e.summary === "Look limit reached for this request")).toBe(true)
     const results = sent.at(-1)!.messages.filter((m) => m.role === "tool").slice(-3).map((m) => String(m.content))

@@ -7,6 +7,8 @@
 // `tests/library-models.generate.test.ts` reads these from KiCad's libraries and writes where each
 // model sits on our footprint to `libraryModels.json`, which is what the editor reads.
 
+import { DUAL_HEADER_ROWS, HEADER_COUNTS } from "./headerSizes"
+
 /** The KiCad library release the models are read from: the one the parts index serves. */
 export { STOCK_MODEL_RELEASE as KICAD_LIBRARY_RELEASE } from "./kicad/board/stockModels"
 
@@ -72,12 +74,12 @@ export const LIBRARY_MODEL_SOURCES: LibraryModelSource[] = [
   { part: "buzzer", footprint: "buzzer_12mm", kicad: "Buzzer_Beeper:Buzzer_12x9.5RM7.6" },
 
   // Connectors
-  ...[2, 3, 4, 5, 6, 8, 10].flatMap((n) => [
+  ...HEADER_COUNTS.flatMap((n) => [
     { part: `header_1x${n}`, footprint: `pinrow${n}`, kicad: `Connector_PinHeader_2.54mm:PinHeader_1x${nn(n)}_P2.54mm_Vertical` },
     { part: `header_1x${n}`, footprint: `pin_header_1x${n}`, kicad: `Connector_PinHeader_2.54mm:PinHeader_1x${nn(n)}_P2.54mm_Vertical` },
     { part: `header_1x${n}_f`, footprint: `pinrow${n}_female`, kicad: `Connector_PinSocket_2.54mm:PinSocket_1x${nn(n)}_P2.54mm_Vertical` },
   ]),
-  ...[3, 5, 20].map((n) => ({ part: `header_2x${n}`, footprint: `pinrow${2 * n}_rows2`, kicad: `Connector_PinHeader_2.54mm:PinHeader_2x${nn(n)}_P2.54mm_Vertical`, match: "positions" as const })),
+  ...DUAL_HEADER_ROWS.map((n) => ({ part: `header_2x${n}`, footprint: `pinrow${2 * n}_rows2`, kicad: `Connector_PinHeader_2.54mm:PinHeader_2x${nn(n)}_P2.54mm_Vertical`, match: "positions" as const })),
   ...[8, 14, 16, 28].map((n) => ({ part: `socket_dip${n}`, footprint: `dip${n}`, kicad: `Package_DIP:DIP-${n}_W7.62mm_Socket` })),
   ...range(2, 4).map((n) => ({ part: `phoenix_mkds_${n}`, footprint: `terminal_block_5.08mm_${n}`, kicad: `TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-${n}-5.08_1x${nn(n)}_P5.08mm_Horizontal` })),
   ...range(2, 3).map((n) => ({ part: `phoenix_pt_${n}`, footprint: `terminal_block_3.5mm_${n}`, kicad: `TerminalBlock_Phoenix:TerminalBlock_Phoenix_PT-1,5-${n}-3.5-H_1x${nn(n)}_P3.50mm_Horizontal` })),

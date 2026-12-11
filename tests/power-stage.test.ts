@@ -7,7 +7,7 @@ import { autoPlacePcb } from "../src/model/ops"
 import { analyzePcb } from "../src/model/pcb"
 import { powerStages, stageGaps } from "../src/model/powerStage"
 import type { Project } from "../src/model/types"
-import { boostDesign, buckDesign, ldoDesign, ldoFeedsMcuDesign } from "./powerStageFixtures"
+import { boostDesign, buckBoostDesign, buckDesign, ldoDesign, ldoFeedsMcuDesign } from "./powerStageFixtures"
 
 const gapOf = (p: Project, label: string) => {
   const g = stageGaps(p).flatMap((s) => s.gaps).find((x) => x.label === label)
@@ -43,6 +43,14 @@ describe("power stage detection", () => {
     const [stage] = powerStages(boostDesign())
     expect(stage.kind).toBe("boost")
     expect(stage.sats.map((s) => s.role)).toEqual(["inductor", "input-cap", "output-cap", "output-cap", "feedback", "feedback"])
+  })
+
+  it("knows a buck-boost by an inductor whose two ends are both switch pins (L1, L2)", () => {
+    for (const supplier of [false, true, "chip"] as const) {
+      const [stage] = powerStages(buckBoostDesign(supplier))
+      expect(stage.kind).toBe("buck-boost")
+      expect(stage.sats.map((s) => s.role)).toEqual(["inductor", "input-cap", "output-cap", "output-cap"])
+    }
   })
 
   it("treats an LDO's input and output capacitors of any value as its stage", () => {
@@ -90,6 +98,16 @@ describe("power stage placement", () => {
     expect(gapOf(p, "C3.1 to U1.VOUT")).toBeLessThanOrEqual(2.1)
     expect(gapOf(p, "C1.1 to U1.VIN")).toBeLessThanOrEqual(1.2)
     expect(problems(p)).toEqual([])
+  })
+
+  it("keeps a buck-boost's inductor at both its pins and its output capacitors at VOUT", () => {
+    for (const supplier of [false, true, "chip"] as const) {
+      const p = autoPlacePcb(buckBoostDesign(supplier))
+      expect(gapOf(p, "L1.1 to U1.L1")).toBeLessThanOrEqual(1.5)
+      expect(gapOf(p, "L1.2 to U1.L2")).toBeLessThanOrEqual(1.5)
+      expect(gapOf(p, "C2.1 to U1.VOUT")).toBeLessThanOrEqual(2.5)
+      expect(problems(p)).toEqual([])
+    }
   })
 
   it("places an LDO's bulk capacitors at its pins, where decoupling alone left them loose", () => {

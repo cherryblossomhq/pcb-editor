@@ -21,7 +21,9 @@ export { hasKicadSymbols, KICAD_NET_NOTE, SHEETS_NOTE, UNITS_NOTE } from "./desi
 
 // A lookup is three or four rounds on its own (find_part, get_part_data, create_part, add_component),
 // so a board with a few specific parts spends a dozen before it is wired, placed and checked.
-export const MAX_ITERATIONS = 32
+// A whole board (schematic, layout, routing and the fixes the checks ask for) in one request: 32 ended production builds
+// part way, on the schematic, with "say if you want the board laid out and routed" (December 2026).
+export const MAX_ITERATIONS = 64
 const SYSTEM_PROMPT = `You are Sakura, the design copilot inside Cherry Blossom, a browser-based schematic and PCB editor. You change the user's open project only through the tools; every tool call is applied immediately and can be undone by the user, and by you with undo.
 
 ${DESIGN_GUIDE}
@@ -69,6 +71,8 @@ export type CopilotEvent =
 const conversations = new Map<string, ChatConversation>()
 
 /** What the model is told after the provider's safety filter declined a message, so it can say so truthfully. */
+const OUT_OF_STEPS_NOTE = `Editor note, not from the user: this request has used all ${MAX_ITERATIONS} of its rounds, so no more tools run in it. Reply to the user now: what you did, what is not finished (name any pins, nets or parts a call left out or refused), what you have not checked, and that a message from them carries on.`
+
 const DECLINED_NOTE =
   "Editor note, not from the user: the model provider's safety filter declined the user's last message, so it isn't shown here and nothing was done for it. If the user asks about it, say that message was declined, without guessing its content, and help with the design."
 
@@ -335,6 +339,25 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
         break
       }
       if (iteration === MAX_ITERATIONS - 1) outOfSteps = true
+    }
+    // The last round still had calls to make, so the request ended mid-work with nothing said: production chats ended on
+    // a batch of connects and no reply, refused pins never mentioned. One more round, with no tools, is the report.
+    if (outOfSteps && !tools && !signal?.aborted) {
+      history.push({ role: "user", content: OUT_OF_STEPS_NOTE })
+      const report = await streamChat(
+        {
+          model: choice.model,
+          messages: [systemMessageFor(working), ...history],
+          tools: TOOL_DEFINITIONS,
+          tool_choice: "none",
+          max_tokens: maxTokensFor(choice.effort),
+          reasoning: { effort: choice.effort },
+          cache_control: { type: "ephemeral" },
+          session_id: conversation.id,
+        },
+        { signal, traceId: conversation.id, onText: (delta) => onEvent({ type: "text", delta }) },
+      )
+      if (report.text) history.push({ role: "assistant", content: report.text, ...(report.reasoningDetails.length && { reasoning_details: report.reasoningDetails }) })
     }
   } catch (err) {
     failed = true

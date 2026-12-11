@@ -98,6 +98,66 @@ export function boostDesign(): Project {
   return p
 }
 
+/** A TPS63001-style buck-boost in its 10-pin package: VOUT, L2, PGND, L1, VIN, EN, PS, VINA, GND, FB. */
+const BUCK_BOOST = {
+  name: "TPS63001",
+  description: "1.8 A buck-boost converter, 3.3 V fixed output, 10-pin",
+  category: "Power",
+  footprint: "soic10",
+  pins: [
+    { number: "1", name: "VOUT", kind: "output" },
+    { number: "2", name: "L2", kind: "passive" },
+    { number: "3", name: "PGND", kind: "ground" },
+    { number: "4", name: "L1", kind: "passive" },
+    { number: "5", name: "VIN", kind: "power" },
+    { number: "6", name: "EN", kind: "input" },
+    { number: "7", name: "PS", kind: "input" },
+    { number: "8", name: "VINA", kind: "power" },
+    { number: "9", name: "GND", kind: "ground" },
+    { number: "10", name: "FB", kind: "input" },
+  ],
+}
+
+/** A power inductor as a supplier's record builds it when its symbol isn't one the editor draws: a passive named by its part number, designator letter X. */
+const SUPPLIER_INDUCTOR = {
+  name: "VLF4012AT-2R2M1R5",
+  description: "1.5A 2.2uH ±20% 76mΩ Wire-wound inductor SMD Fixed Inductors",
+  category: "Passives",
+  ref_prefix: "X",
+  footprint: "1206",
+  pins: [
+    { number: "1", name: "1", kind: "passive" },
+    { number: "2", name: "2", kind: "passive" },
+  ],
+}
+
+/**
+ * A buck-boost: L1 between the chip's L1 and L2, input capacitor C1 on VIN, output capacitors C2 and C3 on VOUT, FB tied to VOUT.
+ * With `supplierInductor`, the inductor is a supplier's part (designator X1) rather than the library's; with "chip", one built as
+ * an IC, as a supplier's record with no description was, that only its value ("2.2uH") says is an inductor.
+ */
+export function buckBoostDesign(supplierInductor: boolean | "chip" = false): Project {
+  const made = makePart({ ...createProject("buck-boost"), board: { ...createProject("b").board, width: 40, height: 30 } }, BUCK_BOOST)
+  let p = step(made.project, "add_component", { part_id: made.id, x: 0, y: 0 })
+  p = cap(p, "10uF", "0805")
+  p = cap(p, "10uF", "0805")
+  p = cap(p, "10uF", "0805")
+  if (supplierInductor) {
+    const spec = supplierInductor === "chip" ? { ...SUPPLIER_INDUCTOR, name: "SWPA4030S2R2NT", description: "SWPA4030S2R2NT", category: "ICs", ref_prefix: "U" } : SUPPLIER_INDUCTOR
+    const inductor = makePart(p, spec)
+    p = step(inductor.project, "add_component", { part_id: inductor.id, ref: "L1", ...(supplierInductor === "chip" && { props: { value: "2.2uH" } }) })
+  } else p = step(p, "add_component", { part_id: "inductor", props: { inductance: "1.5uH" }, footprint: "1206" })
+  const nets: [string, string[]][] = [
+    ["VIN", ["U1.VIN", "U1.VINA", "U1.EN", "U1.PS", "C1.1"]],
+    ["GND", ["U1.GND", "U1.PGND", "C1.2", "C2.2", "C3.2"]],
+    ["LX1", ["U1.L1", "L1.1"]],
+    ["LX2", ["U1.L2", "L1.2"]],
+    ["3V3", ["U1.VOUT", "U1.FB", "C2.1", "C3.1"]],
+  ]
+  for (const [net_name, pins] of nets) p = step(p, "connect", { pins, net_name })
+  return p
+}
+
 /** An LDO with a bulk input capacitor and a bulk output capacitor beside the usual 100 nF ones. */
 export function ldoDesign(): Project {
   let p = { ...createProject("ldo"), board: { ...createProject("b").board, width: 40, height: 30 } }

@@ -10,7 +10,7 @@ import type { ComponentInstance, PartDef, PcbSide, Project } from "./types"
 
 // Power stages: the parts of a switching regulator's loop, or an LDO's input and output, placed
 // as a datasheet draws them. Nothing reads a designator and the pins are told apart by name, the
-// way a datasheet names them (SW or LX, BST or BOOT, FB, VIN, GND), since a part's pin kinds
+// way a datasheet names them (SW or LX, L1 and L2, BST or BOOT, FB, VIN, GND), since a part's pin kinds
 // don't say which pin is the switch node.
 //
 // For a switching regulator, around the chip:
@@ -20,16 +20,19 @@ import type { ComponentInstance, PartDef, PcbSide, Project } from "./types"
 // - the inductor with one end on the SW pin and the other end pointing away from the chip;
 // - a bootstrap capacitor between BST and SW, and a catch or boost diode on SW;
 // - output capacitors at the inductor's far end (buck) or at VOUT (boost), grounded at the chip;
+// - a buck-boost's inductor (TPS63001: from L1 to L2, both switch pins) with both ends at their pins,
+//   and its output capacitors at VOUT; until December 2026 its L1 and L2 weren't switch pins, so it
+//   had no stage and a benchmark board put the inductor 20 mm from the chip;
 // - the feedback divider at FB, kept away from the SW pin and the inductor.
 //
 // An LDO gets its input and output capacitors of any value at IN and OUT. That is wider than
 // decoupling.ts, which only pairs 10 nF to 1 uF capacitors with a chip and leaves bulk ones to the
 // general packing.
 
-export type StageKind = "buck" | "boost" | "ldo"
+export type StageKind = "buck" | "boost" | "buck-boost" | "ldo"
 export type StageRole = "input-cap" | "inductor" | "boot-cap" | "diode" | "output-cap" | "feedback"
 
-const SW_PIN = /^(sw|lx|phase|switch)([_-]?\d+)?$/i
+const SW_PIN = /^((sw|lx|phase|switch)([_-]?\d+)?|l[12])$/i
 const BOOT_PIN = /^(bst|boot|vbst|bootstrap|cboot)([_-]?\d+)?$/i
 const FB_PIN = /^(v?fb|feedback)([_-]?\d+)?$/i
 const VIN_PIN = /^(pvin|avin|vin|vi|in)([_-]?\d+)?$/i
@@ -91,6 +94,19 @@ function classifyPins(part: PartDef): ChipPins {
 
 const isTwoPin = (part: PartDef | undefined): part is PartDef => !!part && part.pins.length === 2
 
+/** A value typed on a part whose own kind says nothing (a supplier's part built as an IC): "2.2uH", "10 µF". */
+const HENRIES = /^\s*\d+(\.\d+)?\s*[nuµm]?H\s*$/
+const FARADS = /^\s*\d+(\.\d+)?\s*[pnuµm]?F\s*$/
+const KIND_WORD: Record<string, RegExp> = { inductance: /\b(inductor|choke)/i, capacitance: /\bcapacitor/i, resistance: /\bresistor/i }
+
+/**
+ * A library passive by what its value is, or a passive built from a supplier's record (a TDK power inductor, a Murata capacitor),
+ * whose value is its part number, by its designator's letter or, when its symbol wasn't one the editor draws and its letter is X,
+ * by what its description says it is: a benchmark's charger used a VLF4012 inductor, which no stage took.
+ */
+const isKind = (part: PartDef, valueProp: string, prefix: string) =>
+  part.valueProp === valueProp || (part.category === "Passives" && (part.refPrefix === prefix || KIND_WORD[valueProp].test(`${part.name} ${part.description ?? ""}`)))
+
 /**
  * Every power stage in the project: each switching regulator and each LDO with its loop parts.
  * A capacitor on a rail more than one chip draws from belongs to one of them: the chip decoupling.ts
@@ -106,7 +122,7 @@ export function powerStages(
   const netOf = (c: ComponentInstance, pin: string) => sch.pinNet.get(pinKey(c.id, pin))
   const ground = groundNetIds(project, sch)
   const parts = project.components.map((c) => ({ c, part: findPart(c.partId) }))
-  const farads = (c: ComponentInstance) => parseFarads(c.props.capacitance) ?? Infinity
+  const farads = (c: ComponentInstance) => parseFarads(c.props.capacitance ?? c.props.value ?? "") ?? Infinity
   const byId = new Map(project.components.map((c) => [c.id, c]))
   const byRef = (a: ComponentInstance, b: ComponentInstance) => a.ref.localeCompare(b.ref, undefined, { numeric: true })
   const stages: PowerStage[] = []
@@ -135,12 +151,12 @@ export function powerStages(
     }
 
     const inductor = switching
-      ? neighbours.filter((x) => x.part!.valueProp === "inductance" && onNet(x, swNet)).sort((a, b) => byRef(a.c, b.c))[0]
+      ? neighbours.filter((x) => (isKind(x.part!, "inductance", "L") || HENRIES.test(x.c.props.value ?? "")) && onNet(x, swNet)).sort((a, b) => byRef(a.c, b.c))[0]
       : undefined
     const inductorFar = inductor ? otherPin(inductor, onNet(inductor, swNet)!.pin) : undefined
     let kind: StageKind = "ldo"
     if (switching) {
-      if (inductorFar?.net) kind = vin.has(inductorFar.net) ? "boost" : "buck"
+      if (inductorFar?.net) kind = swNet.has(inductorFar.net) ? "buck-boost" : vin.has(inductorFar.net) ? "boost" : "buck"
       else kind = pins.vout.length ? "boost" : "buck"
     }
     // The net the output capacitors sit on: the inductor's far end for a buck, the VOUT pin otherwise.
@@ -153,7 +169,7 @@ export function powerStages(
     const claimed = new Set<string>()
     const sats: Record<StageRole, StageSat[]> = { "input-cap": [], inductor: [], "boot-cap": [], diode: [], "output-cap": [], feedback: [] }
 
-    const caps = neighbours.filter((x) => x.part!.valueProp === "capacitance").sort((a, b) => farads(a.c) - farads(b.c) || byRef(a.c, b.c))
+    const caps = neighbours.filter((x) => isKind(x.part!, "capacitance", "C") || FARADS.test(x.c.props.value ?? "")).sort((a, b) => farads(a.c) - farads(b.c) || byRef(a.c, b.c))
     // A capacitor between two nets as (net it sits on, its pin there) and (its pin on ground).
     const acrossGround = (x: (typeof caps)[number], nets: Set<string>) => {
       const rail = onNet(x, nets)
@@ -203,14 +219,25 @@ export function powerStages(
     if (switching) {
       if (inductor) {
         const swPin = onNet(inductor, swNet)!.pin
-        sats.inductor.push({ id: inductor.c.id, role: "inductor", anchors: [{ pin: swPin, to: { chip: pins.sw }, weight: 1 }], away: inductorFar!.pin })
+        if (kind === "buck-boost") {
+          // Both ends switch: each at the chip's pin on its own net.
+          const at = (net: string | undefined) => pins.sw.filter((n) => netOf(chip, n) === net)
+          sats.inductor.push({
+            id: inductor.c.id,
+            role: "inductor",
+            anchors: [
+              { pin: swPin, to: { chip: at(netOf(inductor.c, swPin)) }, weight: 1 },
+              { pin: inductorFar!.pin, to: { chip: at(inductorFar!.net) }, weight: 1 },
+            ],
+          })
+        } else sats.inductor.push({ id: inductor.c.id, role: "inductor", anchors: [{ pin: swPin, to: { chip: pins.sw }, weight: 1 }], away: inductorFar!.pin })
       }
       for (const x of neighbours.filter((y) => y.part!.category === "Diodes").sort((a, b) => byRef(a.c, b.c))) {
         const sw = onNet(x, swNet)
         if (sw) sats.diode.push({ id: x.c.id, role: "diode", anchors: [{ pin: sw.pin, to: { chip: pins.sw }, weight: 1 }] })
       }
     }
-    for (const x of neighbours.filter((y) => y.part!.valueProp === "resistance").sort((a, b) => byRef(a.c, b.c))) {
+    for (const x of neighbours.filter((y) => isKind(y.part!, "resistance", "R")).sort((a, b) => byRef(a.c, b.c))) {
       const fb = onNet(x, fbNet)
       if (!fb) continue
       const other = otherPin(x, fb.pin)

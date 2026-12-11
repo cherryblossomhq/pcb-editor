@@ -53,12 +53,23 @@ export function editorToolContext({ projectId, start, signal, looks }: EditorToo
  */
 export async function commitOutcome(outcome: ToolOutcome & { base: Project | null }, signal?: AbortSignal): Promise<boolean> {
   const base = outcome.base
-  // Marked as Sakura's, so its `undo` may take it back.
-  const apply = () => useProjectStore.getState().commit((p) => (p === base ? outcome.project : p), { by: "sakura", label: outcome.summary })
+  // Marked as Sakura's, so its `undo` may take it back. The store finishes the change (`settleEdit`: a made-up net name, a
+  // part's clearance rule, a KiCad sheet's T's), so the project it keeps need not be `outcome.project` itself: whether the
+  // change landed is whether it was made on `base`.
+  let landed = false
+  const apply = () =>
+    useProjectStore.getState().commit(
+      (p) => {
+        if (p !== base) return p
+        landed = true
+        return outcome.project
+      },
+      { by: "sakura", label: outcome.summary },
+    )
   apply()
   // Refused with the project as it was: editing is paused, or was a moment ago. Wait for it, then make the change as meant.
-  if (useProjectStore.getState().project === base && (await editingResumes(PAUSE_WAIT_MS, signal))) apply()
-  if (useProjectStore.getState().project === outcome.project) return true
+  if (!landed && useProjectStore.getState().project === base && (await editingResumes(PAUSE_WAIT_MS, signal))) apply()
+  if (landed) return true
   // Refused, not overtaken: calling again would be refused the same way until the edits already made land.
   const paused = editingPaused(useProjectStore.getState())
   outcome.result = paused ? `Error: ${PAUSED_RESULT}` : "Error: The project changed while this ran, so the change was not applied. Call the tool again."

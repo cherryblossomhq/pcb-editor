@@ -71,6 +71,8 @@ const DRC_RULE: Readonly<Record<string, string>> = {
   outline: "invalid_outline",
   "mask-bridge": "solder_mask_bridge",
   "floating-copper": "track_dangling",
+  "dangling-via": "via_dangling",
+  "dangling-track": "track_dangling",
   length: "length_out_of_range",
   keepout: "items_not_allowed",
   "silk-over-copper": "silk_over_copper",

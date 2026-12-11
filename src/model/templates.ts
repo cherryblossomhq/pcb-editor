@@ -6,6 +6,9 @@ import { registerProjectParts } from "./customParts"
 import EXAMPLE_PARTS from "./examples/parts.json"
 import { M3_HOLES } from "./board"
 import { stitchVias } from "./stitch"
+import { computeConnectivity } from "./connectivity"
+import { pruneDangling } from "./danglingCopper"
+import { analyzePcb } from "./pcb"
 import { findPin, addComponent, addLabel, addTrace, addVia, autoPlacePcb, connectPins, createProject, labelPin, resolvePinSpec } from "./ops"
 import { SCH_GRID } from "./symbols"
 import { tidySchematic } from "./tidy"
@@ -175,7 +178,10 @@ function builder(name: string, description: string): Builder {
         }
       }
       p = autoroute(p, untimed).project
-      return pour ? stitchVias(p, pour).project : p
+      if (pour) p = stitchVias(p, pour).project
+      // A fan-out drawn by hand leads where the router may not start from: its stubs that lead nowhere are taken up (KiCad's DRC calls them dangling).
+      const stitching = new Set(p.vias.filter((v) => v.net).map((v) => `v:${v.id}`))
+      return pruneDangling(p, analyzePcb(p, computeConnectivity(p)), (o) => !stitching.has(o)).project
     },
   }
   return b

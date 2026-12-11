@@ -6,7 +6,7 @@ import { chatTitle, parseChat, serializeChat } from "../src/ai/chatFile"
 import { compactHistory } from "../src/ai/compact"
 import type { ChatMessage } from "../src/ai/managedAi"
 import { autoChoice, chooseModel, maxTokensFor } from "../src/ai/modelChoice"
-import { OMITTED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
+import { OMITTED_ATTACHED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
 import { AUTO_MODEL, DEFAULT_SETTINGS, loadSettings } from "../src/store/settings"
 import type { Entry } from "../src/store/copilotStore"
 
@@ -119,7 +119,8 @@ describe("attachments", () => {
     expect(read.entries[0]).toEqual({ kind: "user", id: 1, text: "", attachments: [{ name: "sketch.png", kind: "image" }, { name: "TPS61023.pdf", kind: "pdf", note: "pages 1 to 3 of 30" }] })
     const files = read.conversation.messages[1].content as { type: string; text: string }[]
     expect(files.map((p) => p.type)).toEqual(["text", "text", "text", "text"])
-    expect(files[2].text).toBe(OMITTED)
+    // A picture the user attached is one look can't take again: the note says to ask for it.
+    expect(files[2].text).toBe(OMITTED_ATTACHED)
     expect(chatTitle(entries)).toBe("sketch.png")
   })
 })

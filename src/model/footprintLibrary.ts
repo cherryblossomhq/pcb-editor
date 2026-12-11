@@ -1,6 +1,7 @@
 import { CONNECTOR_FOOTPRINTS } from "./footprintConnectors"
 import { box, circle, clearOfPads, line, npth, range, rect, smd, tht } from "./footprintKit"
 import { MODULE_FOOTPRINTS } from "./footprintModules"
+import { HEADER_COUNTS } from "./headerSizes"
 import type { FootprintDef, PadDef, Vec2 } from "./types"
 
 // Footprints the footprinter can't generate, drawn from datasheet land patterns.
@@ -243,7 +244,7 @@ const BUILDERS: Record<string, () => FootprintDef> = {
   diode_smb: diodeSmb,
   diode_smc: diodeSmc,
   to220_3_vertical: to220Vertical,
-  ...Object.fromEntries([2, 3, 4, 5, 6, 8, 10].map((n) => [`pin_header_1x${n}`, () => pinHeader(n)])),
+  ...Object.fromEntries(HEADER_COUNTS.map((n) => [`pin_header_1x${n}`, () => pinHeader(n)])),
   ...CONNECTOR_FOOTPRINTS,
   ...MODULE_FOOTPRINTS,
 }

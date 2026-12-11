@@ -70,6 +70,18 @@ describe("lists of calls", () => {
     expect(none.project).toBe(start)
   })
 
+  it("rename several nets at once", async () => {
+    const parts = (await run(createProject("p", ""), "add_component", { parts: ["R1", "R2", "R3"].map((ref) => ({ part_id: "resistor", ref })) })).project
+    const wired = (await run(parts, "connect", { connections: [{ pins: ["R1.2", "R2.1"], net_name: "NET1" }, { pins: ["R2.2", "R3.1"], net_name: "NET2" }] })).project
+    const renamed = await run(wired, "edit_net", { nets: [{ net: "NET1", rename_to: "FB" }, { net: "NET2", rename_to: "SW" }, { net: "NET9", rename_to: "X" }] })
+    expect(renamed.isError, renamed.result).toBe(false)
+    expect(renamed.result).toMatch(/^2 of 3 done/)
+    expect(renamed.result).toMatch(/3\. Not done \(NET9\): No net is called NET9/)
+    const names = getConnectivity(renamed.project).nets.filter((n) => n.named).map((n) => n.name)
+    expect(names).toEqual(expect.arrayContaining(["FB", "SW"]))
+    expect(names).not.toContain("NET1")
+  })
+
   it("delete and change several parts at once", async () => {
     const start = (await run(createProject("p", ""), "add_component", { parts: ["R1", "R2", "R3"].map((ref) => ({ part_id: "resistor", ref })) })).project
     const changed = await run(start, "update_component", { parts: [{ ref: "R1", props: { resistance: "10k" } }, { ref: "R2", new_ref: "R7" }] })
@@ -216,6 +228,14 @@ describe("create_part from a supplier record that numbers its pins", () => {
     expect(sata.project.parts!.at(-1)!.category).toBe("Connectors")
   })
 
+  it("builds a power inductor whose record has no description as a passive, by its package's name", async () => {
+    const pads = ["1", "2"].map((n, i) => ({ number: n, shape: "rect" as const, x: i * 3.2 - 1.6, y: 0, width: 1.6, height: 3.5, layer: "top" as const }))
+    const inductor = record({ lcsc: "C279948", mpn: "SWPA4030S2R2NT", manufacturer: "Sunlord", package: "IND-SMD_L4.0-W4.0", description: null, land: { from: "C279948", silk: [], pads } })
+    const out = await run(createProject("p", ""), "create_part", { lcsc: "C279948" }, from(inductor))
+    expect(out.isError, out.result).toBe(false)
+    expect(out.project.parts!.at(-1)!.category).toBe("Passives")
+  })
+
   it("still refuses a chip with no named pins", async () => {
     const out = await run(createProject("p", ""), "create_part", { lcsc: "C3205340" }, from(record({ description: "USB to UART bridge", mpn: "CH9102X" })))
     expect(out.isError).toBe(true)
@@ -238,5 +258,21 @@ describe("create_part from the datasheet", () => {
     })
     expect(out.isError, out.result).toBe(false)
     expect(out.project.parts!.at(-1)!.description).toBe("TPS7A02")
+  })
+})
+
+describe("net names that read as parts", () => {
+  it("are refused from connect and edit_net, as a designator or a designator's shape, and nothing else is", async () => {
+    const start = (await run(createProject("p", ""), "add_component", { parts: ["R1", "R2", "R3"].map((ref) => ({ part_id: "resistor", ref })) })).project
+    const asPart = await run(start, "connect", { pins: ["R1.2", "R2.1"], net_name: "R16" })
+    expect(asPart.isError).toBe(true)
+    expect(asPart.result).toMatch(/"R16" reads as a part's designator/)
+    expect(asPart.project).toBe(start)
+    // A data bus's D0 and a mains phase's L1 are signals, not parts.
+    const bus = await run(start, "connect", { connections: [{ pins: ["R1.2", "R2.1"], net_name: "D0" }, { pins: ["R2.2", "R3.1"], net_name: "L1" }] })
+    expect(bus.isError, bus.result).toBe(false)
+    expect(bus.result).toMatch(/^All 2 done/)
+    const renamed = await run(bus.project, "edit_net", { net: "D0", rename_to: "r3" })
+    expect(renamed.result).toMatch(/"r3" reads as the part R3/)
   })
 })

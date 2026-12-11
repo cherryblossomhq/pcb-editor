@@ -1,4 +1,5 @@
 import { DESIGN_GUIDE, EDITOR_GUIDE, LOOKING_GUIDE } from "../../src/ai/designGuide"
+import { TOPIC_NAMES, TOPICS } from "../../src/ai/topicGuides"
 import type { JsonSchema, ToolSpec } from "../../src/ai/toolKit"
 import { TOOL_SPECS } from "../../src/ai/tools"
 import { WEB_TOOL_NAMES } from "../../src/ai/webTools"
@@ -22,6 +23,8 @@ const LEFT_OUT = new Set([
   // The user's editor only: the sheet it shows, and its undo stack.
   "show_sheet",
   "undo",
+  // This server's own `read_guide` gives the topic guides Sakura's reads, and the general guides besides.
+  "read_guide",
   // Supplier and parts-database lookups, which need the hosted app.
   "find_part",
   "get_part_data",
@@ -67,11 +70,15 @@ function tool(name: string, description: string, inputSchema: McpTool["inputSche
   }
 }
 
-/** The guides `read_guide` gives, by topic: the same words Sakura's prompt is made of. */
+/**
+ * The guides `read_guide` gives, by topic: the same words Sakura's prompt is made of, then the topic guides
+ * (`src/ai/topicGuides.ts`), what one kind of circuit or board needs, which Sakura reads with its own `read_guide`.
+ */
 export const GUIDES: Record<string, { about: string; text: string }> = {
   design: { about: "how designs, parts, nets, blocks and the schematic work here, and the standard a schematic is held to", text: DESIGN_GUIDE },
   looking: { about: "how to use look, and what its pictures and numbers show", text: LOOKING_GUIDE },
   editor: { about: "the editor the user sees: where things are and how to do them by hand", text: EDITOR_GUIDE },
+  ...Object.fromEntries(TOPIC_NAMES.map((name) => [name, { about: TOPICS[name].summary, text: TOPICS[name].text }])),
 }
 
 /** What `export_files` makes, as the Export dialog names them. */
@@ -91,7 +98,7 @@ export type ExportFormat = keyof typeof EXPORT_FORMATS
 const OWN_TOOLS: McpTool[] = [
   tool(
     "read_guide",
-    `Read Cherry Blossom's design guide before designing, laying out, routing or reviewing: the rules Sakura, its copilot, follows. topic: ${Object.entries(GUIDES)
+    `Read Cherry Blossom's design guide before designing, laying out, routing or reviewing: the rules Sakura, its copilot, follows. A topic guide (${TOPIC_NAMES.join(", ")}) holds what one kind of circuit or board needs: read it before you design or lay one out (layout_pcb, create_part and add_component name the ones a design's parts call for). topic: ${Object.entries(GUIDES)
       .map(([k, g]) => `${k} (${g.about})`)
       .join("; ")}. Default design.`,
     { type: "object", properties: { topic: { type: "string", enum: Object.keys(GUIDES), description: "Which guide. Default design." } } },

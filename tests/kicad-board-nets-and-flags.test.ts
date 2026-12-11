@@ -601,11 +601,12 @@ describe("X15: a net tie is not a short", () => {
   const shorts = (p: Project) => analysis(p).violations.filter((v) => v.kind === "short")
   it("copper of A that enters the tie's pad of A, and so touches its overlap with B, is no short; without the tie it is", () => {
     const enters = (flags: string) => imported(tie(flags, [seg("4 5", "10 5", "(net 1)")])).project
-    expect(shorts(enters(""))).toHaveLength(1)
+    // Without the tie its two pads, which overlap on A and B, are a short of their own (KiCad's shorting_items between a footprint's pads).
+    expect(shorts(enters("")).map((v) => v.message)).toEqual(["Short between A, B (NT1.2 touches a trace)", "Short between A, B (NT1.1 touches NT1.2)"])
     expect(shorts(enters('(net_tie_pad_groups "1, 2")'))).toEqual([])
   })
   it("but copper of A that goes on onto the tie's pad of B is a short again, tie or not: only the tie's own copper is excused", () => {
-    expect(shorts(without)).toHaveLength(1)
+    expect(shorts(without)).toHaveLength(2)
     expect(shorts(withTie)).toHaveLength(1)
   })
   it("a short that the tie does not explain is still one: a third net on the pad", () => {
@@ -795,15 +796,17 @@ describe("M1: copper nets follow a net the schematic renames", () => {
     expect(followed.traces.find((t) => t.points[0].x === 7)!.net).toBe("GND")
   })
   it("and after autoroute nothing is unrouted or short, with the follow and with Tidy's renameNets", () => {
+    // Only the board's own stub from R1.1 to (3, 9), which leads nowhere: KiCad's track_dangling.
+    const stub = (p: Project) => analysis(p).violations.map((v) => [v.kind, v.at])
     const viaFollow = autoroute(followNetRenames(base, swapped)).project
-    expect(analysis(viaFollow).violations).toEqual([])
+    expect(stub(viaFollow)).toEqual([["dangling-track", { x: 3, y: -9 }]])
     expect(analysis(viaFollow).ratsnest).toEqual([])
     const renamed = renameNets(swapped, { A: "GND", GND: "A" })
     // renameNets moves the copper names with the pours and widths; the labels were swapped by the caller, as Tidy does
     expect(renamed.traces.find((t) => t.points[0].x === 7)!.net).toBe("GND")
     expect(shorts(renamed)).toEqual([])
     const viaTidy = autoroute(renamed).project
-    expect(analysis(viaTidy).violations).toEqual([])
+    expect(stub(viaTidy)).toEqual([["dangling-track", { x: 3, y: -9 }]])
     expect(analysis(viaTidy).ratsnest).toEqual([])
   })
   it("through the store, a label edit renames the copper, and the follow does not apply an edit twice", () => {

@@ -100,7 +100,9 @@ async function dispatch(host: CallHost, name: string, input: Record<string, unkn
 }
 
 function readGuide(input: Record<string, unknown>): McpToolResult {
-  const topic = typeof input.topic === "string" && input.topic ? input.topic : "design"
+  // `guide` is what Sakura's own read_guide calls it, which the design guide's words may lead an assistant to send.
+  const asked = input.topic ?? input.guide
+  const topic = typeof asked === "string" && asked ? asked : "design"
   const guide = Object.hasOwn(GUIDES, topic) ? GUIDES[topic] : null
   if (!guide) return failure(`topic is one of ${Object.keys(GUIDES).join(", ")}.`)
   return text(guide.text)

@@ -155,9 +155,14 @@ export interface DrcViolation {
     | "placement-area"
     | "silk-over-copper"
     | "pour-split"
+    | "dangling-via"
+    | "dangling-track"
   message: string
   at: Vec2
-  /** The items the check is about, where it says (`c:<part>`, `pad:<part>:<index>`, `z:<zone>`): what a check the user dismissed in KiCad is matched by (`boardCheckDismissed`). */
+  /**
+   * The items the check is about, where it says (`c:<part>`, `pad:<part>:<index>`, `z:<zone>`, a trace `t:<id>`, a via `v:<id>`): what a check the user
+   * dismissed in KiCad is matched by (`boardCheckDismissed`), and the traces and vias `run_checks` names by id.
+   */
   items?: string[]
 }
 
@@ -1329,6 +1334,11 @@ export function analyzePcb(
     }
     return it.kind === "segment" ? "a trace" : it.kind === "via" ? "a via" : "a pour"
   }
+  /** The traces and vias a finding is about (`t:<id>`, `v:<id>`), which `run_checks` names so they can be cleared by id. */
+  const copperIds = (...its: CopperItem[]) => {
+    const ids = its.flatMap((it) => (it.kind === "segment" ? [`t:${it.traceId}`] : it.kind === "via" ? [`v:${it.viaId}`] : []))
+    return ids.length ? { items: ids } : {}
+  }
   // On a project from KiCad, the net each item says it is on: a pad's, and a track's or via's from the file, null for one the file put on no net (`noNet`);
   // undefined for copper drawn here, which is of whatever it touches.
   const noNetTraces = new Set(project.traces.filter((t) => t.noNet).map((t) => t.id))
@@ -1336,14 +1346,39 @@ export function analyzePcb(
   const ownNet = (it: CopperItem): string | null | undefined =>
     it.kind === "pad" ? (it.netId ?? null) : it.kind === "segment" ? (noNetTraces.has(it.traceId) ? null : (it.netId ?? undefined)) : it.kind === "via" ? (noNetVias.has(it.viaId) ? null : (it.netId ?? undefined)) : undefined
   const shorted = new Set<number>()
+  // Two pads of one part on different nets whose copper touches are a short all the same (KiCad's `shorting_items` tests a footprint's own pads, but for
+  // a net tie's). The connectivity never joins them, so nothing said so: KiCad reported a capacitor whose two pads touched on a board every check here passed.
+  const padNetKey = (it: Extract<CopperItem, { kind: "pad" }>) => {
+    if (it.netId) return `n:${it.netId}`
+    const lone = it.pad.pin ? loneOf.get(it.pad.componentId)?.[it.pad.pin] : undefined
+    return lone ? `l:${lone}` : null
+  }
+  const padShorts = new Set<string>()
+  const ownPadShort = (x: Extract<CopperItem, { kind: "pad" }>, y: Extract<CopperItem, { kind: "pad" }>) => {
+    if (x.pad.componentId === BOARD_OWNER || isNpthItem(x) || isNpthItem(y)) return
+    const a = padNetKey(x)
+    const c = padNetKey(y)
+    if (!a || !c || a === c || !boxesOverlap(x.box, y.box)) return
+    const px = x.id.split("@")[0]
+    const py = y.id.split("@")[0]
+    const key = px < py ? `${px}|${py}` : `${py}|${px}`
+    if (padShorts.has(key) || itemDistance(x, y, TOUCH) > 1e-6 || (ties && tieExempt(ties, x, y))) return
+    padShorts.add(key)
+    const at = nearestPointOf(y, itemCenter(x))
+    const names = [a, c].map((k) => (k.startsWith("n:") ? (nameOfNet(k.slice(2)) ?? k.slice(2)) : k.slice(2))).sort()
+    push({ severity: "error", kind: "short", message: `Short between ${names.join(", ")} (${describe(x)} touches ${describe(y)})`, at: { x: at.x, y: at.y }, items: [px, py] })
+  }
   forOverlappingPairs(items, clearance, (i, j) => {
     const x = items[i]
     const y = items[j]
     if (x.kind === "zone" || y.kind === "zone") return
     if (!shareLayer(x, y)) return
-    // The pads of a part are its maker's land pattern, not checked against each other (KiCad 10 reports none on the boards measured either: a solder
-    // jumper's two pads 0.25 mm apart under a 0.28 mm class pass there). Their holes are checked against them below, on a project from KiCad.
-    if (x.kind === "pad" && y.kind === "pad" && x.pad.componentId === y.pad.componentId) return
+    // The pads of a part are its maker's land pattern, not checked against each other for clearance (KiCad 10 reports none on the boards measured either:
+    // a solder jumper's two pads 0.25 mm apart under a 0.28 mm class pass there), only for a short. Their holes are checked against them below, on a project from KiCad.
+    if (x.kind === "pad" && y.kind === "pad" && x.pad.componentId === y.pad.componentId) {
+      ownPadShort(x, y)
+      return
+    }
     // Hole-to-hole spacing is a drill rule, not a copper clearance. On a project from KiCad a hole with no copper is held to the board's hole clearance below.
     const holeX = isNpthItem(x)
     const holeY = isNpthItem(y)
@@ -1361,7 +1396,7 @@ export function analyzePcb(
         const [netted, bare] = a ? [x, y] : [y, x]
         const at = nearestPointOf(bare, itemCenter(netted))
         const names = [nameOfNet(a) ?? a, nameOfNet(c) ?? c].sort()
-        push({ severity: "error", kind: "short", message: a && c ? `Short between ${names.join(", ")} (${describe(x)} touches ${describe(y)})` : `Short between ${nameOfNet(ownNet(netted)) ?? "a net"} and ${describe(bare)}, which has no net`, at: { x: at.x, y: at.y } })
+        push({ severity: "error", kind: "short", message: a && c ? `Short between ${names.join(", ")} (${describe(x)} touches ${describe(y)})` : `Short between ${nameOfNet(ownNet(netted)) ?? "a net"} and ${describe(bare)}, which has no net`, at: { x: at.x, y: at.y }, ...copperIds(x, y) })
       }
     }
     if (ri === rj) return
@@ -1406,6 +1441,7 @@ export function analyzePcb(
         kind: "clearance",
         message: `${holeX || holeY ? "Hole clearance" : "Clearance"} ${shortOf(d, need)} mm < ${need} mm between ${describe(x)} and ${describe(y)}`,
         at,
+        ...copperIds(x, y),
       },
       holeX || holeY ? "hole_clearance" : undefined,
     )
@@ -1548,6 +1584,7 @@ export function analyzePcb(
   }
 
   manufacturability(project, items, find, push, kicad)
+  if (project.traces.length || project.vias.length) danglingCopper(sch, items, find, islandNet, fillNet, unfilled, push)
 
   return {
     items,
@@ -1898,6 +1935,7 @@ function manufacturability(
       kind: "trace-width",
       message: `Trace ${mm(t.width)} is narrower than the ${mm(rules.minTraceWidth)} minimum`,
       at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      items: [`t:${t.id}`],
     })
   }
 
@@ -1914,7 +1952,7 @@ function manufacturability(
     // KiCad's `via_min_size` (a micro via's own minimum is the board's `uvia_min_size`): a via narrower than the rule's minimum diameter (the rules are absent on a board drawn here)
     const minDiameter = micro ? rules.minMicroVia?.diameter : rules.minViaDiameter
     if (minDiameter !== undefined && v.diameter < minDiameter - eps) {
-      push({ severity: "error", kind: "via-size", message: `${micro ? "Micro via" : "Via"} diameter ${mm(v.diameter)} is below the ${mm(minDiameter)} minimum`, at: { x: v.x, y: v.y } })
+      push({ severity: "error", kind: "via-size", message: `${micro ? "Micro via" : "Via"} diameter ${mm(v.diameter)} is below the ${mm(minDiameter)} minimum`, at: { x: v.x, y: v.y }, items: [`v:${v.id}`] })
     }
     // A micro via is burned by a laser, so the through hole minimum is not its rule: it has the board's micro via minimum, where it has one (`DRCE_MICROVIA_DRILL_OUT_OF_RANGE`).
     const minDrillHere = micro ? rules.minMicroVia?.drill : minViaDrill
@@ -1999,6 +2037,7 @@ function manufacturability(
       kind: "edge-clearance",
       message: d < 0 ? `${what} crosses the board edge` : `${what} is ${mm(d)} from the board edge, closer than ${mm(rules.edgeClearance)}`,
       at,
+      ...(it.kind === "segment" ? { items: [`t:${it.traceId}`] } : it.kind === "via" ? { items: [`v:${it.viaId}`] } : {}),
     })
   }
 
@@ -2066,8 +2105,217 @@ function manufacturability(
         kind: "floating-copper",
         message: it.kind === "via" ? "Via isn't connected to anything" : "Trace isn't connected to anything",
         at: it.kind === "via" ? it.at : { x: (it.a.x + it.b.x) / 2, y: (it.a.y + it.b.y) / 2 },
+        items: [it.kind === "via" ? `v:${it.viaId}` : `t:${it.traceId}`],
       },
       it.kind === "via" ? "via_dangling" : "track_dangling",
     )
   })
+}
+
+// ---------- Dangling copper ----------
+
+/** What touches one trace: indexes into the analysis's items, none of them the trace's own segments but in `ends`. */
+export interface TraceTouch {
+  traceId: string
+  /** Its two ends, its first point and its last. */
+  at: [Vec2, Vec2]
+  /** The items that touch each end (a segment of the trace's own that is not next to that end included). */
+  ends: [number[], number[]]
+  /** Each segment, by its index: its own item and every item but the trace's own that touches it. */
+  segs: { item: number; touch: number[] }[]
+  /** Its first segment. */
+  item: number
+}
+
+/** What touches one via: each item (none of the via's own) with the copper layers it meets the via on. */
+export interface ViaTouch {
+  viaId: string
+  at: Vec2
+  touch: Map<number, CopperLayer[]>
+  /** The via's own items. */
+  own: number[]
+}
+
+export interface CopperTouches {
+  traces: Map<string, TraceTouch>
+  vias: Map<string, ViaTouch>
+}
+
+const dot = (p: Vec2, half: number): ShapeCopper => ({ edges: [[p, p]], half, fill: [] })
+
+/** Whether copper this wide round a point (a track's end) meets an item. */
+export function endMeets(p: Vec2, half: number, y: CopperItem): boolean {
+  if (y.kind === "zone") return y.contains(p) || copperMeetsFill(dot(p, half), { minX: p.x - half, minY: p.y - half, maxX: p.x + half, maxY: p.y + half }, y.polygon, y.contains)
+  if (y.kind === "segment") return pointTrackDistance(p, y) <= half + y.width / 2 + 1e-6
+  if (y.kind === "via") return dist(p, y.at) <= half + y.diameter / 2 + 1e-6
+  if (y.kind === "pad") return pointPadDistance(p, y.pad) <= half + 1e-6
+  return shapeShapeDistance(dot(p, half), itemCopper(y), TOUCH) <= 1e-6
+}
+
+/** Whether two items' copper meets (a fill by its polygon); they are taken to share a layer. */
+export function copperMeets(x: CopperItem, y: CopperItem): boolean {
+  if (x.kind === "zone" && y.kind === "zone") return fillsOverlap(x, y)
+  if (y.kind === "zone") return y.contains(itemCenter(x)) || copperMeetsFill(itemCopper(x), x.box, y.polygon, y.contains)
+  if (x.kind === "zone") return copperMeets(y, x)
+  return itemDistance(x, y, TOUCH) <= 1e-6
+}
+
+/**
+ * What of its own net touches each trace's ends and each via, and on which layers (KiCad's `CONNECTIVITY_DATA::TestTrackEndpointDangling`, which its
+ * `track_dangling` and `via_dangling` are). Copper of its net is copper of its island, or of another island of the same net (a track's end over a fill's
+ * edge, which the island reaches another way); an item that says another net is not.
+ */
+function copperTouchesOf(items: CopperItem[], root: (i: number) => number, islandNet: Map<number, string | null>, fillNet: Map<string, string | null>): CopperTouches {
+  const traces = new Map<string, TraceTouch>()
+  const vias = new Map<string, ViaTouch>()
+  const last = new Map<string, number>()
+  items.forEach((it) => {
+    if (it.kind === "segment") last.set(it.traceId, Math.max(last.get(it.traceId) ?? 0, it.index))
+  })
+  items.forEach((it, i) => {
+    if (it.kind === "segment") {
+      let t = traces.get(it.traceId)
+      if (!t) traces.set(it.traceId, (t = { traceId: it.traceId, at: [it.a, it.b], ends: [[], []], segs: [], item: i }))
+      t.segs[it.index] = { item: i, touch: [] }
+      if (it.index === 0) {
+        t.at[0] = it.a
+        t.item = i
+      }
+      if (it.index === last.get(it.traceId)) t.at[1] = it.b
+    } else if (it.kind === "via") {
+      const v = vias.get(it.viaId)
+      if (v) v.own.push(i)
+      else vias.set(it.viaId, { viaId: it.viaId, at: it.at, touch: new Map(), own: [i] })
+    }
+  })
+  if (!traces.size && !vias.size) return { traces, vias }
+  const stated = (it: CopperItem): string | null | undefined => (it.kind === "zone" ? (fillNet.get(it.id) ?? null) : it.kind === "pad" ? (it.netId ?? null) : it.netId)
+  const kin = (i: number, j: number) => {
+    const a = stated(items[i])
+    const b = stated(items[j])
+    if (a && b && a !== b) return false
+    const ri = root(i)
+    const rj = root(j)
+    if (ri === rj) return true
+    const n = islandNet.get(ri)
+    return !!n && n !== "short" && n === islandNet.get(rj)
+  }
+  const atEnds = (s: Extract<CopperItem, { kind: "segment" }>, o: number) => {
+    const t = traces.get(s.traceId)!
+    const y = items[o]
+    if (s.index === 0 && endMeets(s.a, s.width / 2, y)) t.ends[0].push(o)
+    if (s.index === last.get(s.traceId) && endMeets(s.b, s.width / 2, y)) t.ends[1].push(o)
+  }
+  const note = (s: number, o: number) => {
+    const x = items[s]
+    if (x.kind === "segment") {
+      traces.get(x.traceId)!.segs[x.index].touch.push(o)
+      atEnds(x, o)
+    } else if (x.kind === "via") {
+      const v = vias.get(x.viaId)!
+      const layers = x.layers.filter((l) => items[o].layers.includes(l))
+      const had = v.touch.get(o)
+      v.touch.set(o, had ? [...new Set([...had, ...layers])] : layers)
+    }
+  }
+  forOverlappingPairs(items, 0, (i, j) => {
+    const x = items[i]
+    const y = items[j]
+    if (x.kind !== "segment" && x.kind !== "via" && y.kind !== "segment" && y.kind !== "via") return
+    if (!shareLayer(x, y) || !boxesOverlap(x.box, y.box)) return
+    if (isNpthItem(x) || isNpthItem(y)) return
+    if ((x.kind === "shape" && !x.conducts) || (y.kind === "shape" && !y.conducts)) return
+    if (x.kind === "via" && y.kind === "via" && x.viaId === y.viaId) return
+    if (!kin(i, j)) return
+    // A trace's own segments: one that is not next to an end counts for that end (a trace that turns back onto itself).
+    if (x.kind === "segment" && y.kind === "segment" && x.traceId === y.traceId) {
+      if (Math.abs(x.index - y.index) < 2) return
+      atEnds(x, j)
+      atEnds(y, i)
+      return
+    }
+    if (!copperMeets(x, y)) return
+    note(i, j)
+    note(j, i)
+  })
+  return { traces, vias }
+}
+
+/** What touches each trace's ends and each via in an analysis (see `copperTouchesOf`): what `clear_routing` prunes copper it left dangling by. */
+export function copperTouches(analysis: PcbAnalysis): CopperTouches {
+  const fillNet = new Map(analysis.zoneFills.flatMap((f) => f.polygons.map((_, i) => [`zone:${f.zoneId}:${i}`, f.netId] as const)))
+  return copperTouchesOf(analysis.items, (i) => analysis.island.get(analysis.items[i].id) ?? -1 - i, analysis.islandNet, fillNet)
+}
+
+/**
+ * How many items touch each end of a trace as KiCad counts them: a track that touches both ends counts for the end nearer one of its own (a short
+ * track whose two ends lie on another track is still loose at one, as kicad-cli 10 reports); a pad, via, fill or drawing counts for both (a track
+ * inside a pad or a via, which kicad-cli 10 does not report).
+ */
+function endCounts(items: CopperItem[], t: TraceTouch): [number, number] {
+  const both = new Set(t.ends[0].filter((i) => t.ends[1].includes(i)))
+  let c0 = new Set(t.ends[0]).size - both.size
+  let c1 = new Set(t.ends[1]).size - both.size
+  for (const i of both) {
+    const y = items[i]
+    if (y.kind !== "segment") {
+      c0++
+      c1++
+      continue
+    }
+    const d = (p: Vec2) => Math.min(dist(y.a, p), dist(y.b, p))
+    if (d(t.at[0]) < d(t.at[1])) c0++
+    else c1++
+  }
+  return [c0, c1]
+}
+
+/**
+ * Dangling copper (KiCad's `via_dangling` and `track_dangling`, warnings by default): a via that copper of its net (tracks, pads, fills) reaches on fewer
+ * than two of its layers, and a trace whose end touches nothing of its net. Only copper that reaches a pad or a fill: copper that reaches neither is
+ * `floating-copper`. Nets whose pours are still being filled wait for the fill. Users brought KiCad boards Sakura had edited back with these from
+ * KiCad's DRC, after `run_checks` had said every check passed (December 2026).
+ */
+function danglingCopper(
+  sch: SchematicConnectivity,
+  items: CopperItem[],
+  find: (i: number) => number,
+  islandNet: Map<number, string | null>,
+  fillNet: Map<string, string | null>,
+  waiting: Set<string>,
+  push: (v: Omit<DrcViolation, "id">, rule?: string) => void,
+) {
+  const anchored = new Set<number>()
+  items.forEach((it, i) => {
+    if (it.kind === "pad" || it.kind === "zone") anchored.add(find(i))
+  })
+  const names = new Map(sch.nets.map((n) => [n.id, n.name]))
+  const netText = (i: number) => {
+    const id = islandNet.get(find(i))
+    const it = items[i]
+    const own = it.kind === "segment" || it.kind === "via" ? it.netId : null
+    const name = names.get(id && id !== "short" ? id : (own ?? ""))
+    return name ? ` on ${name}` : ""
+  }
+  const skip = (i: number) => {
+    const net = islandNet.get(find(i))
+    return !anchored.has(find(i)) || (!!net && waiting.has(net))
+  }
+  const touches = copperTouchesOf(items, find, islandNet, fillNet)
+  for (const t of touches.traces.values()) {
+    if (skip(t.item)) continue
+    const [c0, c1] = endCounts(items, t)
+    if (c0 && c1) continue
+    const at = c0 ? t.at[1] : t.at[0]
+    const one = c0 > 0 || c1 > 0
+    push({ severity: "warning", kind: "dangling-track", message: `${one ? "Trace end" : "Both ends of a trace"}${netText(t.item)} ${one ? "touches" : "touch"} nothing (dangling)`, at: { x: at.x, y: at.y }, items: [`t:${t.traceId}`] }, "track_dangling")
+  }
+  for (const v of touches.vias.values()) {
+    if (skip(v.own[0])) continue
+    const layers = new Set<CopperLayer>()
+    for (const [o, ls] of v.touch) if (items[o].kind !== "via") for (const l of ls) layers.add(l)
+    if (layers.size >= 2) continue
+    const only = [...layers][0]
+    push({ severity: "warning", kind: "dangling-via", message: `Via${netText(v.own[0])} is connected on ${only ? `${only} only` : "no layer"} (dangling)`, at: { x: v.at.x, y: v.at.y }, items: [`v:${v.viaId}`] }, "via_dangling")
+  }
 }

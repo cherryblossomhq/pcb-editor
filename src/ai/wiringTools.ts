@@ -4,7 +4,7 @@ import { bareName, pinKey, type SchematicConnectivity } from "../model/connectiv
 import { powerNetName, schematicBounds, schematicPins } from "../model/instances"
 import { findPart } from "../model/library"
 import { pinText, schematicEditProblems } from "../model/merges"
-import { findNet, isMadeUpName, renameNet, renameTargetProblem, setNetStyle } from "../model/netEdit"
+import { designatorLikeName, findNet, isMadeUpName, renameNet, renameTargetProblem, setNetStyle } from "../model/netEdit"
 import { addLabel, addWire } from "../model/ops"
 import type { NetStyle, Project, Rotation, Vec2 } from "../model/types"
 import { getConnectivity } from "../store/analysis"
@@ -300,6 +300,8 @@ export function editNetTool(connect: ConnectRunner): ToolSpec {
       const renameTo = typeof input.rename_to === "string" ? input.rename_to.trim() : undefined
       const drawAs = input.draw_as as NetStyle | "auto" | undefined
       if (renameTo === undefined && drawAs === undefined) return fail(project, "Give rename_to, draw_as or both.")
+      const like = renameTo ? designatorLikeName(project, renameTo) : null
+      if (like) return fail(project, `Not renamed: ${like}`)
       const conn = getConnectivity(project)
       const net = findNet(conn, asked)
       if (!net) {

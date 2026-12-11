@@ -1,3 +1,4 @@
+import { DUAL_HEADER_ROWS, HEADER_COUNTS } from "./headerSizes"
 import { connector, dualHeader, header, numbered, passive } from "./partKit"
 import { makeBoxSymbol } from "./symbols"
 import type { PartDef } from "./types"
@@ -58,11 +59,17 @@ const jst = (series: "PH" | "XH", n: number): PartDef =>
   })
 
 export const CONNECTOR_PARTS: PartDef[] = [
-  ...[2, 3, 4, 5, 6, 8, 10].map((n) => header(n)),
-  ...[2, 3, 4, 5, 6, 8, 10].map((n) => header(n, true)),
-  dualHeader(3, { name: "ISP Header 2x3", description: "2.54 mm 2x3 header, the AVR in-system programming connector", keywords: ["isp", "icsp", "avr", "programming"] }),
-  dualHeader(5),
-  dualHeader(20, { name: "Pin Header 2x20", description: "2.54 mm 2x20 header, the Raspberry Pi GPIO connector", keywords: ["raspberry pi", "gpio", "hat"] }),
+  ...HEADER_COUNTS.map((n) => header(n)),
+  ...HEADER_COUNTS.map((n) => header(n, true)),
+  ...DUAL_HEADER_ROWS.map((n) =>
+    n === 3
+      ? dualHeader(3, { name: "ISP Header 2x3", description: "2.54 mm 2x3 header, the AVR in-system programming connector", keywords: ["isp", "icsp", "avr", "programming"] })
+      : n === 20
+        ? dualHeader(20, { name: "Pin Header 2x20", description: "2.54 mm 2x20 header, the Raspberry Pi GPIO connector", keywords: ["raspberry pi", "gpio", "hat"] })
+        : n === 5 || n === 10
+          ? dualHeader(n, { keywords: [`idc-${2 * n}`, "ribbon"] })
+          : dualHeader(n),
+  ),
   dipSocket(8),
   dipSocket(14),
   dipSocket(16),

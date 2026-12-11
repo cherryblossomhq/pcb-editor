@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { useScopeStorageOnce, type Scope } from "../../src/model/scope"
 import { callTool, type CallHost, type McpToolResult } from "../mcp/calls"
 import { MCP_TOOLS } from "../mcp/tools"
+import { TOPIC_NAMES, TOPICS } from "../../src/ai/topicGuides"
 import { ProjectFolder } from "../main/projects"
 
 useScopeStorageOnce(() => new AsyncLocalStorage<Scope>())
@@ -47,9 +48,19 @@ describe("the tools an assistant gets", () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
-  test("reads the design guide", async () => {
+  test("reads the design guide, and the topic guides Sakura reads", async () => {
     expect(textOf(await call("read_guide"))).toMatch(/How designs work here/)
     expect((await call("read_guide", { topic: "nope" })).isError).toBe(true)
+    expect(textOf(await call("read_guide", { topic: "mains-and-relays" }))).toBe(TOPICS["mains-and-relays"].text)
+    expect(textOf(await call("read_guide", { guide: "power" }))).toBe(TOPICS.power.text)
+    const readGuide = MCP_TOOLS.find((t) => t.name === "read_guide")!
+    expect(readGuide.inputSchema.properties?.topic).toMatchObject({ enum: expect.arrayContaining(["design", ...TOPIC_NAMES]) })
+  })
+
+  test("lists the hand copper tools", () => {
+    const tools = new Map(MCP_TOOLS.map((t) => [t.name, t]))
+    expect(tools.get("place_vias")!.annotations.readOnlyHint).toBe(false)
+    expect(tools.get("move_via")!.inputSchema.required).toEqual(["project_id", "id"])
   })
 
   test("builds a board on a project in the folder, saving each edit to its file", async () => {

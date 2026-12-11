@@ -150,11 +150,33 @@ export function getFootprint(name: string): FootprintDef {
 /** The library the footprints of a project drawn in the editor are written under in a KiCad board (`CherryBlossom:0603`). */
 export const FOOTPRINT_LIBRARY = "CherryBlossom"
 
+/**
+ * The string the footprinter is given for a name. It draws a radial electrolytic's pads 2 mm across whatever the pitch, so at a 2 mm pitch
+ * (`electrolytic_d5mm_p2mm`, the library's own) the two pads touched: a short between the capacitor's terminals on every board that had one,
+ * which KiCad's DRC reported and the editor's checks did not. A pitch that leaves less than 0.4 mm between those pads, and a name that sets no
+ * pad or hole of its own, takes KiCad's CP_Radial land instead: 1.6 mm pads on a 0.8 mm drill from a 2 mm pitch, smaller below.
+ */
+function footprinterString(name: string): string {
+  if (!/^electrolytic/i.test(name) || /_(od|id)[\d.]/i.test(name)) return name
+  let params: Record<string, unknown>
+  try {
+    params = fp.string(name).json() as unknown as Record<string, unknown>
+  } catch {
+    return name
+  }
+  const p = Number(params.p)
+  const od = Number(params.od)
+  if (!(p > 0) || !(od > 0) || p - od >= 0.4) return name
+  const pad = p >= 2 ? 1.6 : round(p * 0.8, 2)
+  const drill = p >= 2 ? 0.8 : round(pad / 2, 2)
+  return `${name}_id${drill}mm_od${pad}mm`
+}
+
 /** A footprint made by the footprinter from its string; one with no pad when the string is not a footprint. */
 function footprinterFootprint(name: string): FootprintDef {
   let elements: CjElement[] = []
   try {
-    elements = fp.string(name).circuitJson() as unknown as CjElement[]
+    elements = fp.string(footprinterString(name)).circuitJson() as unknown as CjElement[]
   } catch {
     elements = []
   }

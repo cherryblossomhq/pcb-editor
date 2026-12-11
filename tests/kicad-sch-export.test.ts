@@ -101,17 +101,21 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0,
  * text, stored with no layer, is read onto the silkscreen as a file's is, so the same holds for them, and their Circuit JSON writes it as before.
  * Since the router's search weighs its distance to the target 1.25 times (`HEURISTIC_WEIGHT`, November 25 2026), every shipped example is routed
  * along other paths, so the Circuit JSON of each, which carries its traces, changed; nothing else did.
+ * Since the checks report dangling vias and track ends and shorts between a part's own pads (December 2026), the electrolytic capacitor's
+ * 2 mm pitch land has 1.6 mm pads (its 2 mm ones touched, a short in blinker and its frozen copy, whose Circuit JSON carries the pads),
+ * esp32-robot is built without the fan-out stubs its router left unused (its Circuit JSON), and the frozen esp32-robot, which keeps them,
+ * has them counted in get_design's checks.
  */
 const BEFORE: Record<string, { circuit: string; notes: string; svg: string; design: string }> = {
   // esp32-robot, node and regulator were tidied again in November 2026 (pull-ups and lone parts on a supply stand under ports of their own).
-  "esp32-robot": { circuit: "96b4576f05a67fec", notes: "745ddc673be98554", svg: "338d373b0508d0c1", design: "2373d53a7122e199" },
+  "esp32-robot": { circuit: "94d3c2bca183fe53", notes: "745ddc673be98554", svg: "338d373b0508d0c1", design: "2373d53a7122e199" },
   node: { circuit: "79daf62340fffbf9", notes: "745ddc673be98554", svg: "559e919c4f096c28", design: "89dd8507f9eb9ba7" },
-  blinker: { circuit: "14583843424237b0", notes: "745ddc673be98554", svg: "23e33b2748a01c91", design: "ba0b6590714fcf2d" },
+  blinker: { circuit: "30cc16f18f56bf70", notes: "745ddc673be98554", svg: "23e33b2748a01c91", design: "ba0b6590714fcf2d" },
   regulator: { circuit: "f3edf15eaddcad52", notes: "745ddc673be98554", svg: "7f8a2e4356e805dc", design: "13a83da84e344c41" },
   mcu: { circuit: "e1ae5445300524ed", notes: "745ddc673be98554", svg: "ea17ffaaf15a3946", design: "cecb80eb05af8545" },
-  "frozen-esp32-robot": { circuit: "1e671b5d2cd4e872", notes: "a4fa7d0262d568e3", svg: "5625527337c0fdfa", design: "f04c54595f0b2ddc" },
+  "frozen-esp32-robot": { circuit: "1e671b5d2cd4e872", notes: "a4fa7d0262d568e3", svg: "5625527337c0fdfa", design: "4869ad85dd70461b" },
   "frozen-node": { circuit: "327680cd47e4a6ed", notes: "a4fa7d0262d568e3", svg: "37dcf934825ccd5d", design: "5b21f1a2af3036bd" },
-  "frozen-blinker": { circuit: "a2d639f5fe62ea13", notes: "a4fa7d0262d568e3", svg: "d832e75b40094bcd", design: "13d7eb1a8b604249" },
+  "frozen-blinker": { circuit: "ae3299ce5ca5803e", notes: "a4fa7d0262d568e3", svg: "d832e75b40094bcd", design: "13d7eb1a8b604249" },
   "frozen-regulator": { circuit: "3b059189310f5dfd", notes: "a4fa7d0262d568e3", svg: "1969635755327601", design: "8ae6279e63d9ca39" },
   // get_design now says its one stray supply port (#PWR1, touching nothing) reaches no part: `loose_wiring`.
   "frozen-mcu": { circuit: "c7a4d044ee83f0ae", notes: "a4fa7d0262d568e3", svg: "7f6b9cf60e75ae82", design: "bfe90c8445a870e7" },

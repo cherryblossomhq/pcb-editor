@@ -23,7 +23,8 @@ import { describeLand, summarizeLand } from "../model/supplier/land"
 import { comparePins, pinMapText } from "../model/supplier/pinmap"
 import { needsCheck } from "../model/partChecks"
 import { checkAgainstSupplier, type SupplierCheck } from "../model/supplier/verify"
-import type { CustomPartSpec, FootprintDef, Model3D, PartCategory, PartSource, PinSide, Project } from "../model/types"
+import type { CustomPartSpec, FootprintDef, Model3D, PartCategory, PartDef, PartSource, PinSide, Project } from "../model/types"
+import { topicHint, topicsOfDef } from "./topicGuides"
 import { isWildcardOf, resolveStored, secondOpinion, storedLine, storedName, type StoredResolution } from "./databaseLookup"
 import { getConnectivity } from "../store/analysis"
 import { packageName, resolvePartName } from "./partLookup"
@@ -426,6 +427,9 @@ const CATEGORY_WORDS: [RegExp, PartCategory][] = [
   [/\b(connector|header|terminal block|terminal|socket|receptacle|wafer|jack|plug|fpc|ffc|crimp|housing|pin strip|fuse ?holder|battery holder|holder|clip)s?\b/i, "Connectors"],
   [/\b(switch|button|relay|buzzer|speaker|motor|encoder|potentiometer)(e?s)?\b/i, "Electromechanical"],
   [/\b(resistor|capacitor|inductor|ferrite|bead|crystal|resonator|oscillator|fuse|thermistor|varistor)s?\b/i, "Passives"],
+  // The supplier's package names for passives (IND-SMD_L4.0-W4.0, CAP-SMD_..., RES-ARRAY_...), for a record with no description:
+  // a Sunlord power inductor read as no category was built as an IC, and no power stage took it (December 2026).
+  [/\b(ind|cap|res)[-_]/i, "Passives"],
 ]
 const PREFIX_CATEGORY: Record<string, PartCategory> = { J: "Connectors", P: "Connectors", CN: "Connectors", D: "Diodes", LED: "Diodes", Q: "Transistors", SW: "Electromechanical", K: "Electromechanical", BZ: "Electromechanical", R: "Passives", C: "Passives", L: "Passives", Y: "Passives", F: "Passives", FB: "Passives", U: "ICs", IC: "ICs", M: "Modules" }
 
@@ -955,9 +959,11 @@ From memory (no supplier record):
     const after = replaces
       ? ` It replaces ${replaces}: ${olds.length} component(s) switched over, their wiring kept on each pin by number.${rewired}`
       : ` Add it with add_component part_id "${spec.id}".`
+    const topics = topicsOfDef({ name: spec.name, description: spec.description, pins: spec.pins as PartDef["pins"] }, `${spec.name} ${spec.description ?? ""} ${spec.props?.mpn ?? ""}`)
+    const guides = topicHint(topics.map((topic) => ({ topic, refs: [spec.name] })), "for its support circuit and layout")
     return ok(
       next,
-      `${made}${memory} ${usage}.${tail}${after}`,
+      `${made}${memory} ${usage}.${tail}${after}${guides}`,
       source.pins === "memory"
         ? `Created part ${name} from memory (unverified)`
         : source.database

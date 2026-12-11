@@ -90,7 +90,9 @@ window.
 - **Can:** everything Sakura does on a project (parts from the built-in
   library, wiring, sheets, blocks, Tidy, checks, `look` with pictures,
   layout, routing, pours, design rules), plus `list_projects`,
-  `create_project` (empty or a copy), `update_project`, `read_guide`, and
+  `create_project` (empty or a copy), `update_project`, `read_guide` (the
+  design guide, and topic guides for power, batteries, microcontrollers, RF,
+  mains and relays, motors, USB and carrier boards), and
   `export_files`, which writes Gerbers, BOM, pick-and-place, KiCad, Altium,
   STEP, Circuit JSON or the project file to your Downloads folder.
 - **Can't, yet:** supplier lookups by LCSC number and datasheet reading (they

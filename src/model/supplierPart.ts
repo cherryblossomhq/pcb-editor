@@ -19,6 +19,8 @@ import type { CustomPartSpec, PartCategory } from "./types"
 function categoryOf(part: SupplierPart): PartCategory {
   const text = `${part.description ?? ""} ${part.mpn}`.toLowerCase()
   if (/\b(resistors?|capacitors?|inductors?|ferrite|crystals?|oscillators?|fuses?)\b/.test(text)) return "Passives"
+  // The package's name for a passive (IND-SMD_L4.0-W4.0, CAP-SMD_...), for a record with no description.
+  if (!part.description?.trim() && /\b(ind|cap|res)[-_]/i.test(part.package ?? "")) return "Passives"
   if (/\b(regulators?|ldo)\b/.test(text)) return "Power"
   if (/\b(drivers?|controllers?|ics?)\b/.test(text)) return "ICs"
   if (/\b(diodes?|leds?|tvs|zener|rectifiers?|schottky)\b/.test(text)) return "Diodes"

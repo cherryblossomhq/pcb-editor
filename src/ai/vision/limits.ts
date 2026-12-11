@@ -17,8 +17,8 @@ export const MIN_EDGE = 96
 /** The most an encoded picture may weigh, before base64. */
 export const MAX_IMAGE_BYTES = 450_000
 
-/** Pictures the copilot may ask for in one request, enforced in code and not left to the prompt. */
-export const MAX_LOOKS_PER_REQUEST = 3
+/** Pictures the copilot may ask for in one request, enforced in code and not left to the prompt: 3 for a schematic and 2 for its board, when a request builds both. */
+export const MAX_LOOKS_PER_REQUEST = 5
 
 /**
  * Pictures kept in the conversation sent to the model, counted one by one and not by message;
