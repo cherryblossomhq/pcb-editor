@@ -1,9 +1,14 @@
 import type { FabQuoteBoard, FabQuoteResult } from "@cherryblossom/api-contract"
 
-/** The board as PCBWay's KiCad plugin uploads it: the fabrication zip, the outline's bounding box in mm and the copper layers. */
+/**
+ * The board as PCBWay takes it: the Gerbers and drill files as a zip, the BOM and the pick-and-place file (CSV, as the Export
+ * dialog writes them), the outline's bounding box in mm and the copper layers.
+ */
 export interface PcbwayUpload {
   zip: Blob
   filename: string
+  bom: string
+  pnp: string
   widthMm: number
   heightMm: number
   layers: number
@@ -19,7 +24,7 @@ export interface FabQuoteSource {
   /** Rejects with a sentence to show when the host can't be reached or refuses. */
   quote(board: FabQuoteBoard, quantity: number, signal?: AbortSignal): Promise<FabQuoteResult[]>
   /**
-   * Sends the board to PCBWay as its KiCad plugin does and resolves to the page on PCBWay's site with the board in a cart,
+   * Sends the board to PCBWay and resolves to the page on PCBWay's site with the board in a cart,
    * where the user orders. Rejects with a sentence to show. Without it there is no "Order on PCBWay".
    */
   sendToPcbway?(upload: PcbwayUpload, signal?: AbortSignal): Promise<string>

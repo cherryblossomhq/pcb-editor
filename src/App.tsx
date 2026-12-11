@@ -146,9 +146,9 @@ export interface AppProps {
    */
   feedback?: FeedbackSink
   /**
-   * The send to PCBWay behind the Export dialog's "Order on PCBWay", and the fabs' own prices for the bare boards (not asked
-   * while the dialog shows no prices): the website's sends and asks on its server, where the keys are and where PCBWay's
-   * upload can be read. Without it the dialog has no "Order on PCBWay".
+   * The send to PCBWay behind the Export dialog's "Order on PCBWay", and PCBWay's own price for the bare boards, shown in its
+   * row: the website's sends and asks on its server, where the keys are and where PCBWay's upload can be read. Without it the
+   * dialog has no "Order on PCBWay".
    */
   fabQuotes?: FabQuoteSource
   /**

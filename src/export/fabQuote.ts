@@ -7,7 +7,7 @@ import { drillHoles, npthHoles } from "./excellon"
 import { colorWord } from "./notes"
 
 // What a fab prices a bare board by, read off the project, and OSH Park's price for it. The Export dialog shows these beside the
-// fabrication files (`panels/FabQuotes.tsx`); the fabs whose APIs price boards for another tool are asked by the host (`store/fabQuotes.ts`).
+// fabrication files (`panels/FabOrders.tsx`, PCBWay's price there); the fabs whose APIs price boards for another tool are asked by the host (`store/fabQuotes.ts`).
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000
 

@@ -146,12 +146,16 @@ describe("sending a board to OSH Park", () => {
 })
 
 describe("sending a board to PCBWay", () => {
-  it("hands the host the fabrication zip, with the outline's size and the copper layers, as PCBWay's KiCad plugin sends them", async () => {
+  it("hands the host the Gerbers and drill files as a zip, the BOM, the pick-and-place file, the outline's size and the copper layers", async () => {
     const p = built("blinker")
     const upload = await pcbwayUpload(p)
     expect(upload).toMatchObject({ filename: expect.stringMatching(/\.zip$/), widthMm: 40, heightMm: 26, layers: 2 })
     const names = Object.keys((await JSZip.loadAsync(await upload.zip.arrayBuffer())).files)
     for (const ext of [".gtl", ".gbl", ".gm1", ".drl"]) expect(names.some((n) => n.endsWith(ext))).toBe(true)
-    expect(names).toEqual(expect.arrayContaining(["bom.csv", "pnp.csv"]))
+    expect(names.some((n) => n.endsWith(".csv"))).toBe(false)
+    expect(upload.bom.split("\n")[0]).toMatch(/Designator/)
+    expect(upload.pnp.split("\n")[0]).toMatch(/Designator/)
+    expect(upload.bom).toMatch(/\bR1\b/)
+    expect(upload.pnp).toMatch(/\bR1\b/)
   })
 })

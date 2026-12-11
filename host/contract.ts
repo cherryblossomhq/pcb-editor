@@ -563,9 +563,10 @@ export interface FabQuotesResponse {
 }
 
 /**
- * `POST /api/v1/carts/pcbway`: the board's fabrication files sent to PCBWay as its KiCad plugin sends them, as multipart
- * (`file`, the zip, with `widthMm`, `heightMm` and `layers`). The answer is the page on PCBWay's site that has the board in
- * a cart, for the user's browser to open; the user orders there, on their own PCBWay account.
+ * `POST /api/v1/carts/pcbway`: the board's fabrication files sent to PCBWay, as multipart (`file`, the Gerbers and drill
+ * files as a zip, `bom` and `pnp`, the BOM and pick-and-place CSVs, with `widthMm`, `heightMm` and `layers`). The answer is
+ * the page on PCBWay's site that has the board in a cart, for the user's browser to open; the user orders there, on their
+ * own PCBWay account.
  */
 export interface FabCartResponse {
   url: string;
