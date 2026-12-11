@@ -3,8 +3,8 @@
 // material and thickness), and the outer silkscreen, paste and soldermask. A row's `meshName` says which mesh in the scene it
 // moves and shows or hides: a copper layer's own, or, for silk/paste/mask, the one baked face mesh the three share
 // (`buildBoard.ts`'s "mask-top"/"mask-bottom"); a dielectric or inner copper layer's is built lazily, only once the exploded
-// view is opened (`explodeStack.ts`), and protects the board's default, collapsed rendering cost (see AGENTS.md's "Speed on
-// big boards").
+// view is opened (`explodeStack.ts`), and protects the board's default, collapsed rendering cost (see AGENTS.md's "Big-board
+// speed").
 
 import { boardStackRows, layerOfKicadName } from "../../model/stack"
 import type { BoardDef, CopperLayer, StackRow } from "../../model/types"

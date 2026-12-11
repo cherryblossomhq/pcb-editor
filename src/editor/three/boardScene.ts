@@ -375,7 +375,7 @@ export class BoardScene {
     this.content.add(this.board.group)
     // A fresh build is already collapsed, every layer visible in its real material - exactly what applyExplode would set it
     // to anyway, when nothing exploded-related is active. Only worth redoing when it isn't, so a board nobody explodes never
-    // pays for it on every rebuild (AGENTS.md's "Speed on big boards"); every other call to applyExplode (setExplode,
+    // pays for it on every rebuild (AGENTS.md's "Big-board speed"); every other call to applyExplode (setExplode,
     // setLayerIsolated, setLayerHidden, the explode tween) is a deliberate state change, not a rebuild, and always runs.
     if (this.explode !== 0 || this.isolatedLayers.size > 0 || this.hiddenLayers.size > 0 || this.highlightNet) this.applyExplode()
     if (!later) return

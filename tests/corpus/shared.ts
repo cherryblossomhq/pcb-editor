@@ -4,7 +4,7 @@
 //    Unset, the whole corpus runs. A sample is for fast iteration only; the full run is the one that counts.
 //  - `cachedParse(path, kind, compute)`: the parse or import of a corpus file, kept on disk (.corpus-cache, not in git) under a key made of the
 //    file's path, size and mtime and of a hash of every source file of the editor, so a change to the importer or the parser throws every entry away.
-//    A hit returns a fresh copy (structured clone), so a test may change what it gets. It is OFF unless KICAD_CORPUS_CACHE=1: a warm hit still changes the extras test (see AGENTS.md).
+//    A hit returns a fresh copy (structured clone), so a test may change what it gets. It is OFF unless KICAD_CORPUS_CACHE=1: a warm hit still changes the extras test.
 //  - `cachedExport(kind, value, compute)`: the same for something computed from a project (the KiCad export of an imported board is most of the time of the round trip), keyed by a
 //    hash of the value itself and the source hash, so it is shared by every test that exports the same project.
 //  - `startWatchdog(label, ms)`: a worker thread that sees a board that has run for more than `ms` (KICAD_BOARD_TIMEOUT_S, 300 s by default) even when the main

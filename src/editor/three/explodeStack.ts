@@ -10,7 +10,7 @@ import { EXPLODE_XRAY_COLOR, explodeLayers, explodeStackPlan } from "./explodeLa
 // core, in its own colour) and a textured plane per inner copper layer, each at its natural, collapsed-board Z
 // (`explodeStackPlan` in explodeLayers.ts). Built once, only when the exploded view's panel is first opened on a board
 // (`BoardScene.ensureExplodedStack`), and cached until the board changes, so a user who never opens the panel never pays
-// for it (AGENTS.md's "Speed on big boards").
+// for it (AGENTS.md's "Big-board speed").
 
 export interface ExplodedStackBuild {
   group: THREE.Group
