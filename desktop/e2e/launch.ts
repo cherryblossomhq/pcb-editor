@@ -16,6 +16,10 @@ import { _electron as electron, test as base, expect, type ElectronApplication, 
 // - Web links go to the system browser through `shell.openExternal`, which here only notes them.
 // - A download asks where to save it, with the system's dialog; here it is saved to the downloads
 //   folder at once, under the name the page gave it, as if that dialog were accepted.
+// - WebGL on a machine with no GPU (a Linux CI runner, a container): Chromium falls back to its
+//   software renderer, SwiftShader, only when asked (`--enable-unsafe-swiftshader`), as Playwright
+//   asks for its own Chromium. Without it the 3D view says it needs WebGL. A GPU, where there is
+//   one, is still used.
 
 /** Without a trailing separator: on Windows a quoted argument ending in a backslash escapes its closing quote. */
 export const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -69,7 +73,7 @@ export async function launch(options: { tips?: boolean } = {}): Promise<Desktop>
   if (process.platform !== "win32") Object.assign(env, { HOME: home, SHELL: "/usr/bin/false", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" })
   const app = await electron.launch({
     executablePath: ELECTRON,
-    args: [APP, `--user-data=${dirs.user}`, `--projects-dir=${dirs.projects}`, `--downloads=${dirs.downloads}`, "--mcp-port=0"],
+    args: [APP, `--user-data=${dirs.user}`, `--projects-dir=${dirs.projects}`, `--downloads=${dirs.downloads}`, "--mcp-port=0", "--enable-unsafe-swiftshader"],
     env,
   })
   await app.evaluate(({ net, session, shell }, { downloads, sep }) => {
