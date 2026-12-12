@@ -7,8 +7,8 @@
  * shapes. This build hands the editor none of them, so nothing here is ever
  * fetched; the editor is written against the types, so they live here.
  *
- * Types only: nothing in this file survives compilation. `vite.config.ts`,
- * `vitest.config.ts` and `tsconfig.json` alias the package name to it.
+ * Types only: nothing in this file survives compilation. `host/aliases.ts`,
+ * `desktop/build.mjs` and both `tsconfig.json` files alias the package name to it.
  */
 
 /**
