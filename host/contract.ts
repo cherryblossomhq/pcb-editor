@@ -576,8 +576,10 @@ export interface FabCartResponse {
  * Every error body the proxy produces has this shape.
  *
  * `type` is intentionally widened to `string` rather than {@link ApiErrorType}:
- * a model provider's own errors pass through in the OpenAI-compatible error
- * shape, so a client may legitimately see a type it has never heard of.
+ * a client parsing a response may meet a body the proxy didn't write (a
+ * gateway's, or an older deployment's). Narrow with {@link ApiErrorType} when
+ * *producing* an error, stay wide when consuming one. The AI provider's own
+ * error bodies never pass through: they would name it.
  */
 export interface ApiErrorResponse {
   error: {
