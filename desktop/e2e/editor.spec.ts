@@ -634,15 +634,21 @@ test.describe("picking on the board", () => {
   })
 
   test("a double click inside a slot opens it in the Inspector", async ({ page }) => {
-    // Product bug: the bar a selected piece of the outline shows (`OutlineBar` in PcbEditor.tsx) sits 46 px above that piece's
-    // middle, so on a shape 32 to 92 px across on screen it covers the shape's middle. The first click of a double click there
-    // picks the slot's edge and puts the bar under the pointer; the second lands on the bar, which stops it, and the Inspector
-    // stays shut. At the app's own window size a new board's 2 mm slot is about 33 px across (the browser suite's smaller page
-    // drew it under 32). Unskip once the bar keeps off the shape.
-    test.fixme()
     const mid = await slot(page)
     await page.mouse.dblclick(mid.x, mid.y)
     await expect.poll(() => ui(page)).toMatchObject({ inspectOpen: true, selection: [expect.stringMatching(/^o:\d+:\d+$/)] })
+  })
+
+  test("a selected slot's bar sits above the slot, clear of where a click picks it", async ({ page }) => {
+    const mid = await slot(page)
+    await page.mouse.click(mid.x, mid.y)
+    const b = (await board(page)).board
+    // The slot's top edge: it is 2 mm wide, round the board's middle.
+    const top = await onScreen(page, b.x, b.y + 1)
+    const bar = page.getByRole("button", { name: "Add corner", exact: true }).locator("..")
+    await expect(bar).toBeVisible()
+    const box = (await bar.boundingBox())!
+    expect(box.y + box.height).toBeLessThan(top.y)
   })
 
   test("a double click where several things overlap lists them, as Altium does, and opens the one picked", async ({ page }) => {

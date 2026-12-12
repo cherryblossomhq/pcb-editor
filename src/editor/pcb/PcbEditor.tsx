@@ -1820,7 +1820,13 @@ export function PcbEditor() {
             {barComponent && !picker && <SelectionBar c={barComponent} t={t} />}
             <PeerCursors view="pcb" project={project} t={t} />
             {selectedOutline && outlinePaths?.[selectedOutline.path]?.segs[selectedOutline.seg] && mode.kind === "idle" && tool === "select" && !picker && (
-              <OutlineBar path={outlinePaths[selectedOutline.path]} index={selectedOutline.path} seg={selectedOutline.seg} t={t} />
+              <OutlineBar
+                path={outlinePaths[selectedOutline.path]}
+                index={selectedOutline.path}
+                seg={selectedOutline.seg}
+                cutout={outlineGeometry(project.board)?.rings.find((r) => r.path === selectedOutline.path && r.hole)?.box ?? null}
+                t={t}
+              />
             )}
             {picker && (
               <PickMenu
@@ -2286,14 +2292,20 @@ function OutlineHandles({ path, px }: { path: ShapePath; px: number }) {
   )
 }
 
-/** Floating bar above the selected piece of the outline: bend it into an arc or straighten it, add a corner, delete the shape. */
-function OutlineBar({ path, index, seg, t }: { path: ShapePath; index: number; seg: number; t: ViewTransform }) {
+/**
+ * Floating bar by the selected piece of the outline: bend it into an arc or straighten it, add a corner, delete the shape. The board's edge is picked by
+ * its edge only, so the bar sits just above the piece it acts on. A cutout is picked anywhere inside it (`hitsAt`), so the bar keeps off it, as a part's
+ * does: above it, below it where there is no room above, at the foot of the view where there is none below. Over the cutout, it would catch the second
+ * click of a double click there, and the Inspector would not open.
+ */
+function OutlineBar({ path, index, seg, cutout, t }: { path: ShapePath; index: number; seg: number; cutout: Box | null; t: ViewTransform }) {
   const s = path.segs[seg]
   const a = segStart(s)
   const b = segEnd(s)
   const mid = s.kind === "arc" ? s.mid : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
   const left = mid.x * t.scale + t.tx
-  const top = Math.max(8, -mid.y * t.scale + t.ty - 46)
+  const above = cutout ? -cutout.maxY * t.scale + t.ty - 38 : -mid.y * t.scale + t.ty - 46
+  const top = cutout && above < 8 ? `min(${-cutout.minY * t.scale + t.ty + 8}px, calc(100% - 38px))` : Math.max(8, above)
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40"
   const run = (f: (p: Project) => Project | null) => projectApi().commit((p) => f(p) ?? p)
   const bendable = s.kind === "line" || s.kind === "arc"
