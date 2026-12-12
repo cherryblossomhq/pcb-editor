@@ -75,7 +75,7 @@ npm run dist      # installers into desktop/release/ (electron-builder.yml)
 ```
 
 - Desktop code goes in `desktop/` only, never in `src/` or `tests/`. It is the editor's host, as the hosted app is.
-- It has its own `package.json`, so neither the web build nor web CI installs Electron. Keep `desktop/package.json`'s `version` equal to the root's.
+- It has its own `package.json`, so the editor's CI (`.github/workflows/ci.yml`) never installs Electron. Keep `desktop/package.json`'s `version` equal to the root's.
 - The main process is the only writer of the projects folder (`main/projects.ts`). Windows reach it over IPC through `window.desktop` (`preload/preload.ts`, typed in `shared/api.ts`). The folder holds only `<id>.json` project files. External edits are picked up by rescanning.
 - Pages are served from `app://cherryblossom`, sandboxed with context isolation. The main process answers only that origin. Web links open in the system browser.
 - MCP server (`main/mcpServer.ts`):
