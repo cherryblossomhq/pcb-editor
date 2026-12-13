@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, protocol, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
 import type { AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import { CHANNELS, type ConnectInfo } from "../shared/api"
 import { Account, type SavedSession, type SessionStore } from "./account"
@@ -15,6 +15,7 @@ import { fileVersion, ProjectFolder, summaryOf } from "./projects"
 import { serveRenderer } from "./serve"
 import { Telemetry } from "./telemetry"
 import { ToolRunner } from "./toolRunner"
+import { electronUpdaterHost, Updater } from "./updater"
 
 // The desktop app: the editor in a window, its projects as files in a folder, the user's own agents
 // (Claude Code, Codex and the rest) run in its chat panel, and an MCP server an assistant of the
@@ -26,6 +27,8 @@ const SCHEME = "app"
 const ORIGIN = `${SCHEME}://cherryblossom`
 /** Links that open a project in the app: `cherryblossom://p/<id>`, given to assistants and the user. */
 const LINK_SCHEME = "cherryblossom"
+/** `appId` in electron-builder.yml: on Windows, the id the installer gives the Start menu shortcut, which notifications need. */
+const APP_ID = "com.trycherryblossom.desktop"
 const DEFAULT_MCP_PORT = 47821
 const RENDERER = path.join(__dirname, "renderer")
 const PRELOAD = path.join(__dirname, "preload.cjs")
@@ -94,6 +97,7 @@ let agents: AgentManager
 let cloud: Cloud
 let account: Account
 let telemetry: Telemetry
+let updater: Updater
 let mcp: RunningMcpServer | null = null
 let mcpError: string | null = null
 let connectWindow: BrowserWindow | null = null
@@ -137,6 +141,9 @@ async function start() {
     arch: process.arch,
   })
   await telemetry.load()
+  if (process.platform === "win32") app.setAppUserModelId(APP_ID)
+  updater = new Updater(electronUpdaterHost({ app, autoUpdater, BrowserWindow, dialog, Notification, shell }, (event, properties) => telemetry.capture(event, properties)))
+  updater.onChanged(() => Menu.setApplicationMenu(Menu.buildFromTemplate(menu())))
   account = new Account({ cloud, open: (url) => void shell.openExternal(url), fetch: netFetch, store: sessionStore(path.join(app.getPath("userData"), "account.bin")) })
   await account.load()
   telemetry.identify(account.state().user?.id ?? null)
@@ -173,6 +180,8 @@ async function start() {
     mcp_enabled: settings.mcpEnabled,
     packaged: app.isPackaged,
   })
+  // Installed builds only (`main/updater.ts`).
+  void updater.start()
 
   app.on("activate", () => focusOrOpen())
   app.on("browser-window-focus", () => void projects.rescan())
@@ -656,6 +665,7 @@ function menu(): MenuItemConstructorOptions[] {
             role: "appMenu" as const,
             submenu: [
               { role: "about" as const },
+              updater.menuItem(),
               { type: "separator" as const },
               ...accountMenu(),
               { type: "separator" as const },
@@ -710,6 +720,7 @@ function menu(): MenuItemConstructorOptions[] {
         { type: "separator" },
         usageData,
         { label: "About Usage Data", click: () => openSite("/privacy") },
+        ...(mac ? [] : [{ type: "separator" as const }, updater.menuItem()]),
       ],
     },
   ]

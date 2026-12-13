@@ -68,13 +68,30 @@ command to copy; **Look again** in the menu finds it once it's ready.
   [trycherryblossom.com](https://www.trycherryblossom.com/account), where the
   plan, usage and billing are.
 
+## Updates
+
+The app looks for a new version when it opens and every few hours, in this
+repository's latest release.
+
+- **Windows, and Linux in the AppImage:** the new version downloads in the
+  background and installs when you quit. A notification offers to restart
+  now. The app never restarts on its own, and a restart saves your open
+  projects first, as quitting does.
+- **macOS:** until the app is signed with a developer certificate, macOS won't
+  let it replace itself. A notification says a new version is out, and
+  **Download** gets the DMG: quit the app and drag the new one to
+  Applications.
+- **Check for Updates…** is in the app menu on macOS and in Help on Windows
+  and Linux. `CHERRYBLOSSOM_DISABLE_UPDATES=1` turns the checks off; builds
+  from source never look.
+
 ## Usage data
 
 Installers from the releases send usage data to Cherry Blossom's analytics, so
 we know what to fix: when the app opens, its version and your operating system,
 the screens and buttons you use, errors, which agent and model a request went
-to, how it ended and how long it took, and the same for the MCP server's tool
-calls. Events carry an id made for your installation and, once you sign in,
+to, how it ended and how long it took, the same for the MCP server's tool
+calls, and whether an update was found, downloaded or failed. Events carry an id made for your installation and, once you sign in,
 your account. They never carry what you type, your projects or your files, and
 nothing records the screen. See the
 [privacy policy](https://www.trycherryblossom.com/privacy).
@@ -137,7 +154,8 @@ npm run test:e2e       # launches the app (a development build), drives the edit
 ```
 
 Installers for every OS are built by the [Desktop workflow](../.github/workflows/desktop.yml)
-and attached to each GitHub release.
+and attached to each GitHub release, with the update feeds (`latest*.yml`) and
+blockmaps installed apps update from.
 
 ## How it works
 
@@ -148,7 +166,8 @@ main/        the main process: the projects folder (projects.ts), the pages'
              (toolRunner.ts), KiCad's 3D models (kicadModels.ts), the user's
              agents (agents/), the Cherry Blossom account (account.ts,
              cloud.ts) and its /api/v1 (apiProxy.ts), usage data
-             (telemetry.ts), menus, links and settings (main.ts)
+             (telemetry.ts), updates (updater.ts), menus, links and
+             settings (main.ts)
 preload/     window.desktop, the only way a page reaches the main process
 renderer/    the pages, built by Vite: the editor (index.html), the tools
              window (tools.html), Connect Your AI (connect.html)
