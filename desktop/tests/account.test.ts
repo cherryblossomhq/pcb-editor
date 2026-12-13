@@ -120,6 +120,19 @@ test("asking to sign in again while the browser is open shows the same page rath
   expect(await second).toBe("cancelled")
 })
 
+test("two asks at once (a double click) start one sign-in, not two servers and two pages", async () => {
+  const { fetch } = workos(() => tokens(jwt({ exp: 1 }), "r"))
+  const opened: string[] = []
+  const account = new Account({ cloud: CLOUD, fetch, store: memoryStore(), open: (url) => opened.push(url) })
+  const first = account.signIn()
+  const second = account.signIn()
+  expect(second).toBe(first)
+  await expect.poll(() => opened.length).toBe(1)
+  account.cancelSignIn()
+  expect(await first).toBe("cancelled")
+  expect(account.state().signingIn).toBe(false)
+})
+
 const saved = (refreshToken = "refresh-0"): SavedSession => ({
   origin: CLOUD.origin,
   clientId: CLOUD.clientId,
@@ -163,6 +176,12 @@ test("a refused renewal signs out; an unreachable service keeps the session for 
   const changes: unknown[] = []
   account.onChanged((s) => changes.push(s.user))
 
+  expect(await account.accessToken()).toBeNull()
+  expect(account.state().user?.id).toBe("user_01")
+  expect(store.saved).not.toBeNull()
+
+  // A busy service is not a refusal either.
+  answer = () => Response.json({ message: "Too many requests" }, { status: 429 })
   expect(await account.accessToken()).toBeNull()
   expect(account.state().user?.id).toBe("user_01")
   expect(store.saved).not.toBeNull()

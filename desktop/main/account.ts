@@ -92,6 +92,7 @@ export class Account {
   private access: { token: string; expiresAt: number } | null = null
   private loaded: Promise<void> | null = null
   private renewing: Promise<string | null> | null = null
+  private signingIn: Promise<SignInOutcome> | null = null
   private pending: { url: string; done: Promise<SignInOutcome>; cancel: () => void } | null = null
   private readonly listeners = new Set<(state: AccountState) => void>()
 
@@ -128,14 +129,19 @@ export class Account {
 
   /**
    * Opens the sign-in page in the browser and waits for its answer. A sign-in already waiting is
-   * shown again rather than started twice.
+   * shown again rather than started twice, even one still starting its server (a double click).
    */
-  async signIn(): Promise<SignInOutcome> {
-    await this.load()
-    if (this.pending) {
-      this.options.open(this.pending.url)
-      return this.pending.done
+  signIn(): Promise<SignInOutcome> {
+    if (this.signingIn) {
+      if (this.pending) this.options.open(this.pending.url)
+      return this.signingIn
     }
+    this.signingIn = this.startSignIn().finally(() => (this.signingIn = null))
+    return this.signingIn
+  }
+
+  private async startSignIn(): Promise<SignInOutcome> {
+    await this.load()
     const verifier = base64url(randomBytes(32))
     const challenge = base64url(createHash("sha256").update(verifier).digest())
     const state = base64url(randomBytes(16))
@@ -226,7 +232,8 @@ export class Account {
     } catch {
       return "unreachable"
     }
-    if (res.status >= 500) return "unreachable"
+    // Busy (429) is the service's moment, not a verdict on the session: a renewal tries again later rather than signing out.
+    if (res.status >= 500 || res.status === 429) return "unreachable"
     if (!res.ok) return "refused"
     try {
       return (await res.json()) as Tokens

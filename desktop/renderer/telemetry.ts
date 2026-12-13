@@ -12,6 +12,8 @@ import type { AccountUser, DesktopTelemetry, TelemetryInfo } from "../shared/api
 let started = false
 /** Who is signed in, as last told: applied once PostHog starts if it isn't yet. */
 let account: AccountUser | null = null
+/** What every event says of the app: registered again after a sign-out, whose reset clears it. */
+let app: Record<string, string> = {}
 
 const on = () => started && !posthog.has_opted_out_capturing()
 
@@ -31,11 +33,16 @@ function apply(info: TelemetryInfo) {
     bootstrap: { distinctID: info.installId },
     persistence: "localStorage",
     person_profiles: "identified_only",
+    // Clicks are counted by element, never by what it reads: buttons' text and labels name the user's nets, parts,
+    // sheets and models ("Edit part …", "Net class of …"), which no event may carry.
+    mask_all_text: true,
+    mask_all_element_attributes: true,
     capture_exceptions: true,
     disable_session_recording: true,
     disable_surveys: true,
   })
-  posthog.register({ surface: "desktop", app_version: info.appVersion, install_id: info.installId })
+  app = { surface: "desktop", app_version: info.appVersion, install_id: info.installId }
+  posthog.register(app)
   // A start after the user turned it off and on again.
   if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing()
   started = true
@@ -59,7 +66,14 @@ export function identify(user: AccountUser | null) {
   account = user
   if (!started) return
   if (user && posthog.get_distinct_id() !== user.id) posthog.identify(user.id, { email: user.email, ...(user.name && { name: user.name }) })
-  else if (!user && posthog._isIdentified()) posthog.reset()
+  else if (!user && posthog._isIdentified()) {
+    // A reset forgets the opt-out and the app's properties with the person: both are put back, so signing out
+    // never turns usage data on again, nor sends events that read as the website's.
+    const optedOut = posthog.has_opted_out_capturing()
+    posthog.reset()
+    if (optedOut) posthog.opt_out_capturing()
+    posthog.register(app)
+  }
 }
 
 /** This window's id in the events, for the server to put a refusal with them. */
