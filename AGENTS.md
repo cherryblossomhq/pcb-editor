@@ -10,7 +10,7 @@ For any coding agent. `README.md` covers what the editor does; this file covers 
 - `host/`: stand-ins for the hosted app's shared packages, behind the `@cherryblossom/*` aliases (`host/aliases.ts`).
 - `src/model` is the document model: a typed `Project`, edited by pure functions that return a new `Project`. UI edits go through `projectApi().commit`, so every edit can be undone.
 - Sakura is the built-in AI copilot. The code calls it "copilot". Its tools are `TOOL_SPECS` in `src/ai/tools.ts`.
-- The hosted app mounts the same editor with its own backend; that backend is not in this repo and nothing here calls it. See "Keeping `src/` in step with the hosted app" below.
+- The hosted app mounts the same editor with its own backend; that backend is not in this repo. Only the desktop app calls it, for the account's projects (`desktop/renderer/cloud/`). See "Keeping `src/` in step with the hosted app" below.
 
 ## Commands
 
@@ -53,7 +53,7 @@ docs/         README images
 
 ## Host props (`App`, all optional)
 
-`src/index.ts` exports `App` and the interface types below. In the editor, every missing prop just turns its feature off. The desktop app passes `managedAi` (the account signed in in the app; signed out, Sakura asks to sign in), `supplierParts` and `web` while signed in, `storage`, `partModels`, `agents` and `tips`; the rest are the hosted app's, and their features stay off here.
+`src/index.ts` exports `App` and the interface types below. In the editor, every missing prop just turns its feature off. The desktop app passes `managedAi` (the account signed in in the app; signed out, Sakura asks to sign in), `supplierParts` and `web` while signed in, `account`, `places`, `storage`, `partModels`, `agents`, `tips` and `basePath`, plus `modelFiles` for the account's projects; the rest are the hosted app's, and their features stay off here.
 
 - `storage` (`ProjectStorage`): the project list, load/push/watch changes, plus optional `sharing`, `presence`, `history`, `locks` (board lease), `chats`. Defaults to `localStorage`.
 - `modelFiles` (`ModelFileStore`): 3D model files the user adds. Defaults to IndexedDB.
@@ -61,7 +61,8 @@ docs/         README images
 - `managedAi` (`ManagedAiHost`): the session Sakura uses to call models. Without a token, Sakura shows a sign-in notice and sends nothing.
 - `agents` (`AgentSource`): coding agents on the user's machine, run in the AI panel instead of Sakura (the desktop app passes this).
 - `supplierParts` (`SupplierPartsSource`), `web` (`WebSource`): part data and web access for Sakura's tools.
-- `account` (`EditorAccount`), `feedback` (`FeedbackSink`), `fabQuotes` (`FabQuoteSource`): the account menu and home page, the feedback form, and the fab-order hand-off in the Export dialog.
+- `account` (`EditorAccount`), `feedback` (`FeedbackSink`), `fabQuotes` (`FabQuoteSource`): the account menu and home page, the feedback form, and the fab-order hand-off in the Export dialog. Without `account.projectsUrl`, the editor's own dashboard is the home page.
+- `places` (`ProjectPlace[]`): where else projects are kept (this computer, the account), as the dashboard's switch, each with a copy action into it.
 - `initialPrompt`, `tips`, `basePath`: a prompt to open a project with, the first-time tips, and the mount path (dashboard at `basePath`, projects at `<basePath>/p/<id>`).
 
 ## Desktop app (`desktop/`)
@@ -97,13 +98,20 @@ npm run dist      # installers into desktop/release/ (electron-builder.yml)
   - They read the feeds electron-builder writes beside the installers (`latest*.yml`) from the latest GitHub release. Keep `artifactName` without a version (the README links `releases/latest/download/<name>`), and upload the feeds after the files they name (`desktop.yml` checks they match).
   - Windows and the Linux AppImage install on quit. macOS, signed ad hoc, gets the DMG: Squirrel.Mac only accepts a new version from the same signer. A build signed by a team updates in place once the mac targets include `zip`.
   - Never restart without the user's say. A restart quits as the user would, so each page saves first.
+- The account's projects (`renderer/cloud/`, `renderer/main.tsx`):
+  - A second place beside the folder: `/cloud` and `/cloud/p/<id>`, `basePath` `/cloud`. Crossing between places is a full page load, so each page has one storage.
+  - The storage calls the hosted app's backend from the page, the public functions the website's pages call (`cloud/api.ts`, by name), with the account's access token. The backend checks every call. Its address comes from the website's `/api/v1/cloud`, cached for a start offline.
+  - Function names and shapes are a contract with the hosted app: a release of the app keeps calling them for years. Changing one there means keeping the old one answering.
+  - Chats stay in the panel, as for the folder's projects. MCP tools work on the folder's projects only.
+  - Copying a project between the places takes the files it names along (`cloud/copies.ts`): 3D models and pictures live in each place's file store, not in the project.
+  - A page with edits not yet sent asks to stay, and Electron would cancel the close silently. The main process (`askBeforeLosingEdits`) has a closing window try again for a few seconds, then asks Stay/Leave. The app's own page changes go through `leaveFor`, which waits for the saves first.
 - CI: `.github/workflows/desktop.yml` runs on PRs that touch `desktop/`, `src/`, `host/` or `public/`, and builds installers and update feeds on release.
 
 ## Keeping `src/` in step with the hosted app
 
 - `src/` and `tests/` follow the hosted app's editor, so its features and fixes come here as they land. Port its changes as they are, apart from the differences below; a fix made here first goes back there.
 - Comments name no private path, service, issue number or user count: "the hosted app's storage limit", not where it lives.
-- Desktop-only, kept on every port: the user's agents in the AI panel (`ai/agents.ts`, `ai/agentRun.ts`, `ai/toolCall.ts`, `panels/AgentPicker.tsx` and their uses in `CopilotPanel`, `Composer`, `copilotStore`), Sakura without Ask mode, and storage text for a projects folder (`storageAdvice`, `SaveNotice`).
+- Desktop-only, kept on every port: the user's agents in the AI panel (`ai/agents.ts`, `ai/agentRun.ts`, `ai/toolCall.ts`, `panels/AgentPicker.tsx` and their uses in `CopilotPanel`, `Composer`, `copilotStore`), Sakura without Ask mode, and storage text for a projects folder or an installed app (`storageAdvice`, `inInstalledApp`, `SaveNotice`).
 - Not carried here: the hosted app's MCP server (`src/mcp`; the desktop's is `desktop/mcp`), and the entries only its website imports (free tools, board and part pages, part library downloads, its projects page).
 - `host/` answers for the hosted app's shared packages: copy `project-changes` whole; give `ai-models` and `api-contract` the types and functions the editor uses, with no roster.
 

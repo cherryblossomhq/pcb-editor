@@ -22,6 +22,13 @@ The editor as a desktop app for macOS, Windows and Linux, built with Electron.
   own plan, with Sakura's tools on the open project. Nothing to connect: pick
   it in the panel and ask. Assistants that run elsewhere (Claude Desktop,
   Cursor) reach the same tools through the app's MCP server.
+- **Your account's projects, live.** Signed in (top right), the Cloud tab
+  of the projects page lists the projects in your Cherry Blossom account and
+  the ones shared with you. They open in the app and are edited live with
+  everyone on them, in the app or on the website: their faces, edits, version
+  history and the Share dialog work as they do on the website. Copy a project
+  from your computer to the account, or from the account to your computer,
+  from its menu on the projects page.
 
 > [!NOTE]
 > **Beta.** The installers aren't signed with a developer certificate yet.
@@ -170,7 +177,8 @@ main/        the main process: the projects folder (projects.ts), the pages'
              settings (main.ts)
 preload/     window.desktop, the only way a page reaches the main process
 renderer/    the pages, built by Vite: the editor (index.html), the tools
-             window (tools.html), Connect Your AI (connect.html)
+             window (tools.html), Connect Your AI (connect.html); cloud/ is
+             the storage the editor uses for the account's projects
 mcp/         the tools an assistant gets (tools.ts), how a call runs on a
              project (calls.ts), and the stdio bridges (stdio.ts for
              assistants, agentStdio.ts for agents the app runs)
@@ -203,3 +211,14 @@ tests/       unit tests (vitest); e2e/ launches the app with Playwright (launch.
   trycherryblossom.com. A development build signs in to another server with
   `CHERRYBLOSSOM_SERVER=http://localhost:<port>` (the hosted app's staging
   sign-in).
+- **The account's projects are the website's.** The projects page has two
+  places: this computer (`/`, `/p/<id>`) and the account (`/cloud`,
+  `/cloud/p/<id>`), and moving between them loads the page again. In the
+  account's place, the editor's storage (`renderer/cloud/`) calls the hosted
+  app's backend directly, the functions the website's own pages call, with
+  the account's access token; the backend decides who may read or change
+  what. Its address comes from the website (`/api/v1/cloud`), kept for a start
+  with no connection. Edits are batches applied by id, as everywhere else, so
+  the app and the website edit one project together, and the agent in the
+  app's AI panel edits it as the user does.
+  `cherryblossom://cloud/p/<id>` opens one of the account's projects.

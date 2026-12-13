@@ -122,8 +122,11 @@ export interface DesktopAccount {
   /** Opens the sign-in page in the browser; settles once it has answered, or the user gave up. */
   signIn(): Promise<"signed_in" | "cancelled" | "failed">
   signOut(): Promise<void>
-  /** An access token for `/api/v1`, renewed when it is about to expire; null when signed out. */
-  accessToken(): Promise<string | null>
+  /**
+   * An access token for `/api/v1` and the account's projects, renewed when it is about to expire, or now when `force`
+   * says the one held was turned away; null when signed out.
+   */
+  accessToken(force?: boolean): Promise<string | null>
   onChanged(listener: (state: AccountState) => void): () => void
 }
 

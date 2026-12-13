@@ -96,7 +96,7 @@ const api: DesktopApi = {
     state: () => ipcRenderer.invoke(CHANNELS.accountState),
     signIn: () => ipcRenderer.invoke(CHANNELS.accountSignIn),
     signOut: () => ipcRenderer.invoke(CHANNELS.accountSignOut),
-    accessToken: () => ipcRenderer.invoke(CHANNELS.accountToken),
+    accessToken: (force) => ipcRenderer.invoke(CHANNELS.accountToken, !!force),
     onChanged(listener) {
       const handler = (_event: unknown, state: Parameters<typeof listener>[0]) => listener(state)
       ipcRenderer.on(CHANNELS.accountChanged, handler)

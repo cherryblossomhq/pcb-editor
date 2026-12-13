@@ -84,6 +84,7 @@ export type {
   StoredProject,
   StoredProjectSummary,
 } from "./store/storage"
+export type { ProjectPlace } from "./store/places"
 export type { PresenceMe, PresencePeer, PresenceSource } from "./store/presence"
 export type { ChatPart, ChatSaveOutcome, ChatSource, ChatSummary, ChatWrite, StoredChat } from "./store/chats"
 export type { LeaseAnswer, LeaseHolder, LockSource } from "./store/boardLease"

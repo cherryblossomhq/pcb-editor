@@ -204,9 +204,10 @@ test.describe("editor smoke", () => {
     await expect(page.getByRole("link", { name: "Cherry Blossom" })).toHaveAttribute("href", "/")
   })
 
-  test("without an account there is no account menu, and the dashboard is the editor's own", async ({ page }) => {
+  test("signed out, the top right offers to sign in rather than an account menu, and the dashboard is the editor's own", async ({ page }) => {
     await openExample(page, /555 LED blinker/)
     await expect(page.getByRole("button", { name: "Account" })).toHaveCount(0)
+    await expect(page.getByRole("banner").getByRole("button", { name: "Sign in" })).toBeVisible()
     await page.getByRole("button", { name: "All projects" }).click()
     await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible()
     await expect(page).toHaveURL(HOME)

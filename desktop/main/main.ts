@@ -265,8 +265,58 @@ function openWindow(pagePath = "/"): BrowserWindow {
     webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   window.once("ready-to-show", () => window.show())
+  askBeforeLosingEdits(window)
   void window.loadURL(`${ORIGIN}${pagePath}`)
   return window
+}
+
+/** Set when the app is asked to quit, so a window that waited for its last edits quits again rather than only closing. */
+let quitting = false
+app.on("before-quit", () => {
+  quitting = true
+})
+
+/** How often, and how long apart, a closing window whose page is still sending edits tries again before it asks. */
+const CLOSE_RETRIES = 6
+const CLOSE_RETRY_MS = 500
+
+/**
+ * A page with edits still on their way asks to stay (the editor's `beforeunload`), and Electron would then cancel the
+ * close, the quit or the page change without a word. Edits usually land in a moment (the folder's at once, the account's
+ * over the network), so a closing window tries again for a few seconds first, and asks the user only if they still
+ * haven't: offline, say, with edits to the account's projects.
+ */
+function askBeforeLosingEdits(window: BrowserWindow) {
+  let closingAt = 0
+  let retries = 0
+  window.on("close", () => {
+    closingAt = Date.now()
+  })
+  window.webContents.on("will-prevent-unload", (event) => {
+    const closing = Date.now() - closingAt < 2_000
+    closingAt = 0
+    if (closing && retries < CLOSE_RETRIES) {
+      retries++
+      setTimeout(() => {
+        if (window.isDestroyed()) return
+        if (quitting) app.quit()
+        else window.close()
+      }, CLOSE_RETRY_MS)
+      return
+    }
+    retries = 0
+    const choice = dialog.showMessageBoxSync(window, {
+      type: "warning",
+      buttons: ["Stay", "Leave"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "Your latest edits aren't saved yet",
+      detail: "Cherry Blossom can't send them right now. Stay, and they're sent when the connection is back; leave, and they may be lost.",
+    })
+    // Leaving ignores the page's ask; staying keeps the app open too.
+    if (choice === 1) event.preventDefault()
+    else quitting = false
+  })
 }
 
 function focusOrOpen(): BrowserWindow {
@@ -284,7 +334,10 @@ function showPage(pagePath: string) {
   else window.webContents.send(CHANNELS.navigate, pagePath)
 }
 
-/** `cherryblossom://p/<id>`: open that project. Anything else just brings the app forward. */
+/**
+ * `cherryblossom://p/<id>`: open that project. `cherryblossom://cloud/p/<id>`: open that project of the account.
+ * Anything else just brings the app forward.
+ */
 function openLink(link: string) {
   let url: URL
   try {
@@ -292,8 +345,9 @@ function openLink(link: string) {
   } catch {
     return focusOrOpen()
   }
-  const id = url.pathname.replace(/^\/+/, "")
-  if (url.host === "p" && /^[\w-]+$/.test(id)) showPage(`/p/${id}`)
+  const path = url.pathname.replace(/^\/+/, "")
+  if (url.host === "p" && /^[\w-]+$/.test(path)) showPage(`/p/${path}`)
+  else if (url.host === "cloud" && /^p\/[\w-]+$/.test(path)) showPage(`/cloud/${path}`)
   else focusOrOpen()
 }
 
@@ -353,7 +407,7 @@ function handleIpc() {
   handle(CHANNELS.accountState, () => account.state())
   handle(CHANNELS.accountSignIn, () => signIn())
   handle(CHANNELS.accountSignOut, () => signOut())
-  handle(CHANNELS.accountToken, () => account.accessToken())
+  handle(CHANNELS.accountToken, (_event, force: unknown) => account.accessToken(force === true))
   handle(CHANNELS.telemetryInfo, () => telemetry.info())
   on(CHANNELS.copy, (_e, text: string) => clipboard.writeText(String(text)))
   on(CHANNELS.openExternal, (_e, url: string) => {
