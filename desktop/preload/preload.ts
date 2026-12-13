@@ -111,6 +111,17 @@ const api: DesktopApi = {
       return () => void ipcRenderer.off(CHANNELS.telemetryChanged, handler)
     },
   },
+  updates: {
+    status: () => ipcRenderer.invoke(CHANNELS.updatesStatus),
+    check: () => ipcRenderer.send(CHANNELS.updatesCheck),
+    restart: () => ipcRenderer.send(CHANNELS.updatesAct, "restart"),
+    download: () => ipcRenderer.send(CHANNELS.updatesAct, "download"),
+    onChanged(listener) {
+      const handler = (_event: unknown, status: Parameters<typeof listener>[0]) => listener(status)
+      ipcRenderer.on(CHANNELS.updatesChanged, handler)
+      return () => void ipcRenderer.off(CHANNELS.updatesChanged, handler)
+    },
+  },
   openExternal: (url) => ipcRenderer.send(CHANNELS.openExternal, url),
   onNavigate(listener) {
     const handler = (_event: unknown, path: string) => listener(path)

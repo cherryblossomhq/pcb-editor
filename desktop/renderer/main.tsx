@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { App, type EditorAccount, type ProjectPlace } from "../../src"
+import { App, type AppUpdates, type EditorAccount, type ProjectPlace } from "../../src"
 import { leaveFor } from "../../src/App"
 import { EditorSkeleton } from "../../src/pages/EditorSkeleton"
 import { useAccount } from "../../src/store/accountStore"
 import { browserModelFiles } from "../../src/store/modelFiles"
+import type { UpdateStatus } from "../main/updater"
 import type { AccountState } from "../shared/api"
 import { desktopAgents } from "./agents"
 import { cloudAddress, connectCloud } from "./cloud/client"
@@ -168,6 +169,24 @@ function CloudUnreachable({ message, retry }: { message: string; retry: () => vo
   )
 }
 
+/** The app's updates in the Settings menu: Check for updates, and Restart to update once one is downloaded. */
+function useUpdates(): AppUpdates | undefined {
+  const [status, setStatus] = useState<UpdateStatus | null>(null)
+  useEffect(() => {
+    let current = true
+    const off = desktop.updates.onChanged(setStatus)
+    void desktop.updates.status().then((first) => current && setStatus((seen) => seen ?? first))
+    return () => {
+      current = false
+      off()
+    }
+  }, [])
+  return useMemo(
+    () => status && { ...status, check: desktop.updates.check, restart: desktop.updates.restart, download: desktop.updates.download },
+    [status],
+  ) ?? undefined
+}
+
 type Cloud = { state: "connecting" } | { state: "ready"; value: Awaited<ReturnType<typeof cloudFor>> } | { state: "failed"; message: string }
 
 function DesktopApp({ initial }: { initial: AccountState }) {
@@ -188,6 +207,7 @@ function DesktopApp({ initial }: { initial: AccountState }) {
   const sakura = useMemo(() => desktopSakura(desktop.account, state.siteUrl, distinctId), [state.siteUrl])
   const account = useMemo(() => editorAccount(state), [state])
   const places = useMemo(() => placesFor(state), [state])
+  const updates = useUpdates()
 
   const [cloud, setCloud] = useState<Cloud>({ state: "connecting" })
   const [attempt, setAttempt] = useState(0)
@@ -224,6 +244,7 @@ function DesktopApp({ initial }: { initial: AccountState }) {
       web={signedIn ? web : undefined}
       account={account}
       places={places}
+      updates={updates}
       basePath={inAccount ? CLOUD : ""}
       tips
     />

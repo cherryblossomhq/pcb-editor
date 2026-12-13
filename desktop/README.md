@@ -80,17 +80,24 @@ command to copy; **Look again** in the menu finds it once it's ready.
 The app looks for a new version when it opens and every few hours, in this
 repository's latest release.
 
-- **Windows, and Linux in the AppImage:** the new version downloads in the
-  background and installs when you quit. A notification offers to restart
-  now. The app never restarts on its own, and a restart saves your open
-  projects first, as quitting does.
-- **macOS:** until the app is signed with a developer certificate, macOS won't
-  let it replace itself. A notification says a new version is out, and
-  **Download** gets the DMG: quit the app and drag the new one to
-  Applications.
-- **Check for Updates…** is in the app menu on macOS and in Help on Windows
-  and Linux. `CHERRYBLOSSOM_DISABLE_UPDATES=1` turns the checks off; builds
-  from source never look.
+- **Settings menu** (the gear at the top right): your version and **Check for
+  updates**. The update downloads there, with its progress. Once it has
+  downloaded, **Restart to update** shows in the menu and beside the gear.
+- **Windows, Linux in the AppImage, and macOS signed with a Developer ID:** the
+  new version downloads in the background and installs when you quit, or on
+  **Restart to update**. The app never restarts on its own, and a restart
+  saves your open projects first, as quitting does.
+- **macOS signed ad hoc** (a release built without the Developer ID): macOS
+  won't let the app replace itself. **Update available** beside the gear gets
+  the DMG: quit the app and drag the new one to Applications.
+- **Check for Updates…** is also in the app menu on macOS and in Help on
+  Windows and Linux. `CHERRYBLOSSOM_DISABLE_UPDATES=1` turns the checks off;
+  builds from source never look.
+- **Signing the Mac app:** with the `MAC_CERTIFICATE`,
+  `MAC_CERTIFICATE_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and
+  `APPLE_API_ISSUER` secrets set, the Desktop workflow signs the Mac app with
+  the Developer ID, notarizes it, and ships the zip it updates from
+  (`electron-builder.js`).
 
 ## Usage data
 

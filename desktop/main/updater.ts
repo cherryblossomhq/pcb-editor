@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import path from "node:path"
 import type { MenuItemConstructorOptions } from "electron"
+import type { AppUpdateStatus } from "../../src/store/appUpdates"
 
 // Updates for the installed app, from the GitHub releases the Desktop workflow publishes: each
 // release carries the installers and electron-builder's update feeds beside them (`latest.yml`,
@@ -10,9 +11,13 @@ import type { MenuItemConstructorOptions } from "electron"
 //   when the app quits, and a notification offers to restart now.
 // - macOS: Squirrel.Mac installs an update only when the new app's signature satisfies the running
 //   one's designated requirement, and an ad hoc signature's requirement is its own hash, which no
-//   new version meets. So until the app has a Developer ID, a Mac is told a new version is out and
-//   given the DMG. A build signed by a team (`codesign` reports a TeamIdentifier) updates in place,
-//   from the release's `zip`, with no change here.
+//   new version meets. So a Mac signed ad hoc is told a new version is out and given the DMG. A
+//   build signed with a certificate (a Developer ID, as the Desktop workflow signs with once it has
+//   one: `electron-builder.js`) updates in place, from the release's `zip`, as Windows does.
+//
+// Where it stands shows in the pages' Settings menu (`status`, the editor's `AppUpdates`): Check
+// for updates there looks without a dialog, and once an update is downloaded, Restart to update
+// beside the gear installs it. The app menu's Check for Updates… says how each look went in a dialog.
 //
 // Only an installed build looks (`app.isPackaged`), and none does under
 // `CHERRYBLOSSOM_DISABLE_UPDATES=1`. Nothing ever restarts on its own: a restart is the user's
@@ -38,8 +43,8 @@ export interface ModeInputs {
   platform: NodeJS.Platform
   isPackaged: boolean
   env: Record<string, string | undefined>
-  /** macOS: signed by a team (a Developer ID), so Squirrel.Mac accepts the next version. */
-  macSignedByTeam?: boolean
+  /** macOS: signed with a certificate (a Developer ID), so Squirrel.Mac accepts the next version signed with it. */
+  macSigned?: boolean
 }
 
 const truthy = (value: string | undefined) => {
@@ -47,27 +52,36 @@ const truthy = (value: string | undefined) => {
   return !!v && v !== "0" && v !== "false"
 }
 
-export function updateMode({ platform, isPackaged, env, macSignedByTeam }: ModeInputs): UpdateMode {
+export function updateMode({ platform, isPackaged, env, macSigned }: ModeInputs): UpdateMode {
   if (!isPackaged) return { kind: "off", reason: "development" }
   if (truthy(env.CHERRYBLOSSOM_DISABLE_UPDATES)) return { kind: "off", reason: "disabled" }
   if (platform === "win32") return { kind: "install" }
   // electron-updater replaces the AppImage it was started from; anything else is the user's to replace.
   if (platform === "linux") return env.APPIMAGE ? { kind: "install" } : { kind: "download" }
-  if (platform === "darwin") return macSignedByTeam ? { kind: "install" } : { kind: "download" }
+  if (platform === "darwin") return macSigned ? { kind: "install" } : { kind: "download" }
   return { kind: "off", reason: "unsupported" }
 }
 
-/** Whether `codesign --display --verbose=2` (its stderr) describes a team's signature rather than an ad hoc one. */
-export function signedByTeam(codesignOutput: string): boolean {
+/**
+ * Whether `codesign --display --verbose=2` (its stderr) describes a signature with a certificate rather than an ad hoc
+ * one. A certificate's signature names it (`Authority=`), and the designated requirement Squirrel.Mac holds the next
+ * version to is that certificate's, which the next version signed with it meets.
+ */
+export function signedWithCertificate(codesignOutput: string): boolean {
   if (/^Signature=adhoc\s*$/m.test(codesignOutput)) return false
-  const team = /^TeamIdentifier=(.+)$/m.exec(codesignOutput)?.[1]?.trim()
-  return !!team && team !== "not set"
+  return /^Authority=\S/m.test(codesignOutput)
 }
 
 /** Where a user who updates by hand gets the new version: the Mac's DMG for its chip, the latest release's page elsewhere. */
 export function downloadUrl(platform: NodeJS.Platform, arch: string): string {
   if (platform === "darwin") return `${RELEASES}/latest/download/Cherry-Blossom-mac-${arch === "arm64" ? "arm64" : "x64"}.dmg`
   return `${RELEASES}/latest`
+}
+
+/** A Mac's download failure that trying again won't mend: Squirrel.Mac's refusal (its error domains), or no zip in the release. */
+export function cannotInstallOnMac(error: unknown): boolean {
+  const { code, domain } = (error ?? {}) as { code?: unknown; domain?: unknown }
+  return (typeof domain === "string" && domain.startsWith("SQRL")) || code === "ERR_UPDATER_ZIP_FILE_NOT_FOUND"
 }
 
 /** A failure's code for usage data: electron-updater's, Node's, Squirrel.Mac's (its error domain) or Chromium's, never its message. */
@@ -87,8 +101,11 @@ export interface UpdateCheck {
 
 /** electron-updater, behind what the updater needs of it. */
 export interface UpdateEngine {
-  /** The newest release's version when it is newer than this one, else null; with `download`, fetched in the background. */
-  check(download: boolean): Promise<UpdateCheck | null>
+  /**
+   * The newest release's version when it is newer than this one, else null; with `download`, fetched in the background,
+   * telling `progress` how far along it is (0 to 100).
+   */
+  check(download: boolean, progress?: (percent: number) => void): Promise<UpdateCheck | null>
   /** As the app quits after a restart was asked for: install now and open the new version. A plain quit installs by itself. */
   installAndRelaunch(): void
 }
@@ -126,7 +143,8 @@ export interface UpdaterHost {
   capture(event: string, properties?: Properties): void
 }
 
-type Trigger = "launch" | "periodic" | "manual"
+/** Who asked for a look: the schedule, the app menu (`manual`, told in dialogs) or a page's Settings menu (`settings`, told in the menu). */
+type Trigger = "launch" | "periodic" | "manual" | "settings"
 
 type State =
   | { kind: "idle" }
@@ -136,6 +154,15 @@ type State =
   | { kind: "ready"; version: string }
   /** Download mode: a newer version is out. */
   | { kind: "available"; version: string }
+
+/** How the last look went, for the Settings menu while nothing is on its way: up to date, a look or download asked for there that failed, or nothing to say. */
+type LastCheck = { kind: "current" } | { kind: "failed"; message: string } | null
+
+/** What the pages are told (`DesktopUpdates`): the version running and where its updates stand. */
+export interface UpdateStatus {
+  version: string
+  status: AppUpdateStatus
+}
 
 export interface UpdaterOptions {
   firstCheckMs?: number
@@ -149,7 +176,13 @@ export class Updater {
   private readonly checkEveryMs: number
   private readonly restartRetryMs: number
   private mode: UpdateMode = { kind: "off", reason: "development" }
+  /** Whether the mode is decided yet: until it is, the pages are offered a look, which waits for it. */
+  private modeKnown = false
+  private modeLoad: Promise<void> | null = null
   private state: State = { kind: "idle" }
+  private last: LastCheck = null
+  /** How far the download is, once it says. */
+  private percent: number | null = null
   private engineLoad: Promise<UpdateEngine> | null = null
   /** The engine once loaded: the restart's install has to start before `will-quit` returns. */
   private loaded: UpdateEngine | null = null
@@ -173,7 +206,7 @@ export class Updater {
 
   /** Decides how this copy updates, then looks shortly after launch and every few hours. */
   async start(): Promise<void> {
-    this.mode = await this.host.mode()
+    await this.knowMode()
     if (this.mode.kind === "off") return
     this.host.onWillQuit(() => {
       this.quitting = true
@@ -194,6 +227,28 @@ export class Updater {
 
   get currentMode(): Readonly<UpdateMode> {
     return this.mode
+  }
+
+  /** Where the updates stand, for the pages' Settings menu. */
+  status(): UpdateStatus {
+    const s = this.state
+    const status: AppUpdateStatus = !this.modeKnown
+      ? { kind: "idle" }
+      : this.mode.kind === "off"
+        ? { kind: "off", note: OFF_NOTES[this.mode.reason] }
+        : s.kind === "downloading"
+          ? { kind: "downloading", version: s.version, percent: this.percent }
+          : s.kind === "idle"
+            ? (this.last ?? { kind: "idle" })
+            : s
+    return { version: this.host.version, status }
+  }
+
+  /** From a page's Restart to update, or its Download update, which says how to replace the app before opening the download. */
+  act(action: "restart" | "download") {
+    const s = this.state
+    if (action === "restart") return this.restart()
+    if (s.kind === "available") void this.offerDownload(s.version)
   }
 
   /** The item in the app menu (macOS) or Help (Windows, Linux). */
@@ -217,9 +272,31 @@ export class Updater {
     }, ms)
   }
 
+  /** Decides how this copy updates, once; the pages may have asked before it was known, so they are told. */
+  private knowMode(): Promise<void> {
+    this.modeLoad ??= this.host.mode().then((mode) => {
+      this.mode = mode
+      this.modeKnown = true
+      this.changed()
+    })
+    return this.modeLoad
+  }
+
   private set(state: State) {
     this.state = state
+    this.changed()
+  }
+
+  private changed() {
     for (const listener of this.listeners) listener()
+  }
+
+  private progress(percent: number) {
+    // A whole percent at a time: the pages are told of each.
+    const whole = Math.max(0, Math.min(100, Math.floor(percent)))
+    if (this.state.kind !== "downloading" || whole === this.percent) return
+    this.percent = whole
+    this.changed()
   }
 
   private engine(): Promise<UpdateEngine> {
@@ -233,9 +310,15 @@ export class Updater {
     return this.engineLoad
   }
 
-  /** Looks for a newer version. By hand, every outcome is told; in the background, only a new version, by notification. */
+  /**
+   * Looks for a newer version. From the app menu, every outcome is told in a dialog; from a page's Settings menu, in
+   * the menu (`status`); in the background, only a new version, by notification.
+   */
   async check(trigger: Trigger): Promise<void> {
+    // Asked for before the mode was known (a page's first moments): looked for once it is.
+    await this.knowMode()
     const manual = trigger === "manual"
+    const asked = manual || trigger === "settings"
     const s = this.state
     if (s.kind === "ready") return manual ? this.offerRestart(s.version) : undefined
     if (s.kind === "checking" || s.kind === "downloading") {
@@ -247,18 +330,21 @@ export class Updater {
       return
     }
     const mode = this.mode.kind
+    this.last = null
     this.set({ kind: "checking" })
     let found: UpdateCheck | null
     try {
-      found = await (await this.engine()).check(mode === "install")
+      found = await (await this.engine()).check(mode === "install", (percent) => this.progress(percent))
     } catch (error) {
+      if (trigger === "settings") this.last = { kind: "failed", message: "Couldn't reach the update server. Try again later." }
       this.set(s.kind === "available" ? s : { kind: "idle" })
       this.failed("check", trigger, error)
       if (manual) await this.tell("Couldn't check for updates", `The update server couldn't be reached, or the newest release isn't ready yet. Try again later.\n\n(${errorCode(error)})`)
       return
     }
-    if (manual) this.host.capture("desktop_update_checked", { outcome: found ? "available" : "up_to_date", to_version: found?.version ?? null })
+    if (asked) this.host.capture("desktop_update_checked", { outcome: found ? "available" : "up_to_date", to_version: found?.version ?? null, trigger })
     if (!found) {
+      this.last = { kind: "current" }
       this.set({ kind: "idle" })
       if (manual) await this.tell("You're up to date", `Cherry Blossom ${this.host.version} is the newest version.`)
       return
@@ -268,40 +354,40 @@ export class Updater {
       this.told.add(`available:${version}`)
       this.host.capture("desktop_update_available", { to_version: version, mode, trigger })
     }
-    if (mode === "download" || !found.downloaded) return this.available(version, manual)
+    if (mode === "download" || !found.downloaded) return this.available(version, trigger)
 
+    this.percent = null
     this.set({ kind: "downloading", version })
     if (manual) void this.tell(`Downloading Cherry Blossom ${version}`, "It installs when you quit. You'll be asked whether to restart once it has downloaded.")
     const started = Date.now()
     try {
       await found.downloaded
     } catch (error) {
+      if (trigger === "settings") this.last = { kind: "failed", message: "The update didn't download. It's tried again later." }
       this.set({ kind: "idle" })
       this.failed("download", trigger, error)
-      // On a Mac, Squirrel.Mac refusing the new version (its signature) won't change by trying again: hand over the DMG instead.
-      if (this.host.platform === "darwin") {
+      // On a Mac, Squirrel.Mac refusing the new version (its signature), or a release with no zip to install from (one built
+      // without the Developer ID), won't change by trying again: hand over the DMG instead. Anything else (the network) is tried again.
+      if (this.host.platform === "darwin" && cannotInstallOnMac(error)) {
+        this.last = null
         this.mode = { kind: "download" }
-        return this.available(version, manual)
+        return this.available(version, trigger)
       }
       if (manual) await this.tell("Couldn't download the update", `It will be tried again later.\n\n(${errorCode(error)})`)
       return
     }
     this.host.capture("desktop_update_downloaded", { to_version: version, duration_ms: Date.now() - started })
     this.set({ kind: "ready", version })
-    // Told by hand, it needn't be told again.
-    if (manual) {
-      this.told.add(`ready:${version}`)
-      return this.offerRestart(version)
-    }
+    // Asked for, it is told where it was asked (a dialog, or the Settings menu and its pill): no notification as well.
+    if (asked) this.told.add(`ready:${version}`)
+    if (manual) return this.offerRestart(version)
     this.notifyOnce(`ready:${version}`, `Cherry Blossom ${version} is ready`, "It installs when you quit, or click to restart now.", () => void this.offerRestart(version))
   }
 
-  private available(version: string, manual: boolean) {
+  private available(version: string, trigger: Trigger) {
     this.set({ kind: "available", version })
-    if (manual) {
-      this.told.add(`download:${version}`)
-      return this.offerDownload(version)
-    }
+    if (trigger === "manual" || trigger === "settings") this.told.add(`download:${version}`)
+    if (trigger === "manual") return this.offerDownload(version)
     this.notifyOnce(`download:${version}`, `Cherry Blossom ${version} is available`, "Click to download it.", () => void this.offerDownload(version))
   }
 
@@ -386,10 +472,19 @@ export class Updater {
   }
 }
 
-const OFF_REASONS: Record<Extract<UpdateMode, { kind: "off" }>["reason"], string> = {
+type OffReason = Extract<UpdateMode, { kind: "off" }>["reason"]
+
+const OFF_REASONS: Record<OffReason, string> = {
   development: "This copy of Cherry Blossom isn't an installed release, so it doesn't update itself.",
   disabled: "CHERRYBLOSSOM_DISABLE_UPDATES is set, so Cherry Blossom doesn't look for updates.",
   unsupported: "Cherry Blossom doesn't update itself on this system.",
+}
+
+/** The same, short, under the version in the Settings menu. */
+const OFF_NOTES: Record<OffReason, string> = {
+  development: "A build from source: no updates",
+  disabled: "Updates are turned off",
+  unsupported: "No updates on this system",
 }
 
 // ---------- In the app ----------
@@ -420,7 +515,7 @@ export function electronUpdaterHost(
       const inputs = { platform, isPackaged: app.isPackaged, env: process.env }
       const mode = updateMode(inputs)
       if (platform !== "darwin" || mode.kind === "off") return mode
-      return updateMode({ ...inputs, macSignedByTeam: await macSignedByTeam(path.resolve(path.dirname(process.execPath), "..", "..")) })
+      return updateMode({ ...inputs, macSigned: await macSignedWithCertificate(path.resolve(path.dirname(process.execPath), "..", "..")) })
     },
     engine: () => loadEngine(electron.autoUpdater),
     async ask(box) {
@@ -448,10 +543,10 @@ export function electronUpdaterHost(
   }
 }
 
-/** Whether the app bundle at `bundle` is signed by a team; false if `codesign` can't say. */
-function macSignedByTeam(bundle: string): Promise<boolean> {
+/** Whether the app bundle at `bundle` is signed with a certificate; false if `codesign` can't say. */
+function macSignedWithCertificate(bundle: string): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile("/usr/bin/codesign", ["--display", "--verbose=2", bundle], { timeout: 10_000 }, (error, _stdout, stderr) => resolve(!error && signedByTeam(String(stderr))))
+    execFile("/usr/bin/codesign", ["--display", "--verbose=2", bundle], { timeout: 10_000 }, (error, _stdout, stderr) => resolve(!error && signedWithCertificate(String(stderr))))
   })
 }
 
@@ -463,10 +558,16 @@ async function loadEngine(squirrel: Electron["autoUpdater"]): Promise<UpdateEngi
   // Windows and Linux: installed as the app quits. macOS: handed to Squirrel.Mac once downloaded, which swaps the app as it quits.
   updater.autoInstallOnAppQuit = true
   return {
-    async check(download) {
+    async check(download, progress) {
       const result = await updater.checkForUpdates()
       if (!result?.isUpdateAvailable) return null
+      const onProgress = (info: { percent: number }) => progress?.(info.percent)
+      if (download) updater.on("download-progress", onProgress)
       const fetched = download ? updater.downloadUpdate() : null
+      fetched?.then(
+        () => updater.off("download-progress", onProgress),
+        () => updater.off("download-progress", onProgress),
+      )
       // Squirrel.Mac has the update only once it has checked the new app's signature: electron-updater
       // reports it downloaded before that, so a Mac waits for Squirrel's own word, or its error.
       const downloaded =

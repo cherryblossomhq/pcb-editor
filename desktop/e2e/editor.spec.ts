@@ -216,6 +216,20 @@ test.describe("editor smoke", () => {
     await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue(/555/)
   })
 
+  test("the Settings menu ends with the app's version and its updates, from the main process: none in a build from source", async ({ page, app }) => {
+    const version = await app.evaluate(({ app }) => app.getVersion())
+    for (const where of ["dashboard", "editor"]) {
+      if (where === "editor") await openExample(page, /555 LED blinker/)
+      await page.getByRole("button", { name: "Settings" }).click()
+      const row = page.getByRole("menu", { name: "Settings" }).getByRole("menuitem").last()
+      await expect(row).toHaveText(`Version ${version}A build from source: no updates`)
+      await expect(row).toHaveAttribute("aria-disabled", "true")
+      await page.keyboard.press("Escape")
+      await page.mouse.click(5, 300)
+      await expect(page.getByRole("button", { name: /Restart to update|Update available/ })).toHaveCount(0)
+    }
+  })
+
   test("a part dragged off the canvas and released over a panel stays where it was dropped", async ({ page }) => {
     await openExample(page, /555 LED blinker/)
     // The hook (src/index.ts) and the canvas's world transform locate a part.

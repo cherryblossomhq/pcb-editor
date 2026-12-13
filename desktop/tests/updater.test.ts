@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { downloadUrl, errorCode, signedByTeam, updateMode, Updater, type MessageBox, type UpdateCheck, type UpdateMode, type UpdaterHost } from "../main/updater"
+import { cannotInstallOnMac, downloadUrl, errorCode, signedWithCertificate, updateMode, Updater, type MessageBox, type UpdateCheck, type UpdateMode, type UpdaterHost } from "../main/updater"
 
 const HOUR = 60 * 60 * 1000
 
@@ -40,6 +40,8 @@ function fakeHost(options: FakeOptions = {}) {
     opened: [] as string[],
     events: [] as { event: string; properties: Record<string, unknown> }[],
     checks: [] as boolean[],
+    /** The last check's download progress, to move by hand. */
+    progress: undefined as ((percent: number) => void) | undefined,
     quits: 0,
     installs: 0,
   }
@@ -50,8 +52,9 @@ function fakeHost(options: FakeOptions = {}) {
     downloadUrl: "https://example.test/download",
     mode: async () => options.mode ?? { kind: "install" },
     engine: async () => ({
-      async check(download) {
+      async check(download, progress) {
         seen.checks.push(download)
+        seen.progress = progress
         const next = checks.length > 1 ? checks.shift()! : checks[0]
         if (next instanceof Error) throw next
         return next
@@ -92,20 +95,23 @@ test("only installed builds update: in place on Windows and in an AppImage, by d
   expect(updateMode({ ...packaged, platform: "linux", env: { APPIMAGE: "/home/ada/Cherry-Blossom-linux-x86_64.AppImage" } })).toEqual({ kind: "install" })
   expect(updateMode({ ...packaged, platform: "linux" })).toEqual({ kind: "download" })
   expect(updateMode({ ...packaged, platform: "darwin" })).toEqual({ kind: "download" })
-  expect(updateMode({ ...packaged, platform: "darwin", macSignedByTeam: true })).toEqual({ kind: "install" })
+  expect(updateMode({ ...packaged, platform: "darwin", macSigned: true })).toEqual({ kind: "install" })
   expect(updateMode({ ...packaged, platform: "freebsd" })).toEqual({ kind: "off", reason: "unsupported" })
   // The opt-out, read as DO_NOT_TRACK is.
   for (const value of ["1", "true", "yes"]) expect(updateMode({ ...packaged, platform: "win32", env: { CHERRYBLOSSOM_DISABLE_UPDATES: value } })).toEqual({ kind: "off", reason: "disabled" })
   for (const value of ["", "0", "false"]) expect(updateMode({ ...packaged, platform: "win32", env: { CHERRYBLOSSOM_DISABLE_UPDATES: value } })).toEqual({ kind: "install" })
 })
 
-test("a Mac updates in place only when signed by a team: codesign's word on an ad hoc and a Developer ID signature", () => {
+test("a Mac updates in place only when signed with a certificate: codesign's word on ad hoc, Developer ID and self-signed signatures", () => {
   const adHoc = ["Executable=/Applications/Cherry Blossom.app/Contents/MacOS/Cherry Blossom", "Identifier=com.trycherryblossom.desktop", "Format=app bundle with Mach-O thin (arm64)", "CodeDirectory v=20400 size=511 flags=0x2(adhoc) hashes=5+7 location=embedded", "Signature=adhoc", "Info.plist entries=33", "TeamIdentifier=not set", "Sealed Resources version=2 rules=13 files=4"].join("\n")
   const developerId = ["Identifier=com.trycherryblossom.desktop", "Authority=Developer ID Application: Cherry Blossom (AB12CD34EF)", "Authority=Developer ID Certification Authority", "Authority=Apple Root CA", "TeamIdentifier=AB12CD34EF"].join("\n")
-  expect(signedByTeam(adHoc)).toBe(false)
-  expect(signedByTeam(developerId)).toBe(true)
-  expect(signedByTeam("TeamIdentifier=not set")).toBe(false)
-  expect(signedByTeam("code object is not signed at all")).toBe(false)
+  // A certificate of one's own: Squirrel.Mac holds the next version to that same certificate, as it does a Developer ID's.
+  const selfSigned = ["Identifier=com.trycherryblossom.desktop", "CodeDirectory v=20500 size=511 flags=0x10000(runtime) hashes=5+7 location=embedded", "Authority=Cherry Blossom Test Signing", "TeamIdentifier=not set"].join("\n")
+  expect(signedWithCertificate(adHoc)).toBe(false)
+  expect(signedWithCertificate(developerId)).toBe(true)
+  expect(signedWithCertificate(selfSigned)).toBe(true)
+  expect(signedWithCertificate("TeamIdentifier=not set")).toBe(false)
+  expect(signedWithCertificate("code object is not signed at all")).toBe(false)
 })
 
 test("updating by hand gets the DMG for the Mac's chip, under the names the README links, or the latest release", () => {
@@ -171,7 +177,8 @@ test("in the background, a new version downloads and a notification (never a dia
   await updater.start()
   await vi.advanceTimersByTimeAsync(10_000)
 
-  expect(menus).toEqual(["Checking for Updates…", "Downloading Update…", "Restart to Update"])
+  // The first: the mode known, for the pages.
+  expect(menus).toEqual(["Check for Updates…", "Checking for Updates…", "Downloading Update…", "Restart to Update"])
   expect(seen.boxes).toEqual([])
   expect(seen.notes).toHaveLength(1)
   expect(seen.notes[0]).toMatchObject({ title: "Cherry Blossom 1.1.0 is ready", body: "It installs when you quit, or click to restart now." })
@@ -262,7 +269,7 @@ test("by hand: up to date and failures are told, and only by hand", async () => 
 
   await updater.check("manual")
   expect(seen.boxes.at(-1)).toMatchObject({ message: "You're up to date", detail: "Cherry Blossom 1.0.0 is the newest version." })
-  expect(seen.events.filter((e) => e.event === "desktop_update_checked").map((e) => e.properties)).toEqual([{ outcome: "up_to_date", to_version: null }])
+  expect(seen.events.filter((e) => e.event === "desktop_update_checked").map((e) => e.properties)).toEqual([{ outcome: "up_to_date", to_version: null, trigger: "manual" }])
 })
 
 test("by hand: a new version says it's downloading, then offers the restart", async () => {
@@ -370,4 +377,161 @@ test("on Windows a failed download is tried again at the next check", async () =
   await vi.advanceTimersByTimeAsync(4 * HOUR)
   expect(seen.checks).toEqual([true, true])
   expect(updater.current).toEqual({ kind: "ready", version: "1.1.0" })
+})
+
+// ---------- The Settings menu (the pages' `AppUpdates`) ----------
+
+test("the Settings menu shows nothing to do until the mode is known, and why a build doesn't update, in short", async () => {
+  const { host } = fakeHost({ mode: { kind: "off", reason: "development" } })
+  const updater = new Updater(host)
+  expect(updater.status()).toEqual({ version: "1.0.0", status: { kind: "idle" } })
+  const told: unknown[] = []
+  updater.onChanged(() => told.push(updater.status().status))
+  await updater.start()
+  expect(told).toEqual([{ kind: "off", note: "A build from source: no updates" }])
+})
+
+test("from the Settings menu, a look is told in the menu, never in a dialog: up to date, or why it didn't get through", async () => {
+  const offline = new Error("net::ERR_INTERNET_DISCONNECTED")
+  const { host, seen } = fakeHost({ checks: [null, offline, offline, null] })
+  const updater = new Updater(host)
+  await updater.start()
+  const told: string[] = []
+  updater.onChanged(() => told.push(updater.status().status.kind))
+
+  await updater.check("settings")
+  expect(told).toEqual(["checking", "current"])
+  expect(updater.status().status).toEqual({ kind: "current" })
+
+  await updater.check("settings")
+  expect(updater.status().status).toEqual({ kind: "failed", message: "Couldn't reach the update server. Try again later." })
+  expect(seen.boxes).toEqual([])
+
+  // In the background a failure is out of sight: the menu offers a look, as before any.
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(updater.status().status).toEqual({ kind: "idle" })
+  await updater.check("settings")
+  expect(updater.status().status).toEqual({ kind: "current" })
+  expect(seen.boxes).toEqual([])
+  expect(seen.events.filter((e) => e.event === "desktop_update_checked").map((e) => e.properties)).toEqual([
+    { outcome: "up_to_date", to_version: null, trigger: "settings" },
+    { outcome: "up_to_date", to_version: null, trigger: "settings" },
+  ])
+})
+
+test("from the Settings menu, a new version shows its download a whole percent at a time, then Restart to update, with no notification", async () => {
+  const download = later()
+  const { host, seen, quitNow } = fakeHost({ checks: [found("1.1.0", download.promise)] })
+  const updater = new Updater(host)
+  await updater.start()
+  const told: unknown[] = []
+  updater.onChanged(() => told.push(updater.status().status))
+
+  const checking = updater.check("settings")
+  await vi.advanceTimersByTimeAsync(0)
+  expect(updater.status().status).toEqual({ kind: "downloading", version: "1.1.0", percent: null })
+  for (const percent of [0.4, 12.2, 12.9, 57.5, 100]) seen.progress?.(percent)
+  download.resolve()
+  await checking
+  expect(told).toEqual([
+    { kind: "checking" },
+    { kind: "downloading", version: "1.1.0", percent: null },
+    { kind: "downloading", version: "1.1.0", percent: 0 },
+    { kind: "downloading", version: "1.1.0", percent: 12 },
+    { kind: "downloading", version: "1.1.0", percent: 57 },
+    { kind: "downloading", version: "1.1.0", percent: 100 },
+    { kind: "ready", version: "1.1.0" },
+  ])
+  expect(seen.boxes).toEqual([])
+  expect(seen.notes).toEqual([])
+  // The launch's look finds it waiting: nothing more to tell, nothing fetched again.
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(seen.checks).toEqual([true])
+  expect(seen.notes).toEqual([])
+
+  // Restart to update quits as the user would, and installs as the app goes.
+  updater.act("restart")
+  expect(seen.quits).toBe(1)
+  quitNow()
+  expect(seen.installs).toBe(1)
+})
+
+test("from the Settings menu, by download: Download update says how to replace the app, then opens the download", async () => {
+  const { host, seen } = fakeHost({ mode: { kind: "download" }, platform: "darwin", checks: [found("1.1.0", null)], answer: () => 0 })
+  const updater = new Updater(host)
+  await updater.start()
+  await updater.check("settings")
+  expect(updater.status().status).toEqual({ kind: "available", version: "1.1.0" })
+  expect(seen.boxes).toEqual([])
+  expect(seen.notes).toEqual([])
+
+  updater.act("download")
+  await vi.advanceTimersByTimeAsync(0)
+  expect(seen.boxes.map((b) => b.message)).toEqual(["Cherry Blossom 1.1.0 is available"])
+  expect(seen.boxes[0].detail).toContain("drag the new one to Applications")
+  expect(seen.opened).toEqual(["https://example.test/download"])
+  // Nothing to restart into.
+  updater.act("restart")
+  expect(seen.quits).toBe(0)
+})
+
+test("from the Settings menu, a download that fails is said in the menu, and a Mac that Squirrel.Mac refuses is offered the download", async () => {
+  const reset = new Error("net::ERR_CONNECTION_RESET")
+  const windows = fakeHost({ checks: [found("1.1.0", failed(reset))] })
+  const onWindows = new Updater(windows.host)
+  await onWindows.start()
+  await onWindows.check("settings")
+  expect(onWindows.status().status).toEqual({ kind: "failed", message: "The update didn't download. It's tried again later." })
+  expect(windows.seen.boxes).toEqual([])
+
+  const refused = Object.assign(new Error("Code signature … did not pass validation"), { domain: "SQRLCodeSignatureErrorDomain" })
+  const mac = fakeHost({ platform: "darwin", checks: [found("1.1.0", failed(refused))] })
+  const onMac = new Updater(mac.host)
+  await onMac.start()
+  await onMac.check("settings")
+  expect(onMac.status().status).toEqual({ kind: "available", version: "1.1.0" })
+  expect(mac.seen.boxes).toEqual([])
+  expect(mac.seen.notes).toEqual([])
+})
+
+test("a Mac signed with the Developer ID tries a download the network broke again, and only a refusal or a release with no zip hands over the DMG", async () => {
+  const reset = new Error("net::ERR_CONNECTION_RESET")
+  const noZip = Object.assign(new Error("ZIP file not provided"), { code: "ERR_UPDATER_ZIP_FILE_NOT_FOUND" })
+  expect(cannotInstallOnMac(reset)).toBe(false)
+  expect(cannotInstallOnMac(noZip)).toBe(true)
+  expect(cannotInstallOnMac(Object.assign(new Error("x"), { domain: "SQRLCodeSignatureErrorDomain" }))).toBe(true)
+  expect(cannotInstallOnMac(Object.assign(new Error("x"), { domain: "NSURLErrorDomain" }))).toBe(false)
+
+  const { host, seen } = fakeHost({ platform: "darwin", checks: [found("1.1.0", failed(reset)), found("1.1.0"), found("1.2.0", failed(noZip)), found("1.2.0", null)] })
+  const updater = new Updater(host)
+  await updater.start()
+  await updater.check("settings")
+  expect(updater.status().status).toEqual({ kind: "failed", message: "The update didn't download. It's tried again later." })
+  expect(updater.currentMode).toEqual({ kind: "install" })
+  await updater.check("settings")
+  expect(updater.status().status).toEqual({ kind: "ready", version: "1.1.0" })
+
+  // A later release built without the Developer ID: nothing to install in place from.
+  const again = new Updater(fakeHost({ platform: "darwin", checks: [found("1.2.0", failed(noZip))] }).host)
+  await again.start()
+  await again.check("settings")
+  expect(again.status().status).toEqual({ kind: "available", version: "1.2.0" })
+  expect(again.currentMode).toEqual({ kind: "download" })
+  expect(seen.boxes).toEqual([])
+})
+
+test("a look asked for before the mode is known waits for it, rather than doing nothing", async () => {
+  let decide!: (mode: UpdateMode) => void
+  const { host, seen } = fakeHost({ checks: [null] })
+  host.mode = () => new Promise((resolve) => (decide = resolve))
+  const updater = new Updater(host)
+  const starting = updater.start()
+  const looking = updater.check("settings")
+  await vi.advanceTimersByTimeAsync(0)
+  expect(seen.checks).toEqual([])
+  decide({ kind: "install" })
+  await looking
+  await starting
+  expect(seen.checks).toEqual([true])
+  expect(updater.status().status).toEqual({ kind: "current" })
 })

@@ -9,6 +9,7 @@ import type {
 } from "../../src/store/storage"
 import type { AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import type { McpToolResult } from "../mcp/calls"
+import type { UpdateStatus } from "../main/updater"
 
 // What the preload script (`preload/preload.ts`) puts on `window.desktop`, and the IPC channels
 // behind it. Types only, besides the channel names: the preload, the main process and the pages
@@ -149,8 +150,21 @@ export interface DesktopTelemetry {
   onChanged(listener: (info: TelemetryInfo) => void): () => void
 }
 
+/** The app's updates (`main/updater.ts`), for the pages' Settings menu. */
+export interface DesktopUpdates {
+  status(): Promise<UpdateStatus>
+  /** Look now; how it goes is told by `onChanged`, never in a dialog. */
+  check(): void
+  /** Quit and open the downloaded version, as the app menu's Restart to Update does. */
+  restart(): void
+  /** Get the newer version that this copy can't install itself: a dialog says how to replace the app, then opens the download. */
+  download(): void
+  onChanged(listener: (status: UpdateStatus) => void): () => void
+}
+
 export interface DesktopApi {
   platform: string
+  updates: DesktopUpdates
   account: DesktopAccount
   telemetry: DesktopTelemetry
   projects: DesktopProjects
@@ -199,6 +213,10 @@ export const CHANNELS = {
   accountChanged: "account:changed",
   telemetryInfo: "telemetry:info",
   telemetryChanged: "telemetry:changed",
+  updatesStatus: "updates:status",
+  updatesCheck: "updates:check",
+  updatesAct: "updates:act",
+  updatesChanged: "updates:changed",
   copy: "app:copy",
   openExternal: "app:open-external",
   navigate: "app:navigate",

@@ -11,6 +11,7 @@ import { EditorSkeleton } from "./pages/EditorSkeleton"
 import { AccountContext, type EditorAccount } from "./store/account"
 import { useCopilot } from "./store/copilotStore"
 import { connectFabQuotes, type FabQuoteSource } from "./store/fabQuotes"
+import { AppUpdatesContext, type AppUpdates } from "./store/appUpdates"
 import { connectFeedback, type FeedbackSink } from "./store/feedback"
 import { browserModelFiles, connectModelFiles, type ModelFileStore } from "./store/modelFiles"
 import { connectPartModels, type PartModelSource } from "./store/partModels"
@@ -153,6 +154,11 @@ export interface AppProps {
    */
   feedback?: FeedbackSink
   /**
+   * An installed app's updates (the desktop app's): the Settings menu checks for one, and once one is downloaded, a
+   * "Restart to update" beside it installs it. Without it, as on the website, which is always the latest, neither shows.
+   */
+  updates?: AppUpdates
+  /**
    * The send to PCBWay behind the Export dialog's "Order on PCBWay", and PCBWay's own price for the bare boards, shown in its
    * row: the website's sends and asks on its server, where the keys are and where PCBWay's upload can be read. Without it the
    * dialog has no "Order on PCBWay".
@@ -182,7 +188,7 @@ let promptHandled = false
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "missing" } | { state: "failed"; message: string }
 
-export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, agents, modelFiles, partModels, account, places, feedback, fabQuotes, tips = false, basePath: base = "" }: AppProps) {
+export function App({ managedAi, storage: given, initialPrompt, supplierParts, web, agents, modelFiles, partModels, account, places, feedback, updates, fabQuotes, tips = false, basePath: base = "" }: AppProps) {
   // During render rather than in an effect: the copilot panel's effects run before this
   // component's, and its first account fetch needs the host's token already. Only when the
   // prop changes, so a host installed through the development hook isn't undone by a re-render.
@@ -321,7 +327,11 @@ export function App({ managedAi, storage: given, initialPrompt, supplierParts, w
     window.history.replaceState(null, "", `${pathname}${viewQuery(search, view)}${hash}`)
   }, [shown, view])
 
-  return <AccountContext.Provider value={account}>{content()}</AccountContext.Provider>
+  return (
+    <AccountContext.Provider value={account}>
+      <AppUpdatesContext.Provider value={updates}>{content()}</AppUpdatesContext.Provider>
+    </AccountContext.Provider>
+  )
 
   function content() {
     if (route.page === "home") {

@@ -27,7 +27,7 @@ const SCHEME = "app"
 const ORIGIN = `${SCHEME}://cherryblossom`
 /** Links that open a project in the app: `cherryblossom://p/<id>`, given to assistants and the user. */
 const LINK_SCHEME = "cherryblossom"
-/** `appId` in electron-builder.yml: on Windows, the id the installer gives the Start menu shortcut, which notifications need. */
+/** `appId` in electron-builder.js: on Windows, the id the installer gives the Start menu shortcut, which notifications need. */
 const APP_ID = "com.trycherryblossom.desktop"
 const DEFAULT_MCP_PORT = 47821
 const RENDERER = path.join(__dirname, "renderer")
@@ -143,7 +143,14 @@ async function start() {
   await telemetry.load()
   if (process.platform === "win32") app.setAppUserModelId(APP_ID)
   updater = new Updater(electronUpdaterHost({ app, autoUpdater, BrowserWindow, dialog, Notification, shell }, (event, properties) => telemetry.capture(event, properties)))
-  updater.onChanged(() => Menu.setApplicationMenu(Menu.buildFromTemplate(menu())))
+  // The menu's item changes with what the updater is doing, not with each percent of a download; the pages are told of each.
+  let updateShown = updater.current.kind
+  updater.onChanged(() => {
+    broadcast(CHANNELS.updatesChanged, updater.status())
+    if (updater.current.kind === updateShown) return
+    updateShown = updater.current.kind
+    Menu.setApplicationMenu(Menu.buildFromTemplate(menu()))
+  })
   account = new Account({ cloud, open: (url) => void shell.openExternal(url), fetch: netFetch, store: sessionStore(path.join(app.getPath("userData"), "account.bin")) })
   await account.load()
   telemetry.identify(account.state().user?.id ?? null)
@@ -409,6 +416,11 @@ function handleIpc() {
   handle(CHANNELS.accountSignOut, () => signOut())
   handle(CHANNELS.accountToken, (_event, force: unknown) => account.accessToken(force === true))
   handle(CHANNELS.telemetryInfo, () => telemetry.info())
+  handle(CHANNELS.updatesStatus, () => updater.status())
+  on(CHANNELS.updatesCheck, () => void updater.check("settings"))
+  on(CHANNELS.updatesAct, (_e, action: unknown) => {
+    if (action === "restart" || action === "download") updater.act(action)
+  })
   on(CHANNELS.copy, (_e, text: string) => clipboard.writeText(String(text)))
   on(CHANNELS.openExternal, (_e, url: string) => {
     if (/^https:\/\//i.test(url)) void shell.openExternal(url)
