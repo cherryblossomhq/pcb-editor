@@ -911,7 +911,7 @@ test.describe("parts and Sakura", () => {
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   })
 
-  test("with none of the user's agents ready, the AI panel says how to get one, and Sakura asks to sign in in the browser instead of calling a model", async ({ page, desktop }) => {
+  test("with none of the user's agents ready, the AI panel says how to get one, and Sakura asks to sign in instead of calling a model", async ({ page, desktop }) => {
     const modelCalls: string[] = []
     page.on("request", (request) => {
       if (/\/api\/v1\/chat\//.test(request.url())) modelCalls.push(request.url())
@@ -931,14 +931,14 @@ test.describe("parts and Sakura", () => {
     await expect(composer).toBeDisabled()
     await expect(composer).toHaveAttribute("placeholder", "Claude Code isn't ready yet")
 
-    // Sakura, picked instead, runs on Cherry Blossom's managed AI, which the app doesn't have: she asks to sign in, which opens
-    // the hosted app in the browser.
+    // Sakura, picked instead, runs on Cherry Blossom's managed AI, on the user's account: signed out, she asks to sign in, which
+    // opens the sign-in page in the browser.
     await panel.getByRole("button", { name: /^Agent: Claude Code/ }).click()
     await page.getByRole("dialog", { name: "Agent and model" }).getByRole("tab", { name: /^Sakura/ }).click()
     await expect(panel.getByText("Sign in to use Sakura").first()).toBeVisible()
     await expect(composer).toBeDisabled()
     await panel.getByRole("button", { name: "Sign in" }).click()
-    await expect.poll(() => desktop.opened()).toEqual(["https://www.trycherryblossom.com/app"])
+    await expect.poll(async () => (await desktop.opened()).map((url) => url.split("?")[0])).toEqual(["https://api.workos.com/user_management/authorize"])
     expect(modelCalls).toEqual([])
 
     // ⌃L closes and reopens the panel.
@@ -947,6 +947,92 @@ test.describe("parts and Sakura", () => {
     await page.keyboard.press("Control+KeyL")
     await expect(panel).toBeVisible()
     await expect(panel.getByText("Sign in to use Sakura").first()).toBeVisible()
+  })
+
+  test("signed in in the browser, Sakura has the account's plan from the hosted app, and signing out takes it back", async ({ page, desktop, app }) => {
+    // The sign-in service and the hosted app as the main process reaches them, through `net.fetch`.
+    const me = {
+      user: { id: "user_e2e", email: "ada@example.com", name: "Ada Lovelace" },
+      plan: { tier: "pro", name: "Pro", managedAi: true, allowedModels: ["anthropic/claude-opus-5.5"] },
+      limits: { maxTokensPerRequest: 64000, monthlyTokens: 4_000_000 },
+      usage: { monthlyTokens: 0, monthResetsAt: null },
+      credits: { available: true, balance: 0, balanceCents: 0, autoRefill: false, refilling: false },
+    }
+    await app.evaluate(({ net }, me) => {
+      const sent: { url: string; authorization: string | null; surface: string | null; body: string | null }[] = []
+      ;(globalThis as unknown as { __sent: typeof sent }).__sent = sent
+      const token = `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600, sid: "session_e2e" })).toString("base64url")}.s`
+      net.fetch = async (input, init) => {
+        const request = new Request(input, init)
+        const body = init?.body ? String(init.body) : null
+        sent.push({ url: request.url, authorization: request.headers.get("authorization"), surface: request.headers.get("x-cherryblossom-surface"), body })
+        if (request.url === "https://api.workos.com/user_management/authenticate") {
+          return Response.json({ user: { id: "user_e2e", email: "ada@example.com", first_name: "Ada", last_name: "Lovelace" }, access_token: token, refresh_token: "refresh-e2e" })
+        }
+        if (request.url === "https://www.trycherryblossom.com/api/v1/me") {
+          return request.headers.get("authorization") === `Bearer ${token}`
+            ? Response.json(me)
+            : Response.json({ error: { type: "not_authenticated", message: "Sign in to use Cherry Blossom managed AI." } }, { status: 401 })
+        }
+        if (request.url.startsWith("https://api.workos.com/user_management/sessions/logout")) return new Response(null, { status: 302 })
+        throw new TypeError("Failed to fetch: the e2e suite has no network.")
+      }
+    }, me)
+    const sent = () => app.evaluate(() => (globalThis as unknown as { __sent: { url: string; authorization: string | null; surface: string | null; body: string | null }[] }).__sent)
+    const menuLabels = () =>
+      app.evaluate(({ Menu }) => {
+        const labels: string[] = []
+        const walk = (items: Electron.MenuItem[]) => items.forEach((i) => (labels.push(i.label), i.submenu && walk(i.submenu.items)))
+        walk(Menu.getApplicationMenu()?.items ?? [])
+        return labels
+      })
+
+    await newProject(page)
+    await openSakura(page)
+    const panel = page.getByRole("complementary", { name: "Sakura" })
+    await panel.getByRole("button", { name: /^Agent: Claude Code/ }).click()
+    await page.getByRole("dialog", { name: "Agent and model" }).getByRole("tab", { name: /^Sakura/ }).click()
+    await expect(panel.getByText("Sign in to use Sakura").first()).toBeVisible()
+    expect(await menuLabels()).toContain("Sign In to Cherry Blossom…")
+    await panel.getByRole("button", { name: "Sign in" }).click()
+
+    // The browser comes back to the app's own server on 127.0.0.1 with the code, which the app trades with its PKCE verifier.
+    await expect.poll(async () => (await desktop.opened()).length).toBe(1)
+    const authorize = new URL((await desktop.opened())[0])
+    expect(authorize.searchParams.get("client_id")).toBe("client_01KWXBVDSWTGCJKJXM6N64Q34F")
+    const back = new URL(authorize.searchParams.get("redirect_uri")!)
+    expect(back.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    back.search = new URLSearchParams({ code: "code-e2e", state: authorize.searchParams.get("state")! }).toString()
+    expect(await (await fetch(back)).text()).toContain("You're signed in")
+
+    // Sakura asks the plan again, through the app's own /api/v1, which the main process passes to the hosted app's.
+    const composer = panel.getByRole("textbox", { name: "Message Sakura" })
+    await expect(composer).toBeEnabled()
+    await expect(panel.getByText("Sign in to use Sakura")).toHaveCount(0)
+    const asked = await sent()
+    const exchange = JSON.parse(asked.find((r) => r.url.endsWith("/user_management/authenticate"))!.body!) as Record<string, string>
+    expect(exchange).toMatchObject({ client_id: "client_01KWXBVDSWTGCJKJXM6N64Q34F", grant_type: "authorization_code", code: "code-e2e" })
+    expect(exchange.code_verifier).toBeTruthy()
+    expect(exchange).not.toHaveProperty("client_secret")
+    const plan = asked.find((r) => r.url === "https://www.trycherryblossom.com/api/v1/me" && r.authorization !== null)!
+    expect(plan.authorization).toMatch(/^Bearer h\./)
+    expect(plan.surface).toBe("desktop")
+    expect(await menuLabels()).toEqual(expect.arrayContaining(["Signed In as ada@example.com", "Manage Account…", "Plans and Billing…", "Sign Out"]))
+
+    // Signing out, from the menu: the session ends with the sign-in service, and Sakura asks to sign in again.
+    await app.evaluate(({ Menu }) => {
+      const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+        for (const item of items) {
+          if (item.label === "Sign Out") return item
+          const inner = item.submenu && find(item.submenu.items)
+          if (inner) return inner
+        }
+      }
+      find(Menu.getApplicationMenu()?.items ?? [])!.click()
+    })
+    await expect(panel.getByText("Sign in to use Sakura").first()).toBeVisible()
+    await expect(composer).toBeDisabled()
+    expect((await sent()).some((r) => r.url === "https://api.workos.com/user_management/sessions/logout?session_id=session_e2e")).toBe(true)
   })
 
   test("Sakura's panel is as wide as its right edge is dragged, and stays so", async ({ page }) => {
