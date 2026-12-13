@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { DRAW_TOOL_KEYS } from "../src/editor/pcb/shapeEditing"
 import { setCopperLayerCount } from "../src/model/layerOps"
+import { copperLayers } from "../src/model/stack"
 import { addComponent, createProject } from "../src/model/ops"
 import type { Project } from "../src/model/types"
 import { availableCommands, buildCommands, GROUPS, matchCommand, matchToken, paletteSections, pushRecent, RECENT_SHOWN, type Command, type CommandContext } from "../src/panels/commands"
@@ -161,5 +162,18 @@ describe("the commands", () => {
     byId(commands, "dialog-export")!.run(ctx)
     expect(useUi.getState().exportOpen).toBe(true)
     useUi.setState({ exportOpen: false })
+  })
+
+  it("says what a layer template with fewer layers deleted, as the Inspector warns before it", () => {
+    const { project } = board()
+    const six = setCopperLayerCount(project, 6).project
+    const traced = { ...six, traces: [...six.traces, { id: "t-in3", layer: "in3" as const, width: 0.2, points: [{ x: 0, y: 0 }, { x: 5, y: 0 }] }] }
+    useProjectStore.getState().open(traced)
+    const ctx = ctxOf(traced)
+    byId(buildCommands(ctx), "copper-template-4-sgps")!.run(ctx)
+    expect(copperLayers(useProjectStore.getState().project!.board)).toHaveLength(4)
+    expect(useUi.getState().notice?.text).toMatch(/^4 layers: .*Deleted what was on the layers that went: 1 trace\. Undo brings it back$/)
+    useProjectStore.getState().undo()
+    expect(useProjectStore.getState().project!.traces.some((t) => t.id === "t-in3")).toBe(true)
   })
 })

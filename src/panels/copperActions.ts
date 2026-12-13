@@ -1,4 +1,5 @@
 import { getConnectivity } from "../model/connectivityCache"
+import { contentSentence, setCopperLayerCount } from "../model/layerOps"
 import {
   applyLayerTemplate,
   findLayerTemplate,
@@ -108,12 +109,15 @@ export function applyLayerTemplateAction(templateId: string, nets?: { ground?: s
   const ground = nets?.ground !== undefined ? nets.ground || null : groundNetOf(conn.nets)
   const power = nets?.power !== undefined ? nets.power || null : mainSupplyNetOf(conn.nets)
   let next: Project | null = null
+  // Fewer layers delete what was on the ones that go: said, as the Inspector warns before it (the palette applies a template at once).
+  let lost = ""
   projectApi().commit((x) => {
+    if (t.count < copperLayers(x.board).length) lost = contentSentence(setCopperLayerCount(x, t.count).removed)
     next = applyLayerTemplate(x, templateId, { ground, power })
     return next
   })
   const made = next as Project | null
   if (!made) return ""
   const names = copperLayers(made.board).map((l) => layerLabel(made.board, l))
-  return `${t.count} layers: ${names.join(" · ")}`
+  return `${t.count} layers: ${names.join(" · ")}${lost ? `. Deleted what was on the layers that went: ${lost}. Undo brings it back` : ""}`
 }

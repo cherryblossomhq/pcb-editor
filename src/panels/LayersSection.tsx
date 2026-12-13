@@ -1,7 +1,7 @@
 import { Eye, EyeOff } from "lucide-react"
 import { useMemo, useState } from "react"
 import { copperColor } from "../editor/theme"
-import { defaultStackup, layerContent, setCopperLayer, setCopperLayerCount, setStackSettings, setStackup, updateStackRow, type LayerContent } from "../model/layerOps"
+import { contentSentence, defaultStackup, layerContent, setCopperLayer, setCopperLayerCount, setStackSettings, setStackup, updateStackRow } from "../model/layerOps"
 import { boardFab, refitFab } from "../model/fabs"
 import { currentLayerTemplate, LAYER_TEMPLATES, mainSupplyNetOf, type LayerTemplate } from "../model/planeOps"
 import { copperLayers, innerLayers, layerAt, layerLabel, layerType, MAX_COPPER_LAYERS } from "../model/stack"
@@ -25,19 +25,6 @@ const TYPES: { value: CopperLayerType; label: string; title: string }[] = [
   { value: "mixed", label: "Mixed", title: "Tracks and a plane on one layer" },
   { value: "jumper", label: "Jumper", title: "A layer used for a few short links" },
 ]
-
-/** What taking a layer away would delete, in words; empty for a layer with nothing on it. */
-export function contentSentence(c: LayerContent): string {
-  const parts = [
-    c.traces && `${c.traces} trace${c.traces === 1 ? "" : "s"}`,
-    c.zones && `${c.zones} zone${c.zones === 1 ? "" : "s"} (on that layer)`,
-    c.vias && `${c.vias} blind or buried via${c.vias === 1 ? "" : "s"}`,
-    c.drawings && `${c.drawings} drawing${c.drawings === 1 ? "" : "s"}`,
-    c.texts && `${c.texts} text${c.texts === 1 ? "" : "s"}`,
-    c.pads && `${c.pads} pad layer${c.pads === 1 ? "" : "s"}`,
-  ].filter(Boolean) as string[]
-  return parts.join(", ")
-}
 
 export function LayersSection({ project }: { project: Project }) {
   const stack = copperLayers(project.board)

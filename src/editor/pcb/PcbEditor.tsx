@@ -1222,8 +1222,8 @@ export function PcbEditor() {
       else if (key === "s" && e.shiftKey) cycleOtherLayers()
       else if (key === "s") uiApi().setPcbTool("select")
       else if (key === "l") stepActiveLayer(e.shiftKey ? -1 : 1)
-      else if (key === "pagedown" || key === "pageup") {
-        // The page keys go down and up the stack, as L and ⇧L do.
+      else if ((key === "pagedown" || key === "pageup") && uiApi().cursor) {
+        // The page keys go down and up the stack, as L and ⇧L do, while the pointer is on the board; over a panel they still scroll it.
         e.preventDefault()
         stepActiveLayer(key === "pagedown" ? 1 : -1)
       } else if (key === "f" && !e.shiftKey) {
