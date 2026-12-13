@@ -121,6 +121,7 @@ export function TopBar() {
       <div className="flex flex-1 items-center justify-end gap-1.5">
         <OfflinePill />
         <Collaborators />
+        <ToolsMenu />
         <Tooltip label="Search commands" hint="Every tool, layer, setting and action, by name">
           <button
             aria-label="Search commands"
@@ -133,7 +134,6 @@ export function TopBar() {
             <Kbd>⌘K</Kbd>
           </button>
         </Tooltip>
-        <ToolsMenu />
         {hasHistory && (
           // A tab of the right panel, with the tools; lit while it shows.
           <IconButton label="Version history" hint="Every saved version, to look at, restore or fork" active={historyShown} onClick={() => uiApi().togglePanel("history")}>
