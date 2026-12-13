@@ -21,6 +21,7 @@ type EditorHook = {
       commit: (fn: (p: EditorProject) => EditorProject) => void
       project: {
         id: string
+        board: { x: number; y: number }
         components: {
           id: string
           ref: string
@@ -40,7 +41,7 @@ type EditorHook = {
     }
     projectStorage: () => { push: (...args: unknown[]) => Promise<unknown> }
     getConnectivity: (project: EditorProject) => { pinNet: Map<string, string> }
-    uiApi: () => { sheet: string; select: (ids: string[]) => void }
+    uiApi: () => { sheet: string; select: (ids: string[]) => void; panels: string[]; closePanel: (p: string) => void }
   }
 }
 
@@ -57,6 +58,16 @@ const at = (page: Page, x: number, y: number) =>
     },
     [x, y] as const,
   )
+
+/** Where a board point is on the page, through the PCB view's own transform (the largest SVG in the canvas). */
+const onScreen = (page: Page, x: number, y: number) =>
+  page.evaluate(([x, y]) => {
+    const area = (e: Element) => e.getBoundingClientRect().width * e.getBoundingClientRect().height
+    const svg = [...document.querySelectorAll("main svg")].sort((a, b) => area(b) - area(a))[0] as SVGSVGElement
+    const m = (svg.querySelector("g") as SVGGraphicsElement).getCTM()!
+    const r = svg.getBoundingClientRect()
+    return { x: r.left + m.a * x + m.c * y + m.e, y: r.top + m.b * x + m.d * y + m.f }
+  }, [x, y] as const)
 
 /** The window's size: an app's window has no emulated viewport (`page.viewportSize()` is null). */
 const windowSize = (page: Page) => page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
@@ -465,10 +476,11 @@ test.describe("reshaping a trace", () => {
     page.on("pageerror", (err) => pageErrors.push(err.message))
     await newProject(page)
     await page.getByRole("tab", { name: "PCB" }).click()
-    const c = await page.evaluate(() => {
-      const r = [...document.querySelectorAll("svg")].map((s) => s.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0]
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
-    })
+    // The board's middle, which the view frames in the room the right panel leaves: the canvas's own middle is under that panel
+    // in a small window (a Windows runner's screen is 1024×768).
+    const board = (await project(page)).board
+    const middle = await onScreen(page, board.x, board.y)
+    const c = { x: Math.round(middle.x), y: Math.round(middle.y) }
     // A bump: 45° up, flat, 45° down.
     await page.keyboard.press("w")
     for (const [dx, dy] of [[-200, 60], [-100, -40], [100, -40], [200, 60]]) await page.mouse.click(c.x + dx, c.y + dy)
@@ -530,16 +542,6 @@ test.describe("picking on the board", () => {
       u.clearSelection()
       u.closePanel("inspect")
     })
-  /** Where a board point is on the page, through the PCB view's own transform (the largest SVG in the canvas). */
-  const onScreen = (page: Page, x: number, y: number) =>
-    page.evaluate(([x, y]) => {
-      const area = (e: Element) => e.getBoundingClientRect().width * e.getBoundingClientRect().height
-      const svg = [...document.querySelectorAll("main svg")].sort((a, b) => area(b) - area(a))[0] as SVGSVGElement
-      const m = (svg.querySelector("g") as SVGGraphicsElement).getCTM()!
-      const r = svg.getBoundingClientRect()
-      return { x: r.left + m.a * x + m.c * y + m.e, y: r.top + m.b * x + m.d * y + m.f }
-    }, [x, y] as const)
-
   test("a double click opens a track, a via or a corner mounting hole in the Inspector, and the holes can be picked and deleted", async ({ page }) => {
     const pageErrors: string[] = []
     page.on("pageerror", (err) => pageErrors.push(err.message))
@@ -1037,6 +1039,13 @@ test.describe("parts and Sakura", () => {
 
   test("Sakura's panel is as wide as its right edge is dragged, and stays so", async ({ page }) => {
     await newProject(page)
+    // The right panel closed (and kept closed), so the canvas leaves Sakura room to widen in a small window too (a Windows
+    // runner's screen is 1024×768).
+    await page.evaluate(() => {
+      const ui = (window as unknown as EditorHook).__cherryblossom.uiApi()
+      for (const p of ui.panels) ui.closePanel(p)
+    })
+    await expect(page.getByRole("separator", { name: "Resize tool panels" })).toHaveCount(0)
     await openSakura(page)
     const sakura = page.getByRole("complementary", { name: "Sakura" })
     const grip = page.getByRole("separator", { name: "Resize Sakura" })
