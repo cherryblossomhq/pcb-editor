@@ -195,6 +195,8 @@ export class Updater {
   private boxes: Promise<unknown> = Promise.resolve()
   private readonly boxed = new Set<string>()
   private restarting = false
+  /** The restart's next try, or its giving up, while it waits for the app to quit. */
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
   private quitting = false
 
   constructor(host: UpdaterHost, options: UpdaterOptions = {}) {
@@ -460,15 +462,28 @@ export class Updater {
     this.host.capture("desktop_update_restart", { to_version: s.version })
     this.restarting = true
     this.host.quit()
-    setTimeout(() => {
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null
       if (this.quitting) return
       this.host.quit()
-      setTimeout(() => {
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null
         if (this.quitting) return
         this.restarting = false
         void this.tell("Cherry Blossom didn't restart", "A window is still saving your work. Try again in a moment; the update also installs when you quit.")
       }, this.restartRetryMs)
     }, this.restartRetryMs)
+  }
+
+  /**
+   * The user chose to stay when a window asked about edits not yet sent: the restart is off, with no second try (which
+   * would ask them again) and nothing more said. The update still installs when they quit.
+   */
+  quitCancelled() {
+    if (!this.restarting) return
+    this.restarting = false
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
   }
 }
 

@@ -234,6 +234,26 @@ test("a window still saving keeps the app open: the restart asks once more, then
   expect(seen.installs).toBe(0)
 })
 
+test("a user who chose to stay with edits not yet sent isn't asked again: the restart is off, and a later quit doesn't relaunch", async () => {
+  const { host, seen, quitNow } = fakeHost({ checks: [found("1.1.0")] })
+  const updater = new Updater(host)
+  await updater.start()
+  await vi.advanceTimersByTimeAsync(10_000)
+
+  updater.restart()
+  expect(seen.quits).toBe(1)
+  // The window asked Stay or Leave, and the user stayed.
+  updater.quitCancelled()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(seen.quits).toBe(1)
+  expect(seen.boxes).toEqual([])
+
+  quitNow()
+  expect(seen.installs).toBe(0)
+  // Restart to update still works afterwards.
+  expect(updater.current.kind).toBe("ready")
+})
+
 test("a restart that the second try gets through installs", async () => {
   const { host, seen, quitNow } = fakeHost({ checks: [found("1.1.0")] })
   const updater = new Updater(host)

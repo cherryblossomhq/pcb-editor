@@ -296,21 +296,28 @@ const CLOSE_RETRY_MS = 500
 function askBeforeLosingEdits(window: BrowserWindow) {
   let closingAt = 0
   let retries = 0
+  // One try at a time: a second quit or close while one waits (Quit pressed twice, a restart to update asking again)
+  // would start a second round of tries, and a second dialog after the user has answered the first.
+  let retry: ReturnType<typeof setTimeout> | null = null
   window.on("close", () => {
     closingAt = Date.now()
   })
   window.webContents.on("will-prevent-unload", (event) => {
     const closing = Date.now() - closingAt < 2_000
     closingAt = 0
+    if (closing && retry) return
     if (closing && retries < CLOSE_RETRIES) {
       retries++
-      setTimeout(() => {
+      retry = setTimeout(() => {
+        retry = null
         if (window.isDestroyed()) return
         if (quitting) app.quit()
         else window.close()
       }, CLOSE_RETRY_MS)
       return
     }
+    if (retry) clearTimeout(retry)
+    retry = null
     retries = 0
     const choice = dialog.showMessageBoxSync(window, {
       type: "warning",
@@ -320,9 +327,12 @@ function askBeforeLosingEdits(window: BrowserWindow) {
       message: "Your latest edits aren't saved yet",
       detail: "Cherry Blossom can't send them right now. Stay, and they're sent when the connection is back; leave, and they may be lost.",
     })
-    // Leaving ignores the page's ask; staying keeps the app open too.
+    // Leaving ignores the page's ask; staying keeps the app open too, and calls off a restart to update.
     if (choice === 1) event.preventDefault()
-    else quitting = false
+    else {
+      quitting = false
+      updater?.quitCancelled()
+    }
   })
 }
 
