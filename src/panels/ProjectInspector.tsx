@@ -40,6 +40,7 @@ import { ViaProtectRules } from "./MachiningPanels"
 import { NetChainsSection } from "./GeneratorPanels"
 import { PlanesManager } from "./CopperSection"
 import { ProjectPages } from "./ProjectPages"
+import { ShownSheetInspector } from "./SheetInspectors"
 
 const commitProject = (fn: (p: Project) => Project) => projectApi().commit((p) => ({ ...fn(p), updatedAt: Date.now() }))
 const setBoard = (patch: Partial<Project["board"]>) => commitProject((p) => ({ ...p, board: { ...p.board, ...patch } }))
@@ -101,11 +102,15 @@ function ProjectPageBody({ page, project }: { page: ProjectPage; project: Projec
   }
 }
 
+/** The project's name and description, then on the schematic the sheet shown (its name, page and title block), then the project's properties. */
 function OverviewPage({ project }: { project: Project }) {
   const imported = importedNoConnectCount(project)
+  const schematic = useUi((s) => s.view === "schematic")
+  const sheet = useUi((s) => s.sheet)
   return (
     <>
       <ProjectSection project={project} />
+      {schematic && <ShownSheetInspector project={project} path={sheet} />}
       {imported > 0 && (
         <Section title="Imported from KiCad" id="imported-marks">
           <Row label="No-connect pins" value={imported} />

@@ -10,7 +10,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "35108b2ca68f7ecca4ae2282a3a87954bdeca705"
+const BASE_SHA = "2c36829084ea7b2048ba19e12a68337c4443f37c"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -93,9 +93,9 @@ const BASE_SHA = "35108b2ca68f7ecca4ae2282a3a87954bdeca705"
  * pins, a dev board's sockets, an antenna, a relay's contacts) went to topic guides read with read_guide when the design has one
  * (`topicGuides.ts`), and the prompt lists them in a line: the general guide is for every board.
  * Then 1 longer: ordering says PCBWay's row has its live price for a quantity picked there.
- * Then 609 longer: the editor's Search (⌘K), the Copper menu, the right-click menu and the Inspector's pages of project settings.
+ * Then 614 longer: the editor's Search (⌘K), the Copper menu, the right-click menu and the Inspector's pages of project settings, with the sheet shown on Overview.
  */
-const BASE_CHARS = 35958
+const BASE_CHARS = 35963
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
 const TOOLS_ON_MAIN = 35524
 /** What the board lanes added on top of the join, in bytes: X2 (`set_board` takes an outline and cutouts, `place_parts` takes degrees: 617 bytes) and X3 (`set_pour` takes a polygon, a priority, a keepout and an id: 511 bytes); X1, X4 and X5 add the layers to `set_board` and the tracks (245 bytes); X10, X11, X12 and X14 add none. */

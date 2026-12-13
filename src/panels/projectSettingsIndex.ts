@@ -1,4 +1,4 @@
-import type { ProjectPage } from "../store/uiStore"
+import type { ProjectPage, View } from "../store/uiStore"
 
 /** The pages of the project's settings in the order of their bar, with their names. */
 export const PROJECT_PAGES: { id: ProjectPage; label: string }[] = [
@@ -13,6 +13,7 @@ export const PROJECT_PAGES: { id: ProjectPage; label: string }[] = [
 /** The titles of the sections a setting can be in, by section id; a group of the design rules is under Design rules. */
 export const SECTION_TITLES: Record<string, string> = {
   project: "Project",
+  sheet: "Sheet",
   properties: "Properties",
   variants: "Variants",
   fab: "Manufacturer",
@@ -37,15 +38,26 @@ export interface SettingEntry {
   keywords: string[]
   page: ProjectPage
   section: string
+  /** Only in this view: the sheet shown is on Overview on the schematic alone. */
+  view?: View
 }
 
 const entry = (page: ProjectPage, section: string, label: string, keywords = ""): SettingEntry => ({ label, keywords: keywords ? keywords.split(",").map((k) => k.trim()) : [], page, section })
+const sheetEntry = (label: string, keywords = ""): SettingEntry => ({ ...entry("overview", "sheet", label, keywords), view: "schematic" })
+
+/** The settings that are in a view: those of every view, and its own. */
+export const settingsIn = (view: View, entries: SettingEntry[] = PROJECT_SETTINGS) => entries.filter((e) => !e.view || e.view === view)
 
 /** Every setting of the project's pages, in the order they are on the pages. */
 export const PROJECT_SETTINGS: SettingEntry[] = [
   entry("overview", "project", "Project name", "name, title, rename"),
   entry("overview", "project", "Description", "notes, about, summary"),
   entry("overview", "project", "Project statistics", "parts count, nets count, connections routed, vias count, board area, created, modified"),
+  sheetEntry("Sheet name", "rename sheet, page name"),
+  sheetEntry("Page size", "paper, a4, a3, letter, sheet size, custom size"),
+  sheetEntry("Page orientation", "landscape, portrait, turn the page"),
+  sheetEntry("Fit page to drawing", "fit to drawing, shrink page, resize page"),
+  sheetEntry("Title block", "revision, company, drawn by, title, frame, border"),
   entry("overview", "properties", "Properties", "revision, rev, author, company, licence, license, fabrication notes, metadata"),
   entry("overview", "variants", "Variants", "assembly variant, dnp, do not populate, fitted, bom"),
 

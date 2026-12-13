@@ -6,7 +6,7 @@ import { getConnectivity } from "../store/analysis"
 import { uiApi, useUi, type ProjectPage } from "../store/uiStore"
 import { scrollToTop } from "../ui/form"
 import { Tooltip } from "../ui/Tooltip"
-import { findSettings, PROJECT_PAGES, settingCrumb, type SettingEntry } from "./projectSettingsIndex"
+import { findSettings, PROJECT_PAGES, settingCrumb, settingsIn, type SettingEntry } from "./projectSettingsIndex"
 
 const ICONS: Record<ProjectPage, LucideIcon> = {
   overview: FileText,
@@ -18,8 +18,8 @@ const ICONS: Record<ProjectPage, LucideIcon> = {
 }
 
 /** What each page's tab says on hover, from what the project has. */
-const HINTS: Record<ProjectPage, (n: number | undefined) => string> = {
-  overview: () => "Name, description, properties and variants",
+const HINTS: Record<ProjectPage, (n: number | undefined, schematic: boolean) => string> = {
+  overview: (_, schematic) => (schematic ? "Name and description, this sheet's page and title block, properties and variants" : "Name, description, properties and variants"),
   board: () => "Manufacturer, size, finish, colours and mounting holes",
   layers: (n) => `${n} copper layers and the stackup`,
   rules: () => "Design rules, net classes and clearance rules",
@@ -33,6 +33,7 @@ const HINTS: Record<ProjectPage, (n: number | undefined) => string> = {
  */
 export function ProjectPages({ project, children }: { project: Project; children: ReactNode }) {
   const page = useUi((s) => s.projectPage)
+  const view = useUi((s) => s.view)
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
   // A page or section opened from elsewhere (`openProjectPage`) shows in place of a search left in the box.
@@ -44,7 +45,7 @@ export function ProjectPages({ project, children }: { project: Project; children
   }
   const top = useRef<HTMLDivElement>(null)
   const listId = useId()
-  const hits = query.trim() ? findSettings(query) : null
+  const hits = query.trim() ? findSettings(query, settingsIn(view)) : null
   const counts: Partial<Record<ProjectPage, number>> = {
     layers: copperLayers(project.board).length,
     copper: project.zones.length,
@@ -74,7 +75,7 @@ export function ProjectPages({ project, children }: { project: Project; children
             const selected = id === page && !hits
             const count = counts[id]
             return (
-              <Tooltip key={id} label={label} hint={HINTS[id](count)}>
+              <Tooltip key={id} label={label} hint={HINTS[id](count, view === "schematic")}>
                 <button
                   type="button"
                   role="tab"

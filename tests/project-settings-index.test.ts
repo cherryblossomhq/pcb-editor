@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createProject } from "../src/model/ops"
 import { ProjectInspector } from "../src/panels/ProjectInspector"
-import { findSettings, PROJECT_PAGES, PROJECT_SETTINGS, SECTION_TITLES, settingCrumb } from "../src/panels/projectSettingsIndex"
+import { findSettings, PROJECT_PAGES, PROJECT_SETTINGS, SECTION_TITLES, settingCrumb, settingsIn } from "../src/panels/projectSettingsIndex"
 import { projectApi } from "../src/store/projectStore"
 import { uiApi, useUi } from "../src/store/uiStore"
 
@@ -58,6 +58,13 @@ describe("the index", () => {
     for (const p of PROJECT_PAGES) expect(PROJECT_SETTINGS.some((e) => e.page === p.id)).toBe(true)
     for (const e of PROJECT_SETTINGS) expect(SECTION_TITLES[e.section], e.label).toBeTruthy()
     expect(new Set(PROJECT_SETTINGS.map((e) => e.label)).size).toBe(PROJECT_SETTINGS.length)
+  })
+
+  it("finds the sheet's page and title block on the schematic only", () => {
+    expect(findSettings("page size", settingsIn("schematic"))[0]).toMatchObject({ label: "Page size", page: "overview", section: "sheet" })
+    expect(findSettings("drawn by", settingsIn("schematic"))[0]?.label).toBe("Title block")
+    expect(findSettings("page size", settingsIn("pcb")).map((h) => h.section)).not.toContain("sheet")
+    expect(settingsIn("pcb").length).toBeLessThan(settingsIn("schematic").length)
   })
 
   it("says where a setting is as page and section", () => {
@@ -116,6 +123,7 @@ describe("the project's pages in the Inspector", () => {
   }
 
   it("shows one page at a time, picked from its bar", () => {
+    uiApi().setView("pcb")
     draw()
     expect(PROJECT_PAGES.map((p) => tab(p.label).getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false"])
     expect(titles()).toEqual(["Project", "Properties"])
@@ -131,6 +139,26 @@ describe("the project's pages in the Inspector", () => {
     click(tab("Board"))
     expect(titles()).toEqual(["Manufacturer", "Board"])
     expect(host.textContent).not.toMatch(/Stackup/)
+  })
+
+  it("on the schematic, puts the bar first and the sheet shown under the project, on Overview", () => {
+    uiApi().setView("schematic")
+    uiApi().setSheet("")
+    draw()
+    const bar = host.querySelector('[role=tablist][aria-label="Project settings"]')!
+    const sheet = host.querySelector('section[data-section="sheet"]')!
+    expect(bar.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(titles()).toEqual(["Project", "Sheet", "Properties"])
+    expect(tab("Overview").getAttribute("aria-selected")).toBe("true")
+    // Find a setting finds the page size there, and leads back to Overview from another page.
+    click(tab("Rules"))
+    expect(titles()).not.toContain("Sheet")
+    search("page size")
+    expect(host.querySelector("[role=option]")?.textContent).toMatch(/Page size/)
+    uiApi().setView("pcb")
+    draw()
+    click(tab("Overview"))
+    expect(titles()).toEqual(["Project", "Properties"])
   })
 
   it("shows one group of the design rules, or all", () => {

@@ -275,7 +275,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
   const named = new Set(pages.map((c) => c.label.toLowerCase()))
   for (const s of PROJECT_SETTINGS) {
     if (named.has(s.label.toLowerCase())) continue
-    out.push({ id: `setting-${s.page}-${s.section}-${s.label}`, label: s.label, group: "Settings", keywords: s.keywords, searchOnly: true, run: () => uiApi().openProjectPage(s.page, s.section) })
+    out.push({ id: `setting-${s.page}-${s.section}-${s.label}`, label: s.label, group: "Settings", keywords: s.keywords, searchOnly: true, when: s.view ? (ctx) => ctx.view === s.view : undefined, run: () => uiApi().openProjectPage(s.page, s.section) })
   }
 
   // ---------- panels and dialogs ----------
