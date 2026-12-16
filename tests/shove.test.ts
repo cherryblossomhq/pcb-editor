@@ -9,7 +9,11 @@ import { dragSegment, planSegmentDrag } from "../src/model/traceDrag"
 import type { CopperLayer, Project, Trace, Vec2, Via, Zone } from "../src/model/types"
 import { routeSolid } from "../src/model/shove/world"
 import { keepoutViolations } from "../src/model/zoneChecks"
+import { importKicadBoard } from "../src/model/kicad/board"
+import { hasCourtyard } from "../src/model/instances"
+import { withPartZones } from "../src/model/partZones"
 import { built } from "./built"
+import { board as kicadBoard, footprint, pad } from "./kicad-board-fixtures"
 
 // Push and shove routing: the route being drawn pushes other nets' tracks and vias aside, each keeping its clearance; what cannot move (a pad,
 // locked copper) is gone round or stops it; walk-around mode pushes nothing.
@@ -324,6 +328,35 @@ describe("keepouts", () => {
     const p = { ...board([]), zones: [keepout(-1, -1, 1, 1)] }
     const { head } = route(p, P(-5, 0), P(5, 0), "ignore")
     expect(head.keepouts).toEqual(["ko"])
+  })
+
+  it("goes round a part's own keepout (X30), as the checks have it", () => {
+    const zone = `(zone (net 0) (net_name "") (layer "F.Cu") (uuid "00000000-0000-4000-8000-000000000001") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) (placement (enabled no) (sheetname "")) (polygon (pts (xy 9 4) (xy 11 4) (xy 11 6) (xy 9 6))))`
+    const r = importKicadBoard(kicadBoard({ nets: ['(net 0 "")'], body: [footprint({ ref: "U1", at: "10 5", pads: [pad({ at: "-3 0" })], extra: zone })] }))
+    if (r.status !== "imported") throw new Error(r.status)
+    const p = r.project
+    expect(p.zones).toHaveLength(0)
+    const world = shoveWorldOf(p)
+    const spec: RouteSpec = { layer: "top", width: 0.25, net: null, points: [P(14, -5)] }
+    for (const mode of ["walk", "push"] as const) {
+      const head = routeHead(startStage(world, P(14, -5), null, "top"), spec, P(8.5, -5), mode, false)
+      expect(head.reached, mode).toBe(true)
+      expect(keepoutViolations(withPartZones(p), head.path.slice(1).map((q, k) => routeSolid(`r${k}`, head.path[k], q, 0.25, "top", null).item)), mode).toEqual([])
+    }
+    const ignored = routeHead(startStage(world, P(14, -5), null, "top"), spec, P(8.5, -5), "ignore", false)
+    expect(ignored.keepouts).toHaveLength(1)
+  })
+
+  it("is not stopped by a part in a keepout of parts: that is not the route's to answer", () => {
+    const p0 = built("blinker")
+    const c = p0.components.find((x) => x.pcb.placed && hasCourtyard(x))!
+    const parts = { ...keepout(c.pcb.x - 0.5, c.pcb.y - 0.5, c.pcb.x + 0.5, c.pcb.y + 0.5), keepout: { tracks: true as const, footprints: true as const } }
+    const p = { ...p0, zones: [...p0.zones, parts] }
+    // The part is in it (the checks say so), and a route across empty board far from it still gets there.
+    expect(keepoutViolations(p, []).length).toBeGreaterThan(0)
+    const world = shoveWorldOf(p)
+    const spec: RouteSpec = { layer: "top", width: 0.25, net: null, points: [P(-6, 12)] }
+    for (const mode of ["walk", "push"] as const) expect(routeHead(startStage(world, P(-6, 12), null, "top"), spec, P(6, 12), mode, false).reached, mode).toBe(true)
   })
 })
 

@@ -4,10 +4,11 @@ import { fromKicad } from "../checkRules"
 import { classIndex, hasNetClasses, type ClassIndex } from "../netClasses"
 import { outlineState } from "../outline"
 import { slotEnds } from "../instances"
+import { withPartZones } from "../partZones"
 import { holeCentre, padRingsOf, pointPadDistance } from "../padDistance"
 import { isNpthItem, itemDistance, itemEdgeDistance, type CopperItem } from "../pcb"
 import { viaDiameterOn, viaLayers } from "../stack"
-import type { CopperLayer, Project, Trace, Vec2, Via } from "../types"
+import type { CopperLayer, Project, Trace, Vec2, Via, Zone } from "../types"
 import { keepoutViolations } from "../zoneChecks"
 import { hasPolygon, zoneLayers, zoneRings } from "../zones"
 import { convexHull } from "./geom"
@@ -220,12 +221,19 @@ export class ShoveWorld {
   /** Tracks and vias that never move: locked ones, those in a group, and arc tracks (which push and shove does not reshape). */
   readonly fixed = new Set<string>()
   readonly base: Solid[] = []
+  /** A pad's or a drawing's solid by its owner (the only one it has), so it is found without going through the board. */
+  private readonly ownSolid = new Map<string, Solid>()
   private readonly grid: SolidGrid
   /** How far past a solid's box another may reach and still be too near it: the largest clearance and the widest copper's half width. */
   readonly reach: number
   /** The board's edge clearance, when its edge is checked (a board from KiCad that draws no outline has none to keep from). */
   readonly edgeClearance: number | null
   readonly hasKeepouts: boolean
+  /**
+   * The board with only its keepouts of tracks and vias (its parts' own among them, X30), as `keepoutViolations` reads it: a part in a keepout
+   * of parts, or a pad in one of pads, is not the route's to answer, and must not fail every push on the board.
+   */
+  private readonly keepoutBoard: Project
   readonly slack: number
   /** The keepouts that keep tracks out, each the hull of its outline on its layers: what a route walks round. */
   readonly trackKeepouts: { id: string; hull: Vec2[]; layers: CopperLayer[] }[] = []
@@ -245,11 +253,16 @@ export class ShoveWorld {
     // A gap within KiCad's half micrometre of the clearance passes the checks of a board from KiCad; this keeps to the stricter of the two.
     this.slack = CHECK_SLACK
     this.edgeClearance = kicad && outlineState(project.board) === "missing" ? null : project.rules.edgeClearance
-    this.hasKeepouts = project.zones.some((z) => z.keepout && (z.keepout.tracks || z.keepout.vias))
-    for (const z of project.zones) {
-      const ring = z.keepout?.tracks && hasPolygon(z) ? zoneRings(z)[0] : undefined
+    const keepouts: Zone[] = []
+    for (const z of withPartZones(project).zones) {
+      if (!z.keepout || !(z.keepout.tracks || z.keepout.vias)) continue
+      keepouts.push({ ...z, keepout: { ...(z.keepout.tracks ? { tracks: true } : {}), ...(z.keepout.vias ? { vias: true } : {}) } })
+      const ring = z.keepout.tracks && hasPolygon(z) ? zoneRings(z)[0] : undefined
       if (ring) this.trackKeepouts.push({ id: z.id, hull: convexHull(ring), layers: zoneLayers(z) })
     }
+    this.hasKeepouts = keepouts.length > 0
+    // No parts: with keepouts of tracks and vias alone the check reads none, and it is asked on every move of the pointer.
+    this.keepoutBoard = { ...project, zones: keepouts, components: [] }
     this.holeClearance = project.rules.holeClearance
     this.viaInPad = !!project.rules.viaInPad || kicad
     const grouped = new Set((project.groups ?? []).flatMap((g) => g.members))
@@ -272,9 +285,17 @@ export class ShoveWorld {
       } else if (it.kind === "shape") this.base.push(shapeSolid(it))
     }
     let widest = 0
-    for (const s of this.base) widest = Math.max(widest, s.r)
+    for (const s of this.base) {
+      widest = Math.max(widest, s.r)
+      if (s.kind === "pad" || s.kind === "shape") this.ownSolid.set(s.owner, s)
+    }
     this.reach = Math.max(this.classes.worst, padLocal) + widest
     this.grid = new SolidGrid(this.base, 1)
+  }
+
+  /** The solid of a pad or a drawing, by its owner. */
+  solidOf(owner: string): Solid | undefined {
+    return this.ownSolid.get(owner)
   }
 
   /** The base solids whose cells meet `b`. */
@@ -313,7 +334,7 @@ export class ShoveWorld {
   /** The keepouts (zone ids) that solids go into. */
   keepoutsEntered(solids: readonly Solid[]): string[] {
     if (!this.hasKeepouts || !solids.length) return []
-    const ids = keepoutViolations(this.project, solids.map((s) => s.item)).flatMap((v) => (v.items ?? []).filter((i) => i.startsWith("z:")).map((i) => i.slice(2)))
+    const ids = keepoutViolations(this.keepoutBoard, solids.map((s) => s.item)).flatMap((v) => (v.items ?? []).filter((i) => i.startsWith("z:")).map((i) => i.slice(2)))
     return [...new Set(ids)]
   }
 }
@@ -392,7 +413,7 @@ export class ShoveState {
       const v = this.via(owner.slice(2))
       return v ? [viaSolid(this.world.project, v, this.netOfVia(v.id))] : []
     }
-    const s = this.world.base.find((x) => x.owner === owner)
+    const s = this.world.solidOf(owner)
     return s ? [s] : []
   }
 

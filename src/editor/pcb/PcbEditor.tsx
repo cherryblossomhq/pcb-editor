@@ -51,6 +51,7 @@ import { makeArcTrace, makeVia, moveArcPoint, moveVias, nextCopperLayer } from "
 import { litTrack, selectedTrack, traceD } from "./traceGraphics"
 import { dragSegment, dragVertex, planSegmentDrag, planVertexDrag, snapSegmentMove, type SegmentDrag, type VertexDrag } from "../../model/traceDrag"
 import { applyShove, nextRouteMode, placeVia, ROUTE_MODE_LABEL, samePush, type Head, type RouteSpec, type ShoveState, type ShoveWorld } from "../../model/shove"
+import { withPartZones } from "../../model/partZones"
 import { dropCorners, fixHead, headTo, newRun, openRoute, piecesOn, pushedDrag, stageOf, worldOf, type RouteRun, type RouteSession } from "./interactiveRoute"
 import { hitIndex, netCopper } from "./hitIndex"
 import { stitchingVias, viaShown } from "./viaRoles"
@@ -2302,9 +2303,9 @@ export function PcbEditor() {
                           />
                         ),
                       )}
-                      {/* ...and the keepouts it goes into. */}
+                      {/* ...and the keepouts it goes into (a part's own among them, X30). */}
                       {head?.keepouts?.map((id) => {
-                        const z = project.zones.find((x) => x.id === id)
+                        const z = withPartZones(project).zones.find((x) => x.id === id)
                         return z?.outline ? <path key={`ko${id}`} d={pathsSvgPath(z.outline)} fill={PCB.warn} fillOpacity={0.3} fillRule="evenodd" stroke={PCB.warn} strokeWidth={2 * px} /> : null
                       })}
                     </>
