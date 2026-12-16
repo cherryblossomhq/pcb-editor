@@ -130,7 +130,7 @@ describe("the project's pages in the Inspector", () => {
     expect(titles()).not.toContain("Design rules")
     click(tab("Copper"))
     expect(uiApi().projectPage).toBe("copper")
-    expect(titles()).toEqual(["Pours and planes", "Pour defaults"])
+    expect(titles()).toEqual(["Pours and planes", "Pour defaults", "Teardrops"])
     expect(host.querySelector('[aria-label="Thermal gap"], [aria-label="Pour clearance"]')).not.toBeNull()
     click(tab("Rules"))
     expect(titles()).toEqual(["Design rules", "Net classes", "Clearance rules"])
@@ -190,7 +190,7 @@ describe("the project's pages in the Inspector", () => {
     search("mask")
     expect(titles()).toEqual([])
     act(() => uiApi().openProjectPage("copper", "pour-defaults"))
-    expect(titles()).toEqual(["Pours and planes", "Pour defaults"])
+    expect(titles()).toEqual(["Pours and planes", "Pour defaults", "Teardrops"])
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Find a setting"]')!.value).toBe("")
   })
 
