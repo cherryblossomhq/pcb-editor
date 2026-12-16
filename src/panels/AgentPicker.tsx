@@ -559,9 +559,8 @@ const ACCESS_NAMES: Record<AgentAccess, string> = { ask: "Ask first", folder: "W
 
 /** What an access lets the agent do without asking, for the user picking it. */
 function accessHint(access: AgentAccess, agent: AgentInfo): string {
-  const folder = agent.folder ?? "its folder"
   if (access === "ask") return `Asks before it changes files or runs commands, unless ${agent.name}'s own settings allow them.`
-  if (access === "folder") return agent.sandboxed ? `Changes files and runs commands in ${folder} without asking. Asks before anything else.` : `Changes files in ${folder} without asking. Asks before commands and anything else.`
+  if (access === "folder") return agent.sandboxed ? "Changes files and runs commands in the chat's folder without asking. Asks before anything else." : "Changes files in the chat's folder without asking. Asks before commands and anything else."
   return "Never asks. It can change anything on your computer and use all of your tools. Only for an agent you trust."
 }
 
@@ -641,7 +640,7 @@ function AccessMenu({ agent, access, disabled }: { agent: AgentInfo; access: Age
           })}
           <div role="separator" className="mx-1 my-1 h-px bg-line" />
           <p className="px-2 pb-1 pt-0.5 text-[11px] leading-snug text-ink-3 [overflow-wrap:anywhere]">
-            It works in <span className="mono text-ink-2">{agent.folder ?? "its own folder"}</span>. Sakura&apos;s tools and the web never ask.
+            Each chat works in its own folder{agent.folder && <> in <span className="mono text-ink-2">{agent.folder}</span></>}. Sakura&apos;s tools and the web never ask.
           </p>
         </div>
       )}

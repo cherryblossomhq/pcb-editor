@@ -13,13 +13,15 @@ import type { AgentDriver } from "./types"
 // The agents the app runs for the editor's chat panel: which are on this computer, and one request
 // to one of them at a time per window's turn. A request's tool calls come back to the window that
 // asked (`io.callTool`) and run there; its events and its questions to the user (`io.ask`) go back
-// the same way. Every agent works in one folder the user can find and open (`~/cherryblossom`),
-// made when an agent first runs, as freely as the user picked (`AgentAccess`): each driver sets
-// that with the agent's own permission modes, and on full access the app allows whatever it would
-// still ask. Each chat keeps its own
+// the same way. Each chat works in a folder of its own that the user can find and open, in
+// `~/cherryblossom`, named for the day and the first message an agent got in it
+// ("2026-12-16-a-blinky-board-1f3a9c2e") and made then (`folders.json`). Agents work there as
+// freely as the user picked (`AgentAccess`): each driver sets that with the agent's own permission
+// modes, and on full access the app allows whatever it would still ask. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
-// chat forgets them. An agent that names its models only in a session (the Agent Client
-// Protocol's) has them kept from its last one (`models.json`), for the picker.
+// chat forgets them; its folder stays, with what the agents made in it. An agent that names its
+// models only in a session (the Agent Client Protocol's) has them kept from its last one
+// (`models.json`), for the picker.
 
 export const DRIVERS: AgentDriver[] = [claudeCode, codex, ...acpAgents]
 
@@ -34,6 +36,29 @@ type Sessions = Record<string, Record<string, string>>
 
 /** A chat id as a folder name. */
 const folder = (chat: string) => chat.replace(/[^\w-]/g, "_").slice(0, 100) || "chat"
+
+/** The first words of a message, for a folder's name: "Make me a blinky board!" is "make-me-a-blinky-board". Letters outside a to z are left out. */
+export function folderWords(text: string, most = 5, longest = 40): string {
+  const words: string[] = []
+  for (const word of text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)) {
+    if (!word) continue
+    if (!words.length && word.length > longest) return word.slice(0, longest)
+    if ([...words, word].join("-").length > longest) break
+    words.push(word)
+    if (words.length === most) break
+  }
+  return words.join("-")
+}
+
+/** A chat's folder's name: the day (`now`, on the user's clock), its first message's words and the end of its id. */
+export function chatFolderName(chat: string, text: string, now: Date): string {
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-")
+  const id = chat.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-8)
+  return [day, folderWords(text), id].filter(Boolean).join("-")
+}
+
+/** A name kept for a chat's folder, which is only ever a folder right in the agents' one. */
+const isFolderName = (name: unknown): name is string => typeof name === "string" && !!name && name === path.basename(name) && name !== "." && name !== ".."
 
 /** The request as the page sent it, or why it can't run. */
 export function checkRequest(value: unknown): AgentRequest | string {
@@ -61,19 +86,24 @@ export class AgentManager {
   private listeners = new Set<(agents: AgentInfo[]) => void>()
   private turns = new Map<string, AbortController>()
   private sessions: Sessions
+  /** Each chat's folder in the agents' one, by chat. */
+  private folders: Record<string, string>
+  /** Chats whose folder is being made, so a second request waits for the same one. */
+  private making = new Map<string, Promise<string>>()
   /** Models agents reported in their sessions, by agent. */
   private learned: Record<string, AgentModel[]>
   private saving = Promise.resolve()
   private readonly root: string
 
   /**
-   * `folder`: where the agents work, for files they make for the user (the project lives in the editor).
-   * The app's own files for them are kept in `userData`.
+   * `folder`: where the chats' folders are, in which agents work, for files they make for the user
+   * (the project lives in the editor). The app's own files for them are kept in `userData`.
    */
   constructor(private readonly options: { userData: string; folder: string; appVersion: string; stdioScript: string; electron: string }) {
     this.root = path.join(options.userData, "agents")
     mkdirSync(this.root, { recursive: true })
     this.sessions = this.readJson<Sessions>("sessions.json")
+    this.folders = Object.fromEntries(Object.entries(this.readJson<Record<string, unknown>>("folders.json")).filter((entry): entry is [string, string] => isFolderName(entry[1])))
     this.learned = this.readJson<Record<string, AgentModel[]>>("models.json")
   }
 
@@ -101,6 +131,11 @@ export class AgentManager {
         await rename(`${file}.tmp`, file)
       })
       .catch((error: unknown) => console.error(`Couldn't save the agents' ${name}`, error))
+  }
+
+  /** Once what is being saved is on disk. */
+  saved(): Promise<void> {
+    return this.saving
   }
 
   private saveSessions() {
@@ -132,6 +167,41 @@ export class AgentManager {
     if (Object.keys(chatSessions).length) this.sessions[chat] = chatSessions
     else delete this.sessions[chat]
     this.saveSessions()
+  }
+
+  /**
+   * The chat's own folder, made the first time an agent works in it and named after `text`, the
+   * message it got then. Made again, with the same name, if the user moved it away.
+   */
+  async chatFolder(chat: string, text: string, now = new Date()): Promise<string> {
+    const kept = this.folders[chat]
+    if (kept) {
+      const folder = path.join(this.options.folder, kept)
+      await mkdir(folder, { recursive: true })
+      return folder
+    }
+    const making = this.making.get(chat)
+    if (making) return making
+    const make = (async () => {
+      await mkdir(this.options.folder, { recursive: true })
+      const name = chatFolderName(chat, text, now)
+      // Made without `recursive`, so a folder already there (the user's, or another chat's) is never taken.
+      for (let n = 1; n <= 100; n++) {
+        const candidate = n === 1 ? name : `${name}-${n}`
+        try {
+          await mkdir(path.join(this.options.folder, candidate))
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") continue
+          throw error
+        }
+        this.folders[chat] = candidate
+        this.saveJson("folders.json", this.folders)
+        return path.join(this.options.folder, candidate)
+      }
+      throw new Error(`Couldn't make a folder for the chat in ${this.shownFolder}: every name for it is taken.`)
+    })().finally(() => this.making.delete(chat))
+    this.making.set(chat, make)
+    return make
   }
 
   onChanged(listener: (agents: AgentInfo[]) => void): () => void {
@@ -181,7 +251,7 @@ export class AgentManager {
       if (!command) return io.emit({ type: "error", message: `${driver.name} isn't installed on this computer, or isn't on your PATH. Install it, then look again.` })
       const files = path.join(this.root, "chats", folder(request.chat), driver.id)
       await mkdir(files, { recursive: true })
-      await mkdir(this.options.folder, { recursive: true })
+      const cwd = await this.chatFolder(request.chat, request.content.find((c) => c.type === "text")?.text ?? "")
       const opened = await this.bridge.open({
         tools: () => request.tools,
         call: (name, args, callSignal) => {
@@ -195,7 +265,7 @@ export class AgentManager {
         request,
         command,
         env,
-        cwd: this.options.folder,
+        cwd,
         files,
         mcpUrl: opened.url,
         mcpStdio: { command: this.options.electron, args: [this.options.stdioScript], env: { ELECTRON_RUN_AS_NODE: "1", CB_AGENT_MCP_URL: opened.url } },
@@ -228,12 +298,16 @@ export class AgentManager {
     this.turns.get(turn)?.abort()
   }
 
-  /** A chat was deleted: its sessions with the agents and its files go. */
+  /** A chat was deleted: its sessions with the agents and the app's files for it go. Its folder stays: what the agents made there is the user's. */
   forget(chat: string) {
     if (typeof chat !== "string" || !chat) return
     if (this.sessions[chat]) {
       delete this.sessions[chat]
       this.saveSessions()
+    }
+    if (this.folders[chat]) {
+      delete this.folders[chat]
+      this.saveJson("folders.json", this.folders)
     }
     void rm(path.join(this.root, "chats", folder(chat)), { recursive: true, force: true })
   }

@@ -62,14 +62,16 @@ command to copy; **Look again** in the menu finds it once it's ready.
   takes back.
 - **It keeps its own setup.** Your MCP servers, skills, plugins, hooks and
   tools come along, under your own permission settings.
-- **It works in `~/cherryblossom`.** The button beside the model picker sets
-  how freely, for each agent: **Ask first** (it asks before changing files or
+- **Each chat has its own folder.** The agent works in a folder of the chat's
+  own in `~/cherryblossom`, named for the day and your first message
+  (`2026-12-16-a-blinky-board-1f3a9c2e`); deleting the chat leaves it. The
+  button beside the model picker sets how freely, for each agent: **Ask first** (it asks before changing files or
   running commands, unless its own settings allow them), **Work freely in the
   folder** (it changes files there without asking, and Claude Code and Codex
   run commands there too, in their own sandbox on macOS and Linux) or **Full
   access** (the default: it never asks). Sakura's tools and the web (for
-  datasheets) never ask. What it does ask (a command, a file outside the folder, another
-  MCP server's tool) is asked in the panel: **Allow**, **Always allow** (kept as
+  datasheets) never ask. What it does ask (a command, a file outside the
+  folder, another MCP server's tool) is asked in the panel: **Allow**, **Always allow** (kept as
   the agent keeps it: for the session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
   remembers what was said; deleting the chat forgets it.

@@ -169,7 +169,7 @@ async function start() {
   })
   projects.watch()
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
-  // Where the user's agents work, short to type in a terminal; inside the throwaway user data for the tests.
+  // Where the chats' folders the user's agents work in are, short to type in a terminal; inside the throwaway user data for the tests.
   const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), "cherryblossom")
   agents = new AgentManager({ userData: app.getPath("userData"), folder: agentFolder, appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
   agents.onChanged((list) => broadcast(CHANNELS.agentsChanged, list))

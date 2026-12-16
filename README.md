@@ -134,13 +134,16 @@ browser app designs with, and Sakura's design guide, and keeps its own setup:
 your MCP servers, skills, plugins and tools come along. Its edits show live on
 the canvas as it works, and every change is one undo step.
 
-It works in `~/cherryblossom`, a folder for the files it makes for you. The
-button beside the model picker sets how freely, for each agent:
+Each chat gets its own folder in `~/cherryblossom` for the files the agent makes
+for you, named for the day and your first message
+(`2026-12-16-a-blinky-board-1f3a9c2e`). Deleting the chat leaves the folder.
+The button beside the model picker sets how freely the agent works, for each
+agent:
 
 - **Ask first**: it asks before it changes files or runs commands, unless its
   own settings allow them.
-- **Work freely in the folder**: it changes files in the folder
-  without asking. Claude Code and Codex run commands there without asking too,
+- **Work freely in the folder**: it changes files in the chat's folder without
+  asking. Claude Code and Codex run commands there without asking too,
   in their own sandbox (on macOS and Linux). It asks before anything else.
 - **Full access** (the default): it never asks.
 
