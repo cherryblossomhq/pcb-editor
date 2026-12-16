@@ -131,11 +131,21 @@ to copy, and **Look again** in the menu finds it once it's ready.
 
 It gets Sakura's tools on the open project, the same tools the agent in the
 browser app designs with, and Sakura's design guide, and keeps its own setup:
-your MCP servers, skills, plugins and tools come along. Whatever its own
-permission settings would ask you in a terminal (a command, a file edit,
-another MCP server's tool) is asked in the panel, with **Allow**, **Always
-allow** and **Deny**. Its edits show live on the canvas as it works, and every
-change is one undo step.
+your MCP servers, skills, plugins and tools come along. Its edits show live on
+the canvas as it works, and every change is one undo step.
+
+It works in `~/cherryblossom`, a folder for the files it makes for you. The
+button beside the model picker sets how freely, for each agent:
+
+- **Ask first**: it asks before it changes files or runs commands, unless its
+  own settings allow them.
+- **Work freely in the folder** (the default): it changes files in the folder
+  without asking. Claude Code and Codex run commands there without asking too,
+  in their own sandbox (on macOS and Linux). It asks before anything else.
+- **Full access**: it never asks.
+
+What it asks (a command, a file outside the folder, another MCP server's tool)
+is asked in the panel, with **Allow**, **Always allow** and **Deny**.
 
 **Sakura**, the editor's own agent, is in the same menu. Pick her and sign in
 with your Cherry Blossom account (the app opens the sign-in page in your

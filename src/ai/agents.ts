@@ -6,9 +6,10 @@ import type { JsonSchema } from "./toolKit"
 // the editor (`AppProps.agents`), and a request in the panel goes to the one the user picked, on the
 // user's own subscription: the agent thinks, and Sakura's tools, run here in the editor as hers
 // are, are its hands on the project (`agentRun.ts`). It keeps the rest of its own setup (its MCP
-// servers, skills and tools), and what its own settings would ask the user about first is asked in
-// the panel (`AgentHandlers.ask`). Without a host that has them (the website, the harness) the
-// panel is Sakura on managed AI, as it always was.
+// servers, skills and tools) and works in a folder of the host's (`AgentInfo.folder`); how freely
+// is the user's pick per agent (`AgentAccess`), and what it would still ask the user about first is
+// asked in the panel (`AgentHandlers.ask`). Without a host that has them (the website, the harness)
+// the panel is Sakura on managed AI, as it always was.
 
 /** An agent on the user's computer, as the host found it. */
 export interface AgentInfo {
@@ -28,7 +29,22 @@ export interface AgentInfo {
   models: AgentModel[]
   /** The agent takes a model it doesn't list, by name: what to type, as a hint ("A model name, such as claude-opus-4-6"). */
   customModels?: string
+  /** The folder it works in, as the user would type it in a terminal ("~/cherryblossom"). */
+  folder?: string
+  /** Working freely in the folder (`AgentAccess`), its commands run in a sandbox that can change only the folder, so they too run without asking. */
+  sandboxed?: boolean
 }
+
+/**
+ * How freely an agent works, picked per agent in the panel (`Settings.agentAccess`):
+ * - `ask`: it asks before changing files or running commands, unless its own settings already allow them.
+ * - `folder`: it changes files in its folder without asking, and runs commands there too where it is `sandboxed`; it asks before the rest.
+ * - `full`: it never asks. It can do anything the user can on the computer.
+ * Sakura's tools and the web run without asking in every one.
+ */
+export type AgentAccess = "ask" | "folder" | "full"
+export const AGENT_ACCESS: AgentAccess[] = ["ask", "folder", "full"]
+export const DEFAULT_AGENT_ACCESS: AgentAccess = "folder"
 
 /** How long a model thinks before it answers, as its agent names the levels. */
 export interface AgentEffort {
@@ -81,6 +97,8 @@ export interface AgentRequest {
   effort?: string
   /** Fast mode on or off, for a model that has one (`AgentModel.fast`); absent for one that hasn't. */
   fast?: boolean
+  /** How freely the agent works; `ask` when absent. */
+  access?: AgentAccess
   /** The chat (`store/chats.ts`): the agent's own session for it carries on, so it remembers what was said. */
   chat: string
   /** The user's message, and what they attached. */
@@ -178,6 +196,7 @@ export interface AgentPicks {
   agentEfforts: Record<string, string>
   agentFast: Record<string, boolean>
   agentCustomModels: Record<string, string[]>
+  agentAccess: Record<string, AgentAccess>
 }
 
 /** Where an effort picked for one of an agent's models is kept (`Settings.agentEfforts`). */
@@ -193,8 +212,10 @@ export interface AgentChoice {
   effort?: AgentEffort
   /** Fast mode, for a model that has one; null for one that hasn't. */
   fast: boolean | null
-  /** What goes in the request: only what the user picked, so the agent's own defaults stand for the rest. */
-  request: Pick<AgentRequest, "model" | "effort" | "fast">
+  /** How freely it works: the one picked, else `DEFAULT_AGENT_ACCESS`. */
+  access: AgentAccess
+  /** What goes in the request: only the model's settings the user picked, so the agent's own defaults stand for the rest, and its access. */
+  request: Pick<AgentRequest, "model" | "effort" | "fast" | "access">
 }
 
 export function agentChoice(agent: AgentInfo, picks: AgentPicks): AgentChoice {
@@ -206,15 +227,18 @@ export function agentChoice(agent: AgentInfo, picks: AgentPicks): AgentChoice {
   const chosen = model ? efforts.find((e) => e.id === picks.agentEfforts[agentModelKey(agent.id, model.id)]) : undefined
   const effort = chosen ?? efforts.find((e) => e.id === model?.defaultEffort)
   const fast = model?.fast ? !!picks.agentFast[agent.id] : null
+  const access = AGENT_ACCESS.includes(picks.agentAccess[agent.id]) ? picks.agentAccess[agent.id] : DEFAULT_AGENT_ACCESS
   return {
     ...(model && { model }),
     ...(custom && { custom }),
     ...(effort && { effort }),
     fast,
+    access,
     request: {
       ...((custom ?? listed?.id) && { model: custom ?? listed?.id }),
       ...(chosen && { effort: chosen.id }),
       ...(fast !== null && { fast }),
+      access,
     },
   }
 }

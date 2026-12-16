@@ -4,15 +4,16 @@ import type { AgentAnswer, AgentAsk, AgentEffort, AgentEvent, AgentInfo, AgentMo
 // to it runs. Each turns its own protocol (Claude Code's stream-json, Codex's app server, the Agent
 // Client Protocol) into the editor's `AgentEvent`s; calls to Sakura's tools reach the editor
 // through the MCP server it is given (`bridge.ts`), never through here. The agent runs with the
-// user's own setup (its MCP servers, skills, plugins, hooks and tools) and its own permission
-// settings: what those would ask the user about first, the driver asks through `ask`.
+// user's own setup (its MCP servers, skills, plugins, hooks and tools), in the agents' folder, as
+// freely as the user picked (`request.access`), which the driver sets with the agent's own
+// permission modes: what the agent would still ask the user about first, it asks through `ask`.
 
 export interface AgentRun {
   request: AgentRequest
   /** The command's full path, found on the user's PATH. */
   command: string
   env: NodeJS.ProcessEnv
-  /** An empty folder of the app's own to work in: the project lives in the editor, not on disk. */
+  /** The agents' folder (`~/cherryblossom`), for files they make for the user: the project lives in the editor, not on disk. */
   cwd: string
   /** A folder for this chat's files with the agent (its instructions, its MCP settings). */
   files: string
@@ -28,7 +29,7 @@ export interface AgentRun {
   setModels?(models: AgentModel[]): void
   signal: AbortSignal
   emit(event: AgentEvent): void
-  /** Ask the user in the panel before one of the agent's own tools runs. "deny" when the request is stopped, or `signal` aborts (the agent no longer waits). */
+  /** Ask the user in the panel before one of the agent's own tools runs: "allow" at once on full access. "deny" when the request is stopped, or `signal` aborts (the agent no longer waits). */
   ask(ask: AgentAsk, signal: AbortSignal): Promise<AgentAnswer>
   appVersion: string
 }

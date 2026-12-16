@@ -1,4 +1,4 @@
-import type { AgentAnswer, AgentAsk, AgentInfo, AgentModel } from "../../../src/ai/agents"
+import type { AgentAccess, AgentAnswer, AgentAsk, AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
 import { RpcError, rpcPeer, within, type Id, type RpcPeer } from "./jsonRpc"
 import { ask, endCommand, startCommand } from "./process"
@@ -7,9 +7,10 @@ import { firstLine, lastLines, missing, namedEfforts, oneLine, said, type AgentD
 // Codex, the user's own `codex`, on their ChatGPT plan or API key, through its app server
 // (`codex app-server`, JSON-RPC over stdio, what OpenAI's own apps and T3 Code drive). One server
 // a request, carrying the chat's thread on with `thread/resume`. The thread runs as the user set
-// Codex up (their MCP servers, skills, plugins, sandbox and approval policy), with Sakura's tools
-// added as an MCP server whose calls need no approval, and Codex's web search on, for datasheets.
-// What Codex asks approval for, the app asks the user in the panel.
+// Codex up (their MCP servers, skills and plugins), with Sakura's tools added as an MCP server
+// whose calls need no approval, and Codex's web search on, for datasheets. The access the user
+// picked is one of Codex's own presets of sandbox and approval policy (`ACCESS`). What Codex asks
+// approval for, the app asks the user in the panel.
 
 const CLIENT = { name: "cherry_blossom", title: "Cherry Blossom" }
 const START_MS = 30_000
@@ -94,11 +95,23 @@ export function codexModel(m: Model): AgentModel {
   }
 }
 
-/** The thread's settings, the same on a new thread and one carried on: the user's own, with Sakura's tools and the web added. */
-function threadSettings(run: AgentRun) {
+/**
+ * Each access as Codex's own presets set it (Read Only, Auto, Full Access): asking first, its
+ * commands sandboxed read-only; in the folder, sandboxed to write only there; and with neither
+ * sandbox nor approvals. Every thread is given one, as one carried on keeps its last otherwise.
+ */
+export const ACCESS: Record<AgentAccess, { sandbox: string; approvalPolicy: string }> = {
+  ask: { sandbox: "read-only", approvalPolicy: "on-request" },
+  folder: { sandbox: "workspace-write", approvalPolicy: "on-request" },
+  full: { sandbox: "danger-full-access", approvalPolicy: "never" },
+}
+
+/** The thread's settings, the same on a new thread and one carried on: the user's own, with Sakura's tools and the web added, and the access picked. */
+export function threadSettings(run: AgentRun) {
   const config: Record<string, unknown> = { [`mcp_servers.${BRIDGE_SERVER}`]: { url: run.mcpUrl, default_tools_approval_mode: "approve", tool_timeout_sec: 3_900, startup_timeout_sec: 30 }, web_search: "live" }
   return {
     cwd: run.cwd,
+    ...ACCESS[run.request.access ?? "ask"],
     config,
     developerInstructions: run.request.instructions,
     ...(run.request.model && { model: run.request.model }),
@@ -196,7 +209,8 @@ export const codex: AgentDriver = {
       const account: { account: unknown; requiresOpenaiAuth: boolean } = await within(server.peer.request("account/read", {}), 15_000, "Reading Codex's account")
       if (!account.account && account.requiresOpenaiAuth) return { id: this.id, name: this.name, status: "signed_out", detail: "Open a terminal, run `codex login` and sign in with your ChatGPT account, then look again.", models: [] }
       const models = await within(listModels(server.peer), 15_000, "Listing Codex's models").catch(() => [])
-      return { id: this.id, name: this.name, status: "ready", detail, models, customModels: "A model's id, such as gpt-5.5" }
+      // Its sandbox on Windows is still experimental.
+      return { id: this.id, name: this.name, status: "ready", detail, models, customModels: "A model's id, such as gpt-5.5", sandboxed: process.platform !== "win32" }
     } catch (error) {
       return { id: this.id, name: this.name, status: "error", detail: `Codex's app server didn't start: ${(error as Error).message}`, models: [] }
     } finally {

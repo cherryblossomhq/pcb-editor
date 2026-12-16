@@ -2,7 +2,7 @@ import { acquireBoard, wholeBoardAction } from "../store/boardLease"
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { Project } from "../model/types"
 import { uid } from "../lib/id"
-import { agentSource, type AgentAnswer, type AgentAsk, type AgentContent, type AgentToolResult, type AgentToolSpec } from "./agents"
+import { agentSource, type AgentAccess, type AgentAnswer, type AgentAsk, type AgentContent, type AgentToolResult, type AgentToolSpec } from "./agents"
 import { ATTACHMENTS_HEADER, attachedOnlyPrompt, type Attachment } from "./attachments"
 import type { CopilotEvent } from "./copilot"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE } from "./designGuide"
@@ -20,8 +20,9 @@ import { WEB_TOOL_NAMES } from "./webTools"
 // they do for Sakura (`copilot.ts`): on the open project, each change one of Sakura's undo steps
 // (so `undo` and the user's Undo take it back), under the board lease for whole-board work. What
 // the agent says and does lands in the panel as Sakura's would,
-// through the same events. Its own tools stay its own: what its settings would ask the user about
-// first is asked in the panel (`AgentRunOptions.ask`).
+// through the same events. Its own tools stay its own, as freely as the user picked
+// (`AgentRunOptions.access`): what it would still ask the user about first is asked in the panel
+// (`AgentRunOptions.ask`).
 
 /** Tools that need the supplier lookups, which only the hosted app has. */
 const SUPPLIER_TOOLS = new Set(["find_part", "get_part_data", "verify_parts", "read_datasheet"])
@@ -40,7 +41,7 @@ export function agentTools(): AgentToolSpec[] {
   }))
 }
 
-const AGENT_PROMPT = `You are working inside Cherry Blossom, a schematic and PCB editor, in its AI panel (where its own copilot, Sakura, works), on the project the user has open. You reach that project only through the tools of the MCP server named cherry-blossom, which are Sakura's: every call is applied to the open project at once and shows live in the editor, the user can undo it, and undo takes back your own last changes. Cherry Blossom tools you may have from another server (the hosted app's) work on other projects, never this one. The project is not a file for you to find: don't use shell, file or code tools on it, and don't write scripts to make a design. Your own tools, MCP servers and skills are yours for everything else: the web for datasheets, pinouts and references, and whatever the user asks of them. The user is asked in the panel before any of them runs that your own settings don't already allow, so use them only when the request needs them.
+const AGENT_PROMPT = `You are working inside Cherry Blossom, a schematic and PCB editor, in its AI panel (where its own copilot, Sakura, works), on the project the user has open. You reach that project only through the tools of the MCP server named cherry-blossom, which are Sakura's: every call is applied to the open project at once and shows live in the editor, the user can undo it, and undo takes back your own last changes. Cherry Blossom tools you may have from another server (the hosted app's) work on other projects, never this one. The project is not a file for you to find: don't use shell, file or code tools on it, and don't write scripts to make a design. Your own tools, MCP servers and skills are yours for everything else: the web for datasheets, pinouts and references, and whatever the user asks of them. Files you make for the user go in your working folder unless they say where. The user may be asked in the panel before one of them runs, so use them only when the request needs them.
 
 ${DESIGN_GUIDE}
 
@@ -84,6 +85,8 @@ export interface AgentRunOptions {
   model?: string
   effort?: string
   fast?: boolean
+  /** How freely the agent works; `ask` when absent. */
+  access?: AgentAccess
   signal: AbortSignal
   onEvent: (e: CopilotEvent) => void
   /** The chat the request belongs to: the agent carries on its session for it. */
@@ -102,7 +105,7 @@ const nativeName = (name: string) => (/__|\./.test(name) ? name : /search/i.test
 const errorResult = (text: string): AgentToolResult => ({ content: [{ type: "text", text: `Error: ${text}` }], isError: true })
 
 /** Send one message to an agent and let it work until it is done, fails or is stopped. */
-export async function runAgent(prompt: string, { agent, model, effort, fast, signal, onEvent, chat, attachments = [], ask }: AgentRunOptions): Promise<void> {
+export async function runAgent(prompt: string, { agent, model, effort, fast, access, signal, onEvent, chat, attachments = [], ask }: AgentRunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const source = agentSource()
   const project = useProjectStore.getState().project
@@ -169,7 +172,7 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, sig
   let stopReason: string | null = null
   try {
     await source.run(
-      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), chat, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
+      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), ...(access && { access }), chat, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
       {
         signal,
         callTool,

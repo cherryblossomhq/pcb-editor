@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { mkdir, rename, rm, writeFile } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
-import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentModel, AgentRequest, AgentToolResult } from "../../../src/ai/agents"
+import { AGENT_ACCESS, type AgentAccess, type AgentAnswer, type AgentAsk, type AgentEvent, type AgentInfo, type AgentModel, type AgentRequest, type AgentToolResult } from "../../../src/ai/agents"
 import { acpAgents } from "./acp"
 import { AgentBridge } from "./bridge"
 import { claudeCode } from "./claudeCode"
@@ -12,7 +13,10 @@ import type { AgentDriver } from "./types"
 // The agents the app runs for the editor's chat panel: which are on this computer, and one request
 // to one of them at a time per window's turn. A request's tool calls come back to the window that
 // asked (`io.callTool`) and run there; its events and its questions to the user (`io.ask`) go back
-// the same way. Each chat keeps its own
+// the same way. Every agent works in one folder the user can find and open (`~/cherryblossom`),
+// made when an agent first runs, as freely as the user picked (`AgentAccess`): each driver sets
+// that with the agent's own permission modes, and on full access the app allows whatever it would
+// still ask. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
 // chat forgets them. An agent that names its models only in a session (the Agent Client
 // Protocol's) has them kept from its last one (`models.json`), for the picker.
@@ -40,6 +44,7 @@ export function checkRequest(value: unknown): AgentRequest | string {
   if (r.model !== undefined && typeof r.model !== "string") return "Bad model."
   if (r.effort !== undefined && typeof r.effort !== "string") return "Bad effort."
   if (r.fast !== undefined && typeof r.fast !== "boolean") return "Bad fast mode."
+  if (r.access !== undefined && !AGENT_ACCESS.includes(r.access as AgentAccess)) return "Bad access."
   if (typeof r.instructions !== "string") return "No instructions."
   if (!Array.isArray(r.content) || !r.content.every((c) => (c?.type === "text" && typeof c.text === "string") || (c?.type === "image" && typeof c.base64 === "string" && (c.mediaType === "image/png" || c.mediaType === "image/jpeg"))))
     return "Bad message."
@@ -61,16 +66,21 @@ export class AgentManager {
   private saving = Promise.resolve()
   private readonly root: string
 
-  constructor(private readonly options: { userData: string; appVersion: string; stdioScript: string; electron: string }) {
+  /**
+   * `folder`: where the agents work, for files they make for the user (the project lives in the editor).
+   * The app's own files for them are kept in `userData`.
+   */
+  constructor(private readonly options: { userData: string; folder: string; appVersion: string; stdioScript: string; electron: string }) {
     this.root = path.join(options.userData, "agents")
-    mkdirSync(this.workspace, { recursive: true })
+    mkdirSync(this.root, { recursive: true })
     this.sessions = this.readJson<Sessions>("sessions.json")
     this.learned = this.readJson<Record<string, AgentModel[]>>("models.json")
   }
 
-  /** An empty folder of the app's own that agents work in: the project lives in the editor. */
-  private get workspace() {
-    return path.join(this.root, "workspace")
+  /** The agents' folder as the user would type it in a terminal. */
+  private get shownFolder() {
+    const home = os.homedir()
+    return this.options.folder.startsWith(home + path.sep) ? `~${this.options.folder.slice(home.length)}` : this.options.folder
   }
 
   private readJson<T extends object>(name: string): T {
@@ -137,10 +147,11 @@ export class AgentManager {
       const env = await agentEnv(refresh)
       const found = await Promise.all(
         DRIVERS.map((driver) =>
-          driver.detect(findCommand(driver.command, env), env, this.workspace).catch((error: unknown): AgentInfo => ({ id: driver.id, name: driver.name, status: "error", detail: String((error as Error)?.message ?? error), models: [] })),
+          // Looked for from the app's own folder: the agents' is made only when one first runs.
+          driver.detect(findCommand(driver.command, env), env, this.root).catch((error: unknown): AgentInfo => ({ id: driver.id, name: driver.name, status: "error", detail: String((error as Error)?.message ?? error), models: [] })),
         ),
       )
-      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing"))
+      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing")).map((info) => ({ ...info, folder: this.shownFolder }))
     })()
     const listed = detecting.then((agents) => this.withLearned(agents))
     this.detecting = listed
@@ -170,6 +181,7 @@ export class AgentManager {
       if (!command) return io.emit({ type: "error", message: `${driver.name} isn't installed on this computer, or isn't on your PATH. Install it, then look again.` })
       const files = path.join(this.root, "chats", folder(request.chat), driver.id)
       await mkdir(files, { recursive: true })
+      await mkdir(this.options.folder, { recursive: true })
       const opened = await this.bridge.open({
         tools: () => request.tools,
         call: (name, args, callSignal) => {
@@ -183,7 +195,7 @@ export class AgentManager {
         request,
         command,
         env,
-        cwd: this.workspace,
+        cwd: this.options.folder,
         files,
         mcpUrl: opened.url,
         mcpStdio: { command: this.options.electron, args: [this.options.stdioScript], env: { ELECTRON_RUN_AS_NODE: "1", CB_AGENT_MCP_URL: opened.url } },
@@ -197,6 +209,8 @@ export class AgentManager {
         ask: async (ask, askSignal) => {
           const both = AbortSignal.any([signal, askSignal])
           if (both.aborted) return "deny"
+          // The user gave it full access: nothing is asked.
+          if (request.access === "full") return "allow"
           const answer = await io.ask(ask, both)
           return both.aborted ? "deny" : answer
         },

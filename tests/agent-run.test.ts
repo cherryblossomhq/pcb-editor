@@ -74,7 +74,7 @@ describe("a request to an agent", () => {
       h.onEvent({ type: "text", delta: " Done." })
     })
     const events: CopilotEvent[] = []
-    await runAgent("add an LED", { agent: "claude-code", model: "sonnet", effort: "high", fast: false, signal: new AbortController().signal, onEvent: (e) => events.push(e), chat: "chat-1" })
+    await runAgent("add an LED", { agent: "claude-code", model: "sonnet", effort: "high", fast: false, access: "full", signal: new AbortController().signal, onEvent: (e) => events.push(e), chat: "chat-1" })
     await settleSaves()
 
     expect(refs()).toEqual(["R1", "D1"])
@@ -83,7 +83,7 @@ describe("a request to an agent", () => {
     expect(answers[1]).toBe("Error: There is no tool no_such_tool here.")
 
     const [request] = requests
-    expect(request).toMatchObject({ agent: "claude-code", model: "sonnet", effort: "high", fast: false, chat: "chat-1", content: [{ type: "text", text: "add an LED" }] })
+    expect(request).toMatchObject({ agent: "claude-code", model: "sonnet", effort: "high", fast: false, access: "full", chat: "chat-1", content: [{ type: "text", text: "add an LED" }] })
     expect(request.instructions).toMatch(/^You are working inside Cherry Blossom/)
     expect(request.instructions).toMatch(/no supplier lookup/)
     expect(request.tools.map((t) => t.name)).toEqual(agentTools().map((t) => t.name))
@@ -149,7 +149,7 @@ describe("an agent's own tools", () => {
     await setup()
     const projectId = api().project!.id
     const answers: string[] = []
-    scripted(async (_request, h) => {
+    const sent = scripted(async (_request, h) => {
       answers.push(await h.ask({ title: "Run a command", detail: "make flash", always: true }, h.signal))
       answers.push(await h.ask({ title: "Use github: create_issue" }, h.signal))
     })
@@ -170,6 +170,8 @@ describe("an agent's own tools", () => {
     useCopilot.getState().stop()
     await vi.waitFor(() => expect(useCopilot.getState().runningProject).toBeNull())
     expect(answers).toEqual(["always", "deny"])
+    // Nothing picked: it works freely in its folder.
+    expect(sent[0].access).toBe("folder")
     const steps = activeEntries(useCopilot.getState(), projectId)!.filter((e) => e.kind === "tool")
     expect(steps.map((e) => e.kind === "tool" && [e.label, e.status])).toEqual([
       ["Always allowed: Run a command", "ok"],
@@ -195,10 +197,17 @@ describe("what the user picked for an agent", () => {
       { id: "luna", name: "Luna", efforts: levels, defaultEffort: "low" },
     ],
   }
-  const picks = (p: Partial<AgentPicks>): AgentPicks => ({ agentModels: {}, agentEfforts: {}, agentFast: {}, agentCustomModels: {}, ...p })
+  const picks = (p: Partial<AgentPicks>): AgentPicks => ({ agentModels: {}, agentEfforts: {}, agentFast: {}, agentCustomModels: {}, agentAccess: {}, ...p })
 
-  it("is the agent's own default, sending nothing, until something is picked", () => {
-    expect(agentChoice(claude, picks({}))).toEqual({ model: claude.models[0], fast: false, request: { fast: false } })
+  it("is the agent's own default, sending nothing but its access, until something is picked", () => {
+    expect(agentChoice(claude, picks({}))).toEqual({ model: claude.models[0], fast: false, access: "folder", request: { fast: false, access: "folder" } })
+  })
+
+  it("works freely in the folder unless another access is picked for the agent", () => {
+    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "full" } })).request.access).toBe("full")
+    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "ask", codex: "full" } })).access).toBe("ask")
+    expect(agentChoice(claude, picks({ agentAccess: { codex: "full" } })).access).toBe("folder")
+    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "bypass" as never } })).access).toBe("folder")
   })
 
   it("sends the model, the effort and fast mode picked, each where the model has it", () => {
@@ -206,20 +215,20 @@ describe("what the user picked for an agent", () => {
     expect(fast).toMatchObject({ effort: { id: "high" }, fast: true, request: { effort: "high", fast: true } })
     // Sonnet has no fast mode: none is sent, whatever was picked for the agent.
     const sonnet = agentChoice(claude, picks({ agentModels: { "claude-code": "sonnet" }, agentFast: { "claude-code": true } }))
-    expect(sonnet).toEqual({ model: claude.models[1], fast: null, request: { model: "sonnet" } })
+    expect(sonnet).toEqual({ model: claude.models[1], fast: null, access: "folder", request: { model: "sonnet", access: "folder" } })
   })
 
   it("shows a model's default effort without sending it, and drops an effort it no longer takes", () => {
     expect(agentChoice(claude, picks({ agentModels: { "claude-code": "luna" } }))).toMatchObject({ effort: { id: "low" }, request: { model: "luna" } })
     const gone = agentChoice(claude, picks({ agentModels: { "claude-code": "sonnet" }, agentEfforts: { [agentModelKey("claude-code", "sonnet")]: "max" } }))
     expect(gone.effort).toBeUndefined()
-    expect(gone.request).toEqual({ model: "sonnet" })
+    expect(gone.request).toEqual({ model: "sonnet", access: "folder" })
   })
 
   it("runs a model typed in by name, for an agent that takes one, and else its default", () => {
     const typed = picks({ agentModels: { "claude-code": "claude-opus-4-6" }, agentCustomModels: { "claude-code": ["claude-opus-4-6"] } })
-    expect(agentChoice(claude, typed)).toEqual({ custom: "claude-opus-4-6", fast: null, request: { model: "claude-opus-4-6" } })
-    expect(agentChoice({ ...claude, customModels: undefined }, typed).request).toEqual({ fast: false })
+    expect(agentChoice(claude, typed)).toEqual({ custom: "claude-opus-4-6", fast: null, access: "folder", request: { model: "claude-opus-4-6", access: "folder" } })
+    expect(agentChoice({ ...claude, customModels: undefined }, typed).request).toEqual({ fast: false, access: "folder" })
     // A model picked that the agent no longer lists, and the user didn't type: its default.
     expect(agentChoice(claude, picks({ agentModels: { "claude-code": "retired" } })).model?.id).toBe("default")
   })

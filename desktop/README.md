@@ -61,11 +61,16 @@ command to copy; **Look again** in the menu finds it once it's ready.
   project. Each change is applied at once and is one undo step, which **Undo**
   takes back.
 - **It keeps its own setup.** Your MCP servers, skills, plugins, hooks and
-  tools come along, under your own permission settings. Sakura's tools and the
-  web (for datasheets) run without asking; whatever else your settings would
-  ask about in a terminal (a command, a file edit, another MCP server's tool)
-  is asked in the panel: **Allow**, **Always allow** (kept as the agent keeps
-  it: for the session, or in its own settings) or **Deny**.
+  tools come along, under your own permission settings.
+- **It works in `~/cherryblossom`.** The button beside the model picker sets
+  how freely, for each agent: **Ask first** (it asks before changing files or
+  running commands, unless its own settings allow them), **Work freely in the
+  folder** (the default: it changes files there without asking, and Claude Code
+  and Codex run commands there too, in their own sandbox on macOS and Linux) or
+  **Full access** (it never asks). Sakura's tools and the web (for datasheets)
+  never ask. What it does ask (a command, a file outside the folder, another
+  MCP server's tool) is asked in the panel: **Allow**, **Always allow** (kept as
+  the agent keeps it: for the session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
   remembers what was said; deleting the chat forgets it.
 - **Your plan, your limits.** The requests go from the agent to its maker, on
