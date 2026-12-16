@@ -169,8 +169,8 @@ async function start() {
   })
   projects.watch()
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
-  // Where the chats' folders the user's agents work in are, short to type in a terminal; inside the throwaway user data for the tests.
-  const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), "cherryblossom")
+  // The app's hidden folder in the home folder, for what the user may want to reach outside it (the chats' folders the user's agents work in); inside the throwaway user data for the tests.
+  const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), ".cherryblossom", "chats")
   agents = new AgentManager({ userData: app.getPath("userData"), folder: agentFolder, appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
   agents.onChanged((list) => broadcast(CHANNELS.agentsChanged, list))
   handleIpc()

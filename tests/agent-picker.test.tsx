@@ -55,7 +55,7 @@ describe("the agent picker", () => {
   })
 
   it("sets how freely each agent works, saying what each access lets it do", () => {
-    const inFolder = { ...claude, folder: "~/cherryblossom" }
+    const inFolder = { ...claude, folder: "~/.cherryblossom/chats" }
     act(() => root.render(<AgentPicker agents={[inFolder, gemini]} current={inFolder} disabled={false} />))
     const button = () => host.querySelector<HTMLButtonElement>("button[aria-label*='access:']")!
     expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Full access")
@@ -65,7 +65,7 @@ describe("the agent picker", () => {
       [expect.stringMatching(/^Ask first.*unless Claude Code's own settings allow them/), "false"],
       [expect.stringMatching(/^Full accessDefaultNever asks/), "true"],
     ])
-    expect(host.querySelector("[role='menu'] p")?.textContent).toBe("Each chat works in its own folder in ~/cherryblossom. Sakura's tools and the web never ask.")
+    expect(host.querySelector("[role='menu'] p")?.textContent).toBe("Each chat works in its own folder in ~/.cherryblossom/chats. Sakura's tools and the web never ask.")
     click(items()[0])
     expect(useUi.getState().settings.agentAccess).toEqual({ "claude-code": "ask" })
     expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Ask first")

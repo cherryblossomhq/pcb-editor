@@ -63,7 +63,7 @@ command to copy; **Look again** in the menu finds it once it's ready.
 - **It keeps its own setup.** Your MCP servers, skills, plugins, hooks and
   tools come along, under your own permission settings.
 - **Each chat has its own folder.** The agent works in a folder of the chat's
-  own in `~/cherryblossom`, named for the day and your first message
+  own in `~/.cherryblossom/chats`, named for the day and your first message
   (`2026-12-16-a-blinky-board-1f3a9c2e`); deleting the chat leaves it.
 - **Full access or ask first.** The button beside the model picker sets it for
   each agent: **Full access** (the default: it never asks) or **Ask first** (it

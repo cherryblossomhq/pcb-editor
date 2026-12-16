@@ -90,7 +90,7 @@ describe("a chat's folder", () => {
   test("is made once per chat, never takes a folder already there, is kept, and stays when the chat is forgotten", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, "cherryblossom"), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
       const agents = new AgentManager(options)
       const taken = path.join(options.folder, "2026-12-16-a-blinky-board-00000001")
@@ -118,7 +118,7 @@ describe("a chat's folder", () => {
   test("is never a folder outside the agents' one, whatever was kept for it", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, "cherryblossom"), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), appVersion: "0", stdioScript: "", electron: "" }
       await mkdir(path.join(options.userData, "agents"), { recursive: true })
       await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ a: "../away", b: "/etc", c: "..", d: 3 }))
       const agents = new AgentManager(options)
@@ -527,8 +527,8 @@ on((m) => {
   })
 
   test("works as freely as the user picked, as Codex's own presets set it", () => {
-    const settings = (access?: AgentAccess) => threadSettings({ request: { ...request, ...(access && { access }) }, cwd: "/Users/me/cherryblossom", mcpUrl: "http://127.0.0.1:1/s/x" } as AgentRun)
-    expect(settings()).toMatchObject({ cwd: "/Users/me/cherryblossom", sandbox: "read-only", approvalPolicy: "on-request" })
+    const settings = (access?: AgentAccess) => threadSettings({ request: { ...request, ...(access && { access }) }, cwd: "/Users/me/.cherryblossom/chats/2026-12-16-00000001", mcpUrl: "http://127.0.0.1:1/s/x" } as AgentRun)
+    expect(settings()).toMatchObject({ cwd: "/Users/me/.cherryblossom/chats/2026-12-16-00000001", sandbox: "read-only", approvalPolicy: "on-request" })
     expect(settings("full")).toMatchObject({ sandbox: "danger-full-access", approvalPolicy: "never" })
   })
 

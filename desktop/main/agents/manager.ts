@@ -14,7 +14,7 @@ import type { AgentDriver } from "./types"
 // to one of them at a time per window's turn. A request's tool calls come back to the window that
 // asked (`io.callTool`) and run there; its events and its questions to the user (`io.ask`) go back
 // the same way. Each chat works in a folder of its own that the user can find and open, in
-// `~/cherryblossom`, named for the day and the first message an agent got in it
+// `~/.cherryblossom/chats`, named for the day and the first message an agent got in it
 // ("2026-12-16-a-blinky-board-1f3a9c2e") and made then (`folders.json`). Agents work there as
 // freely as the user picked (`AgentAccess`): each driver sets that with the agent's own permission
 // modes, and on full access the app allows whatever it would still ask. Each chat keeps its own

@@ -134,8 +134,8 @@ browser app designs with, and Sakura's design guide, and keeps its own setup:
 your MCP servers, skills, plugins and tools come along. Its edits show live on
 the canvas as it works, and every change is one undo step.
 
-Each chat gets its own folder in `~/cherryblossom` for the files the agent makes
-for you, named for the day and your first message
+Each chat gets its own folder in `~/.cherryblossom/chats` for the files the
+agent makes for you, named for the day and your first message
 (`2026-12-16-a-blinky-board-1f3a9c2e`). Deleting the chat leaves the folder.
 The button beside the model picker sets how freely the agent works, for each
 agent:

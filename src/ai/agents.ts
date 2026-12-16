@@ -29,7 +29,7 @@ export interface AgentInfo {
   models: AgentModel[]
   /** The agent takes a model it doesn't list, by name: what to type, as a hint ("A model name, such as claude-opus-4-6"). */
   customModels?: string
-  /** The folder its chats' folders are in, each chat working in its own, as the user would type it in a terminal ("~/cherryblossom"). */
+  /** The folder its chats' folders are in, each chat working in its own, as the user would type it in a terminal ("~/.cherryblossom/chats"). */
   folder?: string
 }
 

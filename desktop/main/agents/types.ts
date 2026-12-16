@@ -13,7 +13,7 @@ export interface AgentRun {
   /** The command's full path, found on the user's PATH. */
   command: string
   env: NodeJS.ProcessEnv
-  /** The chat's own folder (in `~/cherryblossom`), for files the agent makes for the user: the project lives in the editor, not on disk. */
+  /** The chat's own folder (in `~/.cherryblossom/chats`), for files the agent makes for the user: the project lives in the editor, not on disk. */
   cwd: string
   /** A folder for this chat's files with the agent (its instructions, its MCP settings). */
   files: string
