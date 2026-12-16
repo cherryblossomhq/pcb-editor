@@ -57,9 +57,12 @@ describe("test points and mounting holes are nothing to buy", () => {
   it("tells Sakura a test point it adds is out of the BOM, and puts one back when asked", () => {
     const p0 = testPoint()
     const added = runTool(p0, "add_component", { part_id: p0.parts![0].id })
-    expect(added.result).toContain("A test point: out of the BOM and the position file")
-    const back = step(added.project, "update_component", { ref: "TP1", in_bom: true })
+    expect(added.result).toContain("A test point: out of the BOM and the position file (in_bom and in_pos_files put it back)")
+    // Back in the BOM alone, an assembler would get a line with no place on the board: the hint names both.
+    let back = step(added.project, "update_component", { ref: "TP1", in_bom: true, in_pos_files: true })
+    back = step(back, "place_parts", { placements: [{ ref: "TP1", x: 0, y: 0 }] })
     expect(bomRows(back)).toHaveLength(1)
+    expect(pnpCsv(back)).toContain("TP1")
   })
 
   it("leaves a part to buy in the BOM", () => {
