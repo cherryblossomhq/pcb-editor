@@ -7,7 +7,7 @@ import type {
   StoredProject,
   StoredProjectSummary,
 } from "../../src/store/storage"
-import type { AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import type { McpToolResult } from "../mcp/calls"
 import type { UpdateStatus } from "../main/updater"
 
@@ -76,13 +76,17 @@ export interface DesktopModels {
   kicad(id: string): Promise<{ bytes: Uint8Array } | { error: string }>
 }
 
-/** What a window does for one request to an agent: shows its events and runs its tool calls. */
+/** What a window does for one request to an agent: shows its events, runs its tool calls and asks the user its questions. */
 export interface AgentTurnHandlers {
   onEvent(event: AgentEvent): void
   /** Run one of Sakura's tools on the open project, by the call's `id`. */
   callTool(id: number, name: string, args: Record<string, unknown>): Promise<AgentToolResult>
   /** The agent gave up on call `id`, or the request was stopped: stop it where it can be stopped. */
   onCancel(id: number): void
+  /** Ask the user, by the question's `id`, before one of the agent's own tools runs. */
+  ask(id: number, ask: AgentAsk): Promise<AgentAnswer>
+  /** The agent no longer waits for question `id`'s answer. */
+  onAskCancel(id: number): void
 }
 
 /** The user's own agents, run by the main process (`main/agents/`) for the chat panel. */
@@ -206,6 +210,9 @@ export const CHANNELS = {
   agentToolCall: "agents:tool-call",
   agentToolCancel: "agents:tool-cancel",
   agentToolResult: "agents:tool-result",
+  agentAsk: "agents:ask",
+  agentAskCancel: "agents:ask-cancel",
+  agentAskAnswer: "agents:ask-answer",
   accountState: "account:state",
   accountSignIn: "account:sign-in",
   accountSignOut: "account:sign-out",

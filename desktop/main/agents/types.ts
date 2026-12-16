@@ -1,9 +1,11 @@
-import type { AgentEffort, AgentEvent, AgentInfo, AgentModel, AgentRequest } from "../../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEffort, AgentEvent, AgentInfo, AgentModel, AgentRequest } from "../../../src/ai/agents"
 
 // What every agent the app can run implements: how it is found on the computer, and how one request
 // to it runs. Each turns its own protocol (Claude Code's stream-json, Codex's app server, the Agent
 // Client Protocol) into the editor's `AgentEvent`s; calls to Sakura's tools reach the editor
-// through the MCP server it is given (`bridge.ts`), never through here.
+// through the MCP server it is given (`bridge.ts`), never through here. The agent runs with the
+// user's own setup (its MCP servers, skills, plugins, hooks and tools) and its own permission
+// settings: what those would ask the user about first, the driver asks through `ask`.
 
 export interface AgentRun {
   request: AgentRequest
@@ -26,6 +28,8 @@ export interface AgentRun {
   setModels?(models: AgentModel[]): void
   signal: AbortSignal
   emit(event: AgentEvent): void
+  /** Ask the user in the panel before one of the agent's own tools runs. "deny" when the request is stopped, or `signal` aborts (the agent no longer waits). */
+  ask(ask: AgentAsk, signal: AbortSignal): Promise<AgentAnswer>
   appVersion: string
 }
 
@@ -58,6 +62,15 @@ export const missing = (driver: AgentDriver): AgentInfo => ({
 
 /** The first line of what a command printed about itself, cut short. */
 export const firstLine = (text: string, max = 200) => text.trim().split("\n")[0]?.trim().slice(0, max) ?? ""
+
+/** A string with something in it, trimmed; else undefined. */
+export const said = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined)
+
+/** A command or a sentence on one line, cut short, for the transcript. */
+export const oneLine = (v: unknown, max = 60) => {
+  const line = (said(v) ?? "").replace(/\s+/g, " ")
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
 
 /** The end of what a failed command printed, for the user. */
 export const lastLines = (text: string, max = 600) => {

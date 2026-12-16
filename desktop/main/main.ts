@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, protocol, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
-import type { AgentRequest, AgentToolResult } from "../../src/ai/agents"
+import type { AgentAnswer, AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import { CHANNELS, type ConnectInfo } from "../shared/api"
 import { Account, type SavedSession, type SessionStore } from "./account"
 import { AgentManager } from "./agents/manager"
@@ -495,6 +495,11 @@ const stopped = new Set<string>()
 const agentCalls = new Map<number, (result: AgentToolResult) => void>()
 let nextAgentCall = 0
 
+/** The agents' questions to the user that a window hasn't answered yet, by question id. */
+const agentAsks = new Map<number, (answer: AgentAnswer) => void>()
+let nextAgentAsk = 0
+const ANSWERS = new Set<unknown>(["allow", "always", "deny"])
+
 /** Requests to agents run in the main process; their tool calls run in the window that asked, on its open project. */
 function handleAgents(handle: Handle, on: On) {
   handle(CHANNELS.agentsList, () => agents.list())
@@ -542,6 +547,23 @@ function handleAgents(handle: Handle, on: On) {
             signal.addEventListener("abort", cancel, { once: true })
             send(CHANNELS.agentToolCall, turn, id, name, args)
           }),
+        ask: (ask, signal) =>
+          new Promise<AgentAnswer>((resolve) => {
+            if (sender.isDestroyed() || signal.aborted) return resolve("deny")
+            const id = ++nextAgentAsk
+            const done = (answer: AgentAnswer) => {
+              agentAsks.delete(id)
+              signal.removeEventListener("abort", cancel)
+              resolve(answer)
+            }
+            const cancel = () => {
+              send(CHANNELS.agentAskCancel, turn, id)
+              done("deny")
+            }
+            agentAsks.set(id, done)
+            signal.addEventListener("abort", cancel, { once: true })
+            send(CHANNELS.agentAsk, turn, id, { title: String(ask.title), ...(ask.detail && { detail: String(ask.detail) }), ...(ask.always && { always: true }) })
+          }),
       })
       .finally(() => {
         sender.off("destroyed", gone)
@@ -572,6 +594,7 @@ function handleAgents(handle: Handle, on: On) {
     const ok = result && Array.isArray(result.content)
     agentCalls.get(id)?.(ok ? { content: result.content, isError: !!result.isError } : { content: [{ type: "text", text: "The tool gave no answer." }], isError: true })
   })
+  on(CHANNELS.agentAskAnswer, (_e, id: number, answer: unknown) => agentAsks.get(id)?.(ANSWERS.has(answer) ? (answer as AgentAnswer) : "deny"))
   on(CHANNELS.agentStop, (event, turn: string) => {
     const key = `${event.sender.id}:${String(turn)}`
     stopped.add(key)

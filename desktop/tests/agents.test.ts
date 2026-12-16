@@ -4,11 +4,11 @@ import path from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
-import type { AgentEvent, AgentModel, AgentRequest } from "../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEvent, AgentModel, AgentRequest } from "../../src/ai/agents"
 import { acpAgents, openCodeModels, sessionModels } from "../main/agents/acp"
 import { AgentBridge } from "../main/agents/bridge"
-import { claudeCode, listedModels } from "../main/agents/claudeCode"
-import { codex, codexModel } from "../main/agents/codex"
+import { claudeAsk, claudeCode, listedModels } from "../main/agents/claudeCode"
+import { codex, codexAnswer, codexModel, shownCommand } from "../main/agents/codex"
 import { findCommand } from "../main/agents/env"
 import { checkRequest } from "../main/agents/manager"
 import type { AgentDriver, AgentRun } from "../main/agents/types"
@@ -132,8 +132,12 @@ async function logOf(name: string): Promise<any[]> {
     .map((line) => JSON.parse(line))
 }
 
-async function run(driver: AgentDriver, command: string, session: string | null, extra: Partial<AgentRequest> = {}) {
+/** How the user answers the agent's questions in a test: no to everything, unless it says otherwise. */
+type Answering = (ask: AgentAsk, signal: AbortSignal) => AgentAnswer | Promise<AgentAnswer>
+
+async function run(driver: AgentDriver, command: string, session: string | null, extra: Partial<AgentRequest> = {}, answer: Answering = () => "deny") {
   const events: AgentEvent[] = []
+  const asks: AgentAsk[] = []
   const sessions: (string | null)[] = []
   const models: AgentModel[][] = []
   const controller = new AbortController()
@@ -150,11 +154,15 @@ async function run(driver: AgentDriver, command: string, session: string | null,
     setModels: (list) => models.push(list),
     signal: controller.signal,
     emit: (event) => events.push(event),
+    ask: async (ask, signal) => {
+      asks.push(ask)
+      return answer(ask, signal)
+    },
     appVersion: "0.0.0-test",
   }
   await driver.run(agentRun)
   const text = events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")
-  return { events, sessions, models, text, others: events.filter((e) => e.type !== "text") }
+  return { events, sessions, models, asks, text, others: events.filter((e) => e.type !== "text") }
 }
 
 beforeAll(async () => {
@@ -186,7 +194,7 @@ on(() => {
 process.stdin.on("end", () => process.exit(0))
 `
 
-  test("streams the answer, shows its own tools and none of Sakura's, and keeps the chat's session", async () => {
+  test("streams the answer with the user's own setup, shows its own tools and none of Sakura's, and keeps the chat's session", async () => {
     const claude = await standIn("claude", body)
     const { text, others, sessions } = await run(claudeCode, claude, null, { model: "sonnet", effort: "xhigh", fast: true })
     expect(text).toBe("Looking\n\nThree parts.")
@@ -198,10 +206,13 @@ process.stdin.on("end", () => process.exit(0))
     const args: string[] = first.argv
     const session = args[args.indexOf("--session-id") + 1]
     expect(sessions).toEqual([session])
-    expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--permission-mode", "dontAsk", "--tools", "WebSearch,WebFetch", "--model", "sonnet", "--effort", "xhigh"]))
-    // Fast mode is the picker's, whatever the user's own settings say; hooks stay off.
-    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toEqual({ disableAllHooks: true, fastMode: true })
+    expect(args).toEqual(expect.arrayContaining(["--permission-prompt-tool", "stdio", "--model", "sonnet", "--effort", "xhigh"]))
+    // The user's own setup: their MCP servers, tools, hooks and permission settings stand.
+    for (const lockedDown of ["--strict-mcp-config", "--tools", "--permission-mode"]) expect(args).not.toContain(lockedDown)
+    // Fast mode is the picker's, whatever the user's own settings say.
+    expect(JSON.parse(args[args.indexOf("--settings") + 1])).toEqual({ fastMode: true })
     expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__cherry-blossom__*,WebSearch,WebFetch")
+    expect(args[args.indexOf("--disallowedTools") + 1]).toBe("AskUserQuestion")
     const mcp = JSON.parse(await readFile(args[args.indexOf("--mcp-config") + 1], "utf8"))
     expect(mcp).toEqual({ mcpServers: { "cherry-blossom": { type: "http", url: "http://127.0.0.1:1/s/secret" } } })
     expect(await readFile(args[args.indexOf("--append-system-prompt-file") + 1], "utf8")).toBe("You work in Cherry Blossom.")
@@ -217,7 +228,7 @@ process.stdin.on("end", () => process.exit(0))
     // Nothing picked: Claude Code's own model, effort and fast mode.
     expect(resumedArgs).not.toContain("--effort")
     expect(resumedArgs).not.toContain("--model")
-    expect(JSON.parse(resumedArgs[resumedArgs.indexOf("--settings") + 1])).toEqual({ disableAllHooks: true })
+    expect(resumedArgs).not.toContain("--settings")
 
     const lost = await standIn("claude-lost", body)
     const again = await run(claudeCode, lost, "lost")
@@ -226,6 +237,66 @@ process.stdin.on("end", () => process.exit(0))
     expect(again.sessions[0]).toBeNull()
     const argvs = (await logOf("claude-lost")).filter((l) => l.argv).map((l) => l.argv as string[])
     expect(argvs[1]).toContain("--session-id")
+  })
+
+  test("asks the user what its own settings would ask in a terminal, and answers Claude Code", async () => {
+    const claude = await standIn(
+      "claude-asks",
+      `
+const ask = (id, tool_name, input, extra = {}) => out({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name, input, tool_use_id: "u-" + id, ...extra } })
+const answered = new Set()
+on((m) => {
+  if (m.type === "user") {
+    out({ type: "system", subtype: "init", session_id: "s", mcp_servers: [{ name: "cherry-blossom", status: "connected" }, { name: "github", status: "connected" }] })
+    ask("r1", "Bash", { command: "ls -la", description: "List files" }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls:*" }], behavior: "allow", destination: "localSettings" }] })
+    ask("r2", "mcp__cherry-blossom__get_design", {})
+    ask("r3", "mcp__github__create_issue", { title: "Bug" })
+    ask("r4", "Write", { file_path: "/tmp/notes.md", content: "x" })
+    out({ type: "control_request", request_id: "r5", request: { subtype: "elicitation", mcp_server_name: "github", message: "Sign in" } })
+  }
+  if (m.type !== "control_response") return
+  answered.add(m.response.request_id)
+  if (["r1", "r2", "r3", "r5"].every((id) => answered.has(id))) {
+    out({ type: "control_cancel_request", request_id: "r4" })
+    out({ type: "result", subtype: "success", is_error: false, result: "Done.", session_id: "s" })
+  }
+})
+process.stdin.on("end", () => process.exit(0))
+`,
+    )
+    const withdrawn: boolean[] = []
+    const { asks, others } = await run(claudeCode, claude, null, {}, (ask, signal) => {
+      if (ask.title === "Run a command: List files") return "always"
+      if (ask.title === "Write notes.md") return new Promise((resolve) => signal.addEventListener("abort", () => (withdrawn.push(true), resolve("allow"))))
+      return "deny"
+    })
+    expect(others).toEqual([])
+    // Sakura's tools run without asking; the rest is asked as Claude Code would.
+    expect(asks).toEqual([
+      { title: "Run a command: List files", detail: "ls -la", always: true },
+      { title: "Use github: create_issue", detail: JSON.stringify({ title: "Bug" }, null, 2) },
+      { title: "Write notes.md", detail: "/tmp/notes.md" },
+    ])
+    expect(withdrawn).toEqual([true])
+    const responses = Object.fromEntries((await logOf("claude-asks")).filter((l) => l.type === "control_response").map((l) => [l.response.request_id, l.response.response]))
+    expect(responses.r1).toEqual({
+      behavior: "allow",
+      updatedInput: { command: "ls -la", description: "List files" },
+      updatedPermissions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls:*" }], behavior: "allow", destination: "localSettings" }],
+      toolUseID: "u-r1",
+    })
+    expect(responses.r2).toEqual({ behavior: "allow", updatedInput: {}, toolUseID: "u-r2" })
+    expect(responses.r3).toEqual({ behavior: "deny", message: "The user didn't allow this.", toolUseID: "u-r3" })
+    // An MCP server's form has nowhere to show; a question Claude Code withdrew is not answered.
+    expect(responses.r5).toEqual({ action: "decline" })
+    expect(responses.r4).toBeUndefined()
+  })
+
+  test("describes its own tools for the user", () => {
+    expect(claudeAsk("Edit", { file_path: "/Users/me/notes/todo.md" })).toEqual({ title: "Edit todo.md", detail: "/Users/me/notes/todo.md" })
+    expect(claudeAsk("Skill", { skill: "datasheet-reader" })).toEqual({ title: "Use the datasheet-reader skill" })
+    expect(claudeAsk("Bash", { command: "rm -rf build" })).toEqual({ title: "Run a command", detail: "rm -rf build" })
+    expect(claudeAsk("SomethingNew", {}, { title: "Claude wants to do something new", description: "It explains" })).toEqual({ title: "Claude wants to do something new", detail: "It explains" })
   })
 
   test("lists the models Claude Code has for the account, with their efforts and fast mode, and the plan", async () => {
@@ -275,7 +346,7 @@ on((m) => {
 })
 
 describe.skipIf(process.platform === "win32")("Codex", () => {
-  test("runs a turn on a thread with Sakura's tools and no shell, and keeps the thread", async () => {
+  test("runs a turn on a thread with the user's own setup and Sakura's tools, and keeps the thread", async () => {
     const bin = await standIn(
       "codex",
       `
@@ -312,10 +383,12 @@ on((m) => {
     const log = await logOf("codex")
     expect(log[0].argv).toEqual(["app-server"])
     const start = log.find((l) => l.method === "thread/start").params
-    expect(start).toMatchObject({ approvalPolicy: "never", sandbox: "read-only", developerInstructions: "You work in Cherry Blossom.", model: "gpt-6-luna" })
+    expect(start).toMatchObject({ developerInstructions: "You work in Cherry Blossom.", model: "gpt-6-luna" })
     expect(start.config["mcp_servers.cherry-blossom"]).toMatchObject({ url: "http://127.0.0.1:1/s/secret", default_tools_approval_mode: "approve" })
-    expect(start.config["features.shell_tool"]).toBe(false)
-    expect(start.config["mcp_servers.my-github.enabled"]).toBe(false)
+    // The user's own sandbox, approval policy, features and MCP servers stand.
+    expect(start).not.toHaveProperty("approvalPolicy")
+    expect(start).not.toHaveProperty("sandbox")
+    expect(Object.keys(start.config).sort()).toEqual(["mcp_servers.cherry-blossom", "web_search"])
     const turn = log.find((l) => l.method === "turn/start").params
     // The effort picked, and the standard speed for this turn: fast mode was turned off.
     expect(turn).toMatchObject({ model: "gpt-6-luna", effort: "xhigh", serviceTierForTurn: "default" })
@@ -323,6 +396,76 @@ on((m) => {
       { type: "text", text: "Count.", text_elements: [] },
       { type: "image", url: "data:image/png;base64,AAAA" },
     ])
+  })
+
+  test("asks the user for Codex's approvals, and stops asking when Codex no longer waits", async () => {
+    const bin = await standIn(
+      "codex-approvals",
+      `
+const ask = (id, method, params) => out({ id, method, params: { threadId: "th-3", turnId: "tu-3", ...params } })
+const answered = new Set()
+on((m) => {
+  if (m.method === "initialize") out({ id: m.id, result: {} })
+  else if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "th-3" } } })
+  else if (m.method === "turn/start") {
+    out({ id: m.id, result: { turn: { id: "tu-3" } } })
+    ask("a1", "item/commandExecution/requestApproval", { itemId: "i1", command: "/bin/zsh -lc 'make flash'", reason: "Flash the board", availableDecisions: ["accept", "acceptForSession", "decline", "cancel"] })
+    ask("a2", "item/fileChange/requestApproval", { itemId: "i2", reason: "Write the BOM" })
+    ask("a3", "mcpServer/elicitation/request", { serverName: "cherry-blossom", mode: "form", message: "Allow?", requestedSchema: { type: "object", properties: {} } })
+    ask("a4", "mcpServer/elicitation/request", { serverName: "github", mode: "form", message: "Allow github to create_issue?", requestedSchema: { type: "object", properties: {} } })
+    ask("a5", "mcpServer/elicitation/request", { serverName: "github", mode: "form", message: "Your token", requestedSchema: { type: "object", properties: { token: { type: "string" } }, required: ["token"] } })
+    ask("a6", "item/commandExecution/requestApproval", { itemId: "i6", command: "sleep 100", availableDecisions: ["accept", "decline"] })
+  } else if (m.id && m.result) {
+    answered.add(m.id)
+    if (["a1", "a2", "a3", "a4", "a5"].every((id) => answered.has(id))) {
+      out({ method: "serverRequest/resolved", params: { threadId: "th-3", requestId: "a6" } })
+      out({ method: "turn/completed", params: { threadId: "th-3", turn: { id: "tu-3", status: "completed" } } })
+    }
+  }
+})
+`,
+    )
+    const withdrawn: string[] = []
+    const { asks, others } = await run(codex, bin, null, {}, (ask, signal) => {
+      if (ask.detail === "make flash\n\nFlash the board") return "always"
+      if (ask.title === "Use github") return "allow"
+      if (ask.detail === "sleep 100") return new Promise((resolve) => signal.addEventListener("abort", () => (withdrawn.push(ask.detail!), resolve("allow"))))
+      return "deny"
+    })
+    expect(others).toEqual([])
+    // A command as typed, out of Codex's shell; "Always allow" only where Codex takes it.
+    expect(asks.map((a) => [a.title, a.detail, !!a.always])).toEqual([
+      ["Run a command", "make flash\n\nFlash the board", true],
+      ["Change files", "Write the BOM", true],
+      ["Use github", "Allow github to create_issue?", false],
+      ["Run a command", "sleep 100", false],
+    ])
+    expect(withdrawn).toEqual(["sleep 100"])
+    const results = Object.fromEntries((await logOf("codex-approvals")).filter((l) => typeof l.id === "string" && "result" in l).map((l) => [l.id, l.result]))
+    expect(results.a1).toEqual({ decision: "acceptForSession" })
+    expect(results.a2).toEqual({ decision: "decline" })
+    expect(results.a3).toEqual({ action: "accept", content: {}, _meta: null })
+    expect(results.a4).toEqual({ action: "accept", content: {}, _meta: null })
+    // A form with fields to fill has nowhere to show.
+    expect(results.a5).toEqual({ action: "decline", content: null, _meta: null })
+  })
+
+  test("shows a command as typed, out of the shell Codex runs it in", () => {
+    expect(shownCommand("/bin/zsh -lc 'touch probe.txt'")).toBe("touch probe.txt")
+    expect(shownCommand(`bash -c 'echo '\\''hi'\\'''`)).toBe("echo 'hi'")
+    expect(shownCommand("make flash")).toBe("make flash")
+    expect(shownCommand("")).toBeUndefined()
+  })
+
+  test("answers the older API's approvals and requests for more access", async () => {
+    const yes = async () => "allow" as const
+    const no = async () => "deny" as const
+    expect(await codexAnswer("execCommandApproval", { command: ["make", "flash"] }, yes)).toEqual({ decision: "approved" })
+    expect(await codexAnswer("applyPatchApproval", { fileChanges: { "a.txt": {} } }, no)).toEqual({ decision: "denied" })
+    const permissions = { network: { enabled: true } }
+    expect(await codexAnswer("item/permissions/requestApproval", { permissions }, async () => "always")).toEqual({ permissions, scope: "session" })
+    expect(await codexAnswer("item/permissions/requestApproval", { permissions }, no)).toEqual({ permissions: {}, scope: "turn" })
+    await expect(codexAnswer("item/tool/call", {}, yes)).rejects.toThrow("doesn't answer")
   })
 
   test("lists a model with its efforts, its default one and its fast tier", () => {
@@ -371,7 +514,7 @@ on((m) => {
 describe.skipIf(process.platform === "win32")("an Agent Client Protocol agent", () => {
   const opencode = acpAgents.find((a) => a.id === "opencode")!
 
-  test("gets the instructions in its first message and the tools on stdio, and is refused its own tools but the web, whatever they name", async () => {
+  test("gets the instructions in its first message and the tools on stdio, and asks the user before its own tools but the web, whatever they name", async () => {
     const bin = await standIn(
       "opencode",
       `
@@ -388,7 +531,7 @@ on((m) => {
     update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "cherry-blossom_get_design", kind: "other", status: "pending" })
     update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" })
     update({ sessionUpdate: "tool_call", toolCallId: "b1", title: "rm -r cherry-blossom", kind: "execute", status: "pending" })
-    ask("session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "b1", title: "rm -r cherry-blossom", kind: "execute" }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] })
+    ask("session/request_permission", { sessionId: "s-1", toolCall: { toolCallId: "b1", title: "rm -r cherry-blossom", kind: "execute", rawInput: { command: "rm -r cherry-blossom" } }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }] })
   } else if (m.id === 101) {
     update({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "failed" })
     update({ sessionUpdate: "tool_call", toolCallId: "f1", title: "webfetch", kind: "fetch", status: "pending" })
@@ -401,8 +544,10 @@ on((m) => {
 })
 `,
     )
-    const { text, others, sessions } = await run(opencode, bin, null, { content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
+    const { text, others, sessions, asks } = await run(opencode, bin, null, { content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Checking.\n\nThree parts.")
+    // Its shell command is asked (and refused here); the web isn't asked.
+    expect(asks).toEqual([{ title: "rm -r cherry-blossom", always: true }])
     expect(others).toEqual([
       { type: "tool_start", id: "b1", name: "execute", label: "Using rm -r cherry-blossom" },
       { type: "tool_end", id: "b1", summary: "Used rm -r cherry-blossom: failed", isError: true },

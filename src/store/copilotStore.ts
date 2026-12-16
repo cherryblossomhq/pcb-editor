@@ -2,7 +2,7 @@ import { create } from "zustand"
 import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, checkPlan, loosePartRefs, planningSession, type ProposedPlan } from "../ai/cleanupAi"
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
-import { agentChoice, agentSource, chosenAgent, useAgents } from "../ai/agents"
+import { agentChoice, agentSource, chosenAgent, useAgents, type AgentAnswer, type AgentAsk } from "../ai/agents"
 import { runAgent } from "../ai/agentRun"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
@@ -25,6 +25,11 @@ export type Entry =
   | { kind: "error"; id: number; text: string; failure?: FailureKind; offer?: LimitOffer }
   /** The blocks Clean up with AI proposes, waiting for the user's word. */
   | { kind: "plan"; id: number; plan: ProposedPlan; status: PlanStatus }
+  /**
+   * One of an agent's own tools waiting for the user's word (`AgentAsk`), as the agent would ask in a terminal. Only
+   * while it waits: answered, it is a tool line that says what was decided, and a chat read back leaves a waiting one out.
+   */
+  | { kind: "ask"; id: number; agent: string; title: string; detail?: string; always: boolean }
 
 /** Where a plan is: waiting, being applied, done, turned down, or out of date (the sheet or the conversation moved on). */
 export type PlanStatus = "pending" | "applying" | "applied" | "cancelled" | "stale"
@@ -68,6 +73,8 @@ interface CopilotState {
   /** The user confirmed a plan: group, tidy the whole sheet, report. */
   applyPlan: (projectId: string, entryId: number) => void
   cancelPlan: (projectId: string, entryId: number) => void
+  /** The user's word on an agent's question (an `ask` entry). */
+  answerAsk: (entryId: number, answer: AgentAnswer) => void
   stop: () => void
   /** Show a new chat on a project. The one shown before stays in the history. */
   newChat: (projectId: string) => void
@@ -79,6 +86,9 @@ interface CopilotState {
 }
 
 let nextEntryId = 1
+
+/** The agents' questions waiting for the user, by entry id: each settles with the user's word. */
+const asking = new Map<number, (answer: AgentAnswer | null) => void>()
 
 /** Where chats are kept when the host keeps none (the harness, the tests): this page, until it closes. */
 const pageChats = memoryChats()
@@ -214,6 +224,33 @@ export const useCopilot = create<CopilotState>((set, get) => {
     }
   }
 
+  /**
+   * Ask the user whether one of an agent's own tools may run: a card in the chat until they answer, or the agent stops
+   * waiting (`signal`, read as "deny"). Either way the card becomes a tool line that says what came of it.
+   */
+  const askUser = (chatId: string, agent: string, question: AgentAsk, signal: AbortSignal): Promise<AgentAnswer> =>
+    new Promise((resolve) => {
+      if (signal.aborted) return resolve("deny")
+      const id = nextEntryId++
+      const title = question.title.trim() || "Use a tool"
+      update(chatId, (entries) => [...entries, { kind: "ask", id, agent, title, ...(question.detail?.trim() && { detail: question.detail.trim() }), always: !!question.always }])
+      set({ activity: "Asking" })
+      const settle = (answer: AgentAnswer | null) => {
+        if (!asking.has(id)) return
+        asking.delete(id)
+        signal.removeEventListener("abort", withdrawn)
+        const label = answer === "allow" ? `Allowed: ${title}` : answer === "always" ? `Always allowed: ${title}` : answer === "deny" ? `Not allowed: ${title}` : `Not answered: ${title}`
+        update(chatId, (entries) =>
+          entries.map((e): Entry => (e.kind === "ask" && e.id === id ? { kind: "tool", id, toolId: `ask-${id}`, label, status: answer === "allow" || answer === "always" ? "ok" : "error", changed: false } : e)),
+        )
+        if (get().runningChat === chatId) set({ activity: "Thinking" })
+        resolve(answer ?? "deny")
+      }
+      const withdrawn = () => settle(null)
+      asking.set(id, settle)
+      signal.addEventListener("abort", withdrawn, { once: true })
+    })
+
   return {
     threads: {},
     active: {},
@@ -243,8 +280,10 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const { settings } = useUi.getState()
       const agent = chosenAgent(settings.agent, useAgents.getState().agents)
       const onEvent = (e: CopilotEvent) => apply(chatId, e)
-      if (agent) void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, attachments })
-      else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, attachments })
+      if (agent) {
+        const ask = (question: AgentAsk, signal: AbortSignal) => askUser(chatId, agent.name, question, signal)
+        void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, attachments, ask })
+      } else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, attachments })
     },
     startCleanup: (projectId) => {
       if (get().runningProject || openingShown(projectId)) return
@@ -351,6 +390,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       update(chatId, (entries) => entries.map((e) => (e.kind === "plan" && e.id === entryId && e.status === "pending" ? { ...e, status: "cancelled" } : e)))
       void persist(chatId)
     },
+    answerAsk: (entryId, answer) => asking.get(entryId)?.(answer),
     stop: () => get().controller?.abort(),
     newChat: (projectId) => {
       const shown = get().active[projectId]

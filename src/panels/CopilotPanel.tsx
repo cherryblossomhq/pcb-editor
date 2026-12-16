@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpRight, Boxes, Check, Copy, CornerDownRight, History, Loader2, LogIn, MessageSquare, RefreshCw, Search, Sparkles, SquarePen, Trash2, X } from "lucide-react"
+import { AlertTriangle, ArrowUpRight, Boxes, Check, Copy, CornerDownRight, History, Loader2, LogIn, MessageSquare, RefreshCw, Search, ShieldQuestionMark, Sparkles, SquarePen, Trash2, X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentInfo } from "../ai/agents"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
@@ -693,10 +693,34 @@ function PlanCard({ entry, projectId, busy }: { entry: Extract<Entry, { kind: "p
   )
 }
 
+/** One of an agent's own tools waiting for the user's word, as the agent would ask in a terminal. */
+function AskCard({ entry }: { entry: Extract<Entry, { kind: "ask" }> }) {
+  const answer = (word: "allow" | "always" | "deny") => useCopilot.getState().answerAsk(entry.id, word)
+  return (
+    <div className="rounded-[var(--radius-panel)] border border-brand/25 bg-brand-soft/40 p-3" aria-label={`${entry.agent} asks first`}>
+      <div className="text-[11.5px] text-ink-3">{entry.agent} asks first</div>
+      <div className="mt-1 flex items-start gap-2 font-medium">
+        <ShieldQuestionMark size={15} className="mt-px shrink-0 text-brand" />
+        <span className="min-w-0 break-words">{entry.title}</span>
+      </div>
+      {entry.detail && <pre className="mono mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-ctl)] bg-chrome px-2 py-1.5 text-[11.5px] leading-[1.4] text-ink-2">{entry.detail}</pre>}
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={() => answer("allow")}>
+          Allow
+        </Button>
+        {entry.always && <Button onClick={() => answer("always")}>Always allow</Button>}
+        <Button onClick={() => answer("deny")}>Deny</Button>
+      </div>
+    </div>
+  )
+}
+
 function EntryView({ entry, projectId, busy }: { entry: Entry; projectId: string; busy: boolean }) {
   switch (entry.kind) {
     case "plan":
       return <PlanCard entry={entry} projectId={projectId} busy={busy} />
+    case "ask":
+      return <AskCard entry={entry} />
     case "user":
       return (
         <div className="ml-6 flex flex-col items-end gap-1.5 self-end">

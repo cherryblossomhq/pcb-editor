@@ -130,9 +130,12 @@ An agent that isn't installed or signed in says how to fix it, with the command
 to copy, and **Look again** in the menu finds it once it's ready.
 
 It gets Sakura's tools on the open project, the same tools the agent in the
-browser app designs with, and Sakura's design guide, with no shell or file
-access. Its edits show live on the canvas as it works, and every change is one
-undo step.
+browser app designs with, and Sakura's design guide, and keeps its own setup:
+your MCP servers, skills, plugins and tools come along. Whatever its own
+permission settings would ask you in a terminal (a command, a file edit,
+another MCP server's tool) is asked in the panel, with **Allow**, **Always
+allow** and **Deny**. Its edits show live on the canvas as it works, and every
+change is one undo step.
 
 **Sakura**, the editor's own agent, is in the same menu. Pick her and sign in
 with your Cherry Blossom account (the app opens the sign-in page in your

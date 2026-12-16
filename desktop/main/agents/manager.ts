@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { mkdir, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { AgentEvent, AgentInfo, AgentModel, AgentRequest, AgentToolResult } from "../../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentModel, AgentRequest, AgentToolResult } from "../../../src/ai/agents"
 import { acpAgents } from "./acp"
 import { AgentBridge } from "./bridge"
 import { claudeCode } from "./claudeCode"
@@ -11,7 +11,8 @@ import type { AgentDriver } from "./types"
 
 // The agents the app runs for the editor's chat panel: which are on this computer, and one request
 // to one of them at a time per window's turn. A request's tool calls come back to the window that
-// asked (`io.callTool`) and run there; its events go back the same way. Each chat keeps its own
+// asked (`io.callTool`) and run there; its events and its questions to the user (`io.ask`) go back
+// the same way. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
 // chat forgets them. An agent that names its models only in a session (the Agent Client
 // Protocol's) has them kept from its last one (`models.json`), for the picker.
@@ -21,6 +22,8 @@ export const DRIVERS: AgentDriver[] = [claudeCode, codex, ...acpAgents]
 export interface TurnIo {
   emit(event: AgentEvent): void
   callTool(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<AgentToolResult>
+  /** Ask the user in the window that asked; "deny" when `signal` aborts first. */
+  ask(ask: AgentAsk, signal: AbortSignal): Promise<AgentAnswer>
 }
 
 type Sessions = Record<string, Record<string, string>>
@@ -190,6 +193,12 @@ export class AgentManager {
         signal,
         emit: (event) => {
           if (!signal.aborted || event.type === "tool_end") io.emit(event)
+        },
+        ask: async (ask, askSignal) => {
+          const both = AbortSignal.any([signal, askSignal])
+          if (both.aborted) return "deny"
+          const answer = await io.ask(ask, both)
+          return both.aborted ? "deny" : answer
         },
         appVersion: this.options.appVersion,
       })

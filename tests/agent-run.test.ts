@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { agentTools, runAgent } from "../src/ai/agentRun"
 import { agentChoice, agentModelKey, connectAgents, type AgentHandlers, type AgentInfo, type AgentPicks, type AgentRequest, type AgentSource } from "../src/ai/agents"
 import { clearHistory, type CopilotEvent } from "../src/ai/copilot"
 import { addComponent, createProject } from "../src/model/ops"
+import { activeEntries, useCopilot, type Entry } from "../src/store/copilotStore"
 import { connectProjectStorage, settleSaves, useProjectStore } from "../src/store/projectStore"
 import { openStoredProject, projectRecord } from "../src/store/storage"
 import { memoryStorage } from "./memoryStorage"
@@ -123,6 +124,58 @@ describe("a request to an agent", () => {
     expect(refs()).toEqual(["R1"])
     expect(answers[0]).toBe("Error: Stopped by the user before this ran.")
     expect(events.at(-1)).toEqual({ type: "done", stopReason: "aborted" })
+  })
+})
+
+describe("an agent's own tools", () => {
+  it("are asked of the user, and refused when nobody can answer or the request is stopped", async () => {
+    await setup()
+    const answers: string[] = []
+    scripted(async (_request, h) => {
+      answers.push(await h.ask({ title: "Run a command", detail: "ls" }, h.signal))
+    })
+    const asked: string[] = []
+    await runAgent("list", { agent: "claude-code", signal: new AbortController().signal, onEvent: () => {}, chat: "chat-ask", ask: async (a) => (asked.push(a.title), "always") })
+    // No one to ask: refused.
+    await runAgent("list", { agent: "claude-code", signal: new AbortController().signal, onEvent: () => {}, chat: "chat-ask" })
+    // Stopped while asking: refused, whatever comes after.
+    const controller = new AbortController()
+    await runAgent("list", { agent: "claude-code", signal: controller.signal, onEvent: () => {}, chat: "chat-ask", ask: async () => (controller.abort(), "allow") })
+    expect(asked).toEqual(["Run a command"])
+    expect(answers).toEqual(["always", "deny", "deny"])
+  })
+
+  it("wait in the panel for the user's word, which then reads as a step of the turn", async () => {
+    await setup()
+    const projectId = api().project!.id
+    const answers: string[] = []
+    scripted(async (_request, h) => {
+      answers.push(await h.ask({ title: "Run a command", detail: "make flash", always: true }, h.signal))
+      answers.push(await h.ask({ title: "Use github: create_issue" }, h.signal))
+    })
+    await Promise.resolve()
+    useCopilot.getState().send(projectId, "flash it")
+    const pending = () =>
+      vi.waitFor(() => {
+        const found = activeEntries(useCopilot.getState(), projectId)?.find((e): e is Extract<Entry, { kind: "ask" }> => e.kind === "ask")
+        if (!found) throw new Error("Nothing asked yet.")
+        return found
+      })
+    const first = await pending()
+    expect(first).toMatchObject({ kind: "ask", agent: "Claude Code", title: "Run a command", detail: "make flash", always: true })
+    useCopilot.getState().answerAsk(first.id, "always")
+    const second = await pending()
+    expect(second).toMatchObject({ title: "Use github: create_issue", always: false })
+    // Stopped before an answer: the agent hears no.
+    useCopilot.getState().stop()
+    await vi.waitFor(() => expect(useCopilot.getState().runningProject).toBeNull())
+    expect(answers).toEqual(["always", "deny"])
+    const steps = activeEntries(useCopilot.getState(), projectId)!.filter((e) => e.kind === "tool")
+    expect(steps.map((e) => e.kind === "tool" && [e.label, e.status])).toEqual([
+      ["Always allowed: Run a command", "ok"],
+      ["Not answered: Use github: create_issue", "error"],
+    ])
+    useCopilot.getState().newChat(projectId)
   })
 })
 

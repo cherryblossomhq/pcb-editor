@@ -59,7 +59,7 @@ docs/         README images
 - `modelFiles` (`ModelFileStore`): 3D model files the user adds. Defaults to IndexedDB.
 - `partModels` (`PartModelSource`): 3D models that come with parts. Without it, parts show pads only.
 - `managedAi` (`ManagedAiHost`): the session Sakura uses to call models. Without a token, Sakura shows a sign-in notice and sends nothing.
-- `agents` (`AgentSource`): coding agents on the user's machine, run in the AI panel instead of Sakura (the desktop app passes this).
+- `agents` (`AgentSource`): coding agents on the user's machine, run in the AI panel instead of Sakura (the desktop app passes this). What their own permission settings would ask the user, they ask through `AgentHandlers.ask`, shown as an `ask` card in the chat.
 - `supplierParts` (`SupplierPartsSource`), `web` (`WebSource`): part data and web access for Sakura's tools.
 - `account` (`EditorAccount`), `feedback` (`FeedbackSink`), `fabQuotes` (`FabQuoteSource`): the account menu and home page, the feedback form, and the fab-order hand-off in the Export dialog. Without `account.projectsUrl`, the editor's own dashboard is the home page.
 - `places` (`ProjectPlace[]`): where else projects are kept (this computer, the account), as the dashboard's switch, each with a copy action into it.
@@ -94,7 +94,7 @@ npm run dist      # installers into desktop/release/ (electron-builder.js)
   - The stdio bridge (`mcp/stdio.ts`) forwards to the app's server, so there is still a single writer.
 - Tool calls run one at a time in a hidden window (`main/toolRunner.ts`, `renderer/tools.ts`), because the page carries the model's scopes for one call at a time. Never run calls in parallel.
 - MCP tools are Sakura's `TOOL_SPECS` plus `project_id`, minus the exclusions in `mcp/tools.ts`, plus the desktop's own tools. A new tool in `TOOL_SPECS` appears there automatically, so exclude it if it can't work there.
-- Agent drivers (`main/agents/`: Claude Code, Codex, ACP) spawn the user's own CLI with locked-down permissions. `desktop/tests/agents.test.ts` runs them against fake CLIs that speak each protocol.
+- Agent drivers (`main/agents/`: Claude Code, Codex, ACP) spawn the user's own CLI with the user's own setup: their MCP servers, skills, plugins, hooks, tools and permission settings. Sakura's tools (and the web, for datasheets) run without asking; whatever else the agent's settings would ask about in a terminal comes to the panel (`AgentRun.ask`), answered Allow, Always allow or Deny. Never answer for the user, and never widen the agent's permissions (no bypass or never-ask modes). `desktop/tests/agents.test.ts` runs them against fake CLIs that speak each protocol.
 - Updates (`main/updater.ts`, electron-updater): installed builds only, off under `CHERRYBLOSSOM_DISABLE_UPDATES`.
   - They read the feeds electron-builder writes beside the installers (`latest*.yml`) from the latest GitHub release. Keep `artifactName` without a version (the README links `releases/latest/download/<name>`), and upload the feeds after the files they name (`desktop.yml` checks they match).
   - Windows and the Linux AppImage install on quit. On macOS, Squirrel.Mac only accepts a new version signed with the running one's certificate. A Mac build signed with a certificate (the Developer ID, from the workflow's `MAC_CERTIFICATE` and notarization secrets, `electron-builder.js`) ships a `zip` and updates in place. Without the secrets it is signed ad hoc, ships no zip, and is offered the DMG.
@@ -113,7 +113,7 @@ npm run dist      # installers into desktop/release/ (electron-builder.js)
 
 - `src/` and `tests/` follow the hosted app's editor, so its features and fixes come here as they land. Port its changes as they are, apart from the differences below; a fix made here first goes back there.
 - Comments name no private path, service, issue number or user count: "the hosted app's storage limit", not where it lives.
-- Desktop-only, kept on every port: the user's agents in the AI panel (`ai/agents.ts`, `ai/agentRun.ts`, `ai/toolCall.ts`, `panels/AgentPicker.tsx` and their uses in `CopilotPanel`, `Composer`, `copilotStore`), Sakura without Ask mode, and storage text for a projects folder or an installed app (`storageAdvice`, `inInstalledApp`, `SaveNotice`).
+- Desktop-only, kept on every port: the user's agents in the AI panel (`ai/agents.ts`, `ai/agentRun.ts`, `ai/toolCall.ts`, `panels/AgentPicker.tsx` and their uses in `CopilotPanel`, `Composer`, `copilotStore`, including the `ask` entry and its card), Sakura without Ask mode, and storage text for a projects folder or an installed app (`storageAdvice`, `inInstalledApp`, `SaveNotice`).
 - Not carried here: the hosted app's MCP server (`src/mcp`; the desktop's is `desktop/mcp`), and the entries only its website imports (free tools, board and part pages, part library downloads, its projects page).
 - `host/` answers for the hosted app's shared packages: copy `project-changes` whole; give `ai-models` and `api-contract` the types and functions the editor uses, with no roster.
 

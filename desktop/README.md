@@ -57,10 +57,15 @@ the menu, the brain button sets how long the model thinks before it answers
 An agent that isn't installed or signed in says how to fix it, with the
 command to copy; **Look again** in the menu finds it once it's ready.
 
-- **It works on the open project.** The agent gets Sakura's tools and nothing
-  else that reaches your computer: no shell and no file tools, only its own web
-  search and page reading for datasheets. Each change is applied at once and is
-  one undo step, which **Undo** takes back.
+- **It works on the open project.** The agent gets Sakura's tools for the
+  project. Each change is applied at once and is one undo step, which **Undo**
+  takes back.
+- **It keeps its own setup.** Your MCP servers, skills, plugins, hooks and
+  tools come along, under your own permission settings. Sakura's tools and the
+  web (for datasheets) run without asking; whatever else your settings would
+  ask about in a terminal (a command, a file edit, another MCP server's tool)
+  is asked in the panel: **Allow**, **Always allow** (kept as the agent keeps
+  it: for the session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
   remembers what was said; deleting the chat forgets it.
 - **Your plan, your limits.** The requests go from the agent to its maker, on

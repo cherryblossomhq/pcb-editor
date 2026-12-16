@@ -5,7 +5,9 @@ import type { JsonSchema } from "./toolKit"
 // Sakura's panel. A host that can run them on the user's computer (the desktop app) hands them to
 // the editor (`AppProps.agents`), and a request in the panel goes to the one the user picked, on the
 // user's own subscription: the agent thinks, and Sakura's tools, run here in the editor as hers
-// are, are its hands (`agentRun.ts`). Without a host that has them (the website, the harness) the
+// are, are its hands on the project (`agentRun.ts`). It keeps the rest of its own setup (its MCP
+// servers, skills and tools), and what its own settings would ask the user about first is asked in
+// the panel (`AgentHandlers.ask`). Without a host that has them (the website, the harness) the
 // panel is Sakura on managed AI, as it always was.
 
 /** An agent on the user's computer, as the host found it. */
@@ -92,16 +94,34 @@ export interface AgentRequest {
 /** What an agent says while it works, besides the calls to Sakura's tools (`AgentHandlers.callTool`). */
 export type AgentEvent =
   | { type: "text"; delta: string }
-  /** A tool of the agent's own (a web search): shown in the transcript, never run here. */
+  /** A tool of the agent's own (a web search, a command, another MCP server's tool): shown in the transcript, never run here. */
   | { type: "tool_start"; id: string; name: string; label: string }
   | { type: "tool_end"; id: string; summary: string; isError: boolean }
   | { type: "error"; message: string }
+
+/**
+ * Something one of the agent's own tools is about to do that the agent's own settings ask the user
+ * about first, as it would in a terminal: a command, a file change, another MCP server's tool.
+ */
+export interface AgentAsk {
+  /** What it wants to do, in a line: "Run a command", "Use github: create_issue". */
+  title: string
+  /** The rest, where there is more: the command itself, the file, the reason the agent gave. */
+  detail?: string
+  /** The agent can keep a yes (for the rest of its session, or in its own settings): "Always allow" is offered. */
+  always?: boolean
+}
+
+/** The user's word on an `AgentAsk`. */
+export type AgentAnswer = "allow" | "always" | "deny"
 
 export interface AgentHandlers {
   signal: AbortSignal
   onEvent(event: AgentEvent): void
   /** A call to one of Sakura's tools, run in the editor on the open project. */
   callTool(name: string, input: unknown, signal: AbortSignal): Promise<AgentToolResult>
+  /** Ask the user before one of the agent's own tools runs. `signal`: the agent no longer waits (the answer is then "deny"). */
+  ask(ask: AgentAsk, signal: AbortSignal): Promise<AgentAnswer>
 }
 
 export interface AgentSource {

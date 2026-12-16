@@ -3,7 +3,8 @@ import type { DesktopAgents } from "../shared/api"
 
 // The user's own agents as the editor's chat panel takes them (`AppProps.agents`): the main process
 // finds and runs them (`main/agents/`), and their calls to Sakura's tools come back to this window,
-// which runs them on its open project as Sakura's are run.
+// which runs them on its open project as Sakura's are run. So do their questions to the user before
+// one of their own tools runs, which the panel asks.
 
 export function desktopAgents(api: DesktopAgents): AgentSource {
   return {
@@ -25,6 +26,7 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
       // Unique across page loads: a turn of the page before a reload is never taken for one of this page's.
       const turn = `turn-${crypto.randomUUID()}`
       const calls = new Map<number, AbortController>()
+      const asks = new Map<number, AbortController>()
       const stop = () => api.stop(turn)
       if (handlers.signal.aborted) return
       handlers.signal.addEventListener("abort", stop, { once: true })
@@ -41,12 +43,23 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
             }
           },
           onCancel: (id) => calls.get(id)?.abort(),
+          async ask(id, ask) {
+            const waiting = new AbortController()
+            asks.set(id, waiting)
+            try {
+              return await handlers.ask(ask, AbortSignal.any([waiting.signal, handlers.signal]))
+            } finally {
+              asks.delete(id)
+            }
+          },
+          onAskCancel: (id) => asks.get(id)?.abort(),
         })
       } catch (error) {
         if (!handlers.signal.aborted) handlers.onEvent({ type: "error", message: `The agent couldn't run: ${error instanceof Error ? error.message : String(error)}` })
       } finally {
         handlers.signal.removeEventListener("abort", stop)
         for (const call of calls.values()) call.abort()
+        for (const waiting of asks.values()) waiting.abort()
       }
     },
     forget: (chat) => api.forget(chat),

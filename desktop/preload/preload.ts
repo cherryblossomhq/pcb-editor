@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron"
-import type { AgentEvent, AgentToolResult } from "../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEvent, AgentToolResult } from "../../src/ai/agents"
 import { CHANNELS, type AgentTurnHandlers, type DesktopApi, type ToolCallRequest } from "../shared/api"
 
 // `window.desktop`: what a page of the app may ask of the main process, and nothing more. The
@@ -21,6 +21,13 @@ ipcRenderer.on(CHANNELS.agentToolCall, (_event, turn: string, id: number, name: 
   )
 })
 ipcRenderer.on(CHANNELS.agentToolCancel, (_event, turn: string, id: number) => turns.get(turn)?.onCancel(id))
+ipcRenderer.on(CHANNELS.agentAsk, (_event, turn: string, id: number, ask: AgentAsk) => {
+  const handlers = turns.get(turn)
+  const answer = (word: AgentAnswer) => ipcRenderer.send(CHANNELS.agentAskAnswer, id, word)
+  if (!handlers) return answer("deny")
+  handlers.ask(id, ask).then(answer, () => answer("deny"))
+})
+ipcRenderer.on(CHANNELS.agentAskCancel, (_event, turn: string, id: number) => turns.get(turn)?.onAskCancel(id))
 
 const api: DesktopApi = {
   platform: process.platform,
