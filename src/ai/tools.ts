@@ -914,7 +914,7 @@ const addComponentTool: ToolSpec = {
         next,
         isHolesOnly(part)
           ? `Added ${component.ref} (${part.name}) at (${x}, ${y}): bare holes with no pins, out of the BOM and the position file. Put it on the board with place_parts (x, y its centre) and lock: true.${note}`
-          : `Added ${component.ref} (${part.name}) at (${x}, ${y}). Pins: ${pinList(part.pins)}${isTestPoint(part) ? ". A test point: out of the BOM and the position file (in_bom and in_pos_files put it back)" : ""}${note}`,
+          : `Added ${component.ref} (${part.name}) at (${x}, ${y}). Pins: ${pinList(part.pins)}${isTestPoint(part) && component.flags?.excludeFromBom ? ". A test point: out of the BOM and the position file (in_bom and in_pos_files put it back)" : ""}${note}`,
         `Added ${component.ref} (${describePart(component)})`,
       )
     }

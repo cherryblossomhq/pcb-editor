@@ -7,9 +7,9 @@ import { isTestPoint } from "../src/model/partFlags"
 import { placeComponent } from "../src/model/schematicEdit"
 import type { Project } from "../src/model/types"
 
-// Test points and mounting holes are copper and drilling on the board, nothing to buy or place: however a part is added
-// (the schematic's toolbar, Sakura, an assistant over MCP), one starts out of the BOM and the position file, as KiCad's own
-// footprints for them do. The user can put it back.
+// Bare test point pads and mounting holes are copper and drilling on the board, nothing to buy or place: however a part is
+// added (the schematic's toolbar, Sakura, an assistant over MCP), one starts out of the BOM and the position file, as KiCad's
+// own footprints for them do. A test point with a part number is bought. The user can change either.
 
 const step = (p: Project, name: string, input: Record<string, unknown>) => {
   const out = runTool(p, name, input)
@@ -17,8 +17,8 @@ const step = (p: Project, name: string, input: Record<string, unknown>) => {
   return out.project
 }
 
-const testPoint = () =>
-  step(createProject("t"), "create_part", { name: "Test point", description: "1 mm pad", category: "Connectors", ref_prefix: "TP", pins: [{ number: "1", name: "TP", type: "passive" }], land: { pads: [{ number: "1", x: 0, y: 0, d: 1 }] } })
+const testPoint = (props?: Record<string, string>) =>
+  step(createProject("t"), "create_part", { name: "Test point", description: "1 mm pad", category: "Connectors", ref_prefix: "TP", pins: [{ number: "1", name: "TP", type: "passive" }], land: { pads: [{ number: "1", x: 0, y: 0, d: 1 }] }, ...(props && { props }) })
 const mountingHole = () =>
   step(createProject("h"), "create_part", { name: "Mounting hole M3", description: "Bare 3.2 mm hole", category: "Electromechanical", land: { pads: [{ x: 0, y: 0, drill: 3.2, plated: false }] } })
 
@@ -63,6 +63,19 @@ describe("test points and mounting holes are nothing to buy", () => {
     back = step(back, "place_parts", { placements: [{ ref: "TP1", x: 0, y: 0 }] })
     expect(bomRows(back)).toHaveLength(1)
     expect(pnpCsv(back)).toContain("TP1")
+  })
+
+  it("leaves a test point with a part number in the BOM and the position file: a test loop or a clip is bought and placed", () => {
+    for (const props of [{ lcsc: "C238122" }, { mpn: "5001" }] as Record<string, string>[]) {
+      let p = testPoint(props)
+      p = placed(p, p.parts![0].id)
+      p = step(p, "place_parts", { placements: [{ ref: "TP1", x: 0, y: 0 }] })
+      expect(p.components[0].flags, JSON.stringify(props)).toBeUndefined()
+      expect(bomRows(p)).toHaveLength(1)
+      expect(pnpCsv(p)).toContain("TP1")
+    }
+    const p0 = testPoint({ lcsc: "C238122" })
+    expect(runTool(p0, "add_component", { part_id: p0.parts![0].id }).result).not.toContain("out of the BOM")
   })
 
   it("leaves a part to buy in the BOM", () => {
