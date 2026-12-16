@@ -65,10 +65,10 @@ command to copy; **Look again** in the menu finds it once it's ready.
 - **It works in `~/cherryblossom`.** The button beside the model picker sets
   how freely, for each agent: **Ask first** (it asks before changing files or
   running commands, unless its own settings allow them), **Work freely in the
-  folder** (the default: it changes files there without asking, and Claude Code
-  and Codex run commands there too, in their own sandbox on macOS and Linux) or
-  **Full access** (it never asks). Sakura's tools and the web (for datasheets)
-  never ask. What it does ask (a command, a file outside the folder, another
+  folder** (it changes files there without asking, and Claude Code and Codex
+  run commands there too, in their own sandbox on macOS and Linux) or **Full
+  access** (the default: it never asks). Sakura's tools and the web (for
+  datasheets) never ask. What it does ask (a command, a file outside the folder, another
   MCP server's tool) is asked in the panel: **Allow**, **Always allow** (kept as
   the agent keeps it: for the session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it

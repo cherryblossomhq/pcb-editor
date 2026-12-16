@@ -44,7 +44,7 @@ export interface AgentInfo {
  */
 export type AgentAccess = "ask" | "folder" | "full"
 export const AGENT_ACCESS: AgentAccess[] = ["ask", "folder", "full"]
-export const DEFAULT_AGENT_ACCESS: AgentAccess = "folder"
+export const DEFAULT_AGENT_ACCESS: AgentAccess = "full"
 
 /** How long a model thinks before it answers, as its agent names the levels. */
 export interface AgentEffort {

@@ -46,8 +46,8 @@ describe("the agent picker", () => {
 
     const { settings } = useUi.getState()
     expect(settings.agent).toBe("gemini")
-    // No model named: the agent runs what its own settings say, working freely in its folder.
-    expect(agentChoice(gemini, settings).request).toEqual({ access: "folder" })
+    // No model named: the agent runs what its own settings say, with full access.
+    expect(agentChoice(gemini, settings).request).toEqual({ access: "full" })
 
     act(() => root.render(<AgentPicker agents={[claude, gemini]} current={gemini} disabled={false} />))
     click(host.querySelector("button[aria-haspopup='dialog']"))
@@ -58,28 +58,28 @@ describe("the agent picker", () => {
     const sandboxed = { ...claude, folder: "~/cherryblossom", sandboxed: true }
     act(() => root.render(<AgentPicker agents={[sandboxed, gemini]} current={sandboxed} disabled={false} />))
     const button = () => host.querySelector<HTMLButtonElement>("button[aria-label*='access:']")!
-    expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Work freely in the folder")
+    expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Full access")
     click(button())
     const items = () => [...host.querySelectorAll("[role='menuitemradio']")]
     expect(items().map((i) => [i.textContent, i.getAttribute("aria-checked")])).toEqual([
       [expect.stringMatching(/^Ask first.*unless Claude Code's own settings allow them/), "false"],
-      [expect.stringMatching(/^Work freely in the folderDefaultChanges files and runs commands in ~\/cherryblossom without asking/), "true"],
-      [expect.stringMatching(/^Full accessNever asks/), "false"],
+      [expect.stringMatching(/^Work freely in the folderChanges files and runs commands in ~\/cherryblossom without asking/), "false"],
+      [expect.stringMatching(/^Full accessDefaultNever asks/), "true"],
     ])
-    click(items()[2])
-    expect(useUi.getState().settings.agentAccess).toEqual({ "claude-code": "full" })
-    expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Full access")
+    click(items()[1])
+    expect(useUi.getState().settings.agentAccess).toEqual({ "claude-code": "folder" })
+    expect(button().getAttribute("aria-label")).toBe("Claude Code's access: Work freely in the folder")
 
     // Another agent keeps its own; one with no sandbox asks before its commands.
     act(() => root.render(<AgentPicker agents={[sandboxed, { ...gemini, folder: "~/cherryblossom" }]} current={{ ...gemini, folder: "~/cherryblossom" }} disabled={false} />))
     click(button())
     expect(items()[1].textContent).toMatch(/Changes files in ~\/cherryblossom without asking. Asks before commands and anything else./)
-    expect(items()[1].getAttribute("aria-checked")).toBe("true")
+    expect(items()[2].getAttribute("aria-checked")).toBe("true")
     click(button())
     // Back to the default: nothing kept for it.
     act(() => root.render(<AgentPicker agents={[sandboxed, gemini]} current={sandboxed} disabled={false} />))
     click(button())
-    click(items()[1])
+    click(items()[2])
     expect(useUi.getState().settings.agentAccess).toEqual({})
   })
 })

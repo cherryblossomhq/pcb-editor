@@ -608,7 +608,7 @@ function AccessMenu({ agent, access, disabled }: { agent: AgentInfo; access: Age
               setOpen(true)
             }
           }}
-          className={`inline-flex size-[26px] items-center justify-center rounded-[6px] transition-colors disabled:opacity-50 ${access === "full" ? "text-warn" : "text-ink-2 hover:text-ink"} ${open ? "bg-chrome-2" : "hover:bg-chrome-2"}`}
+          className={`inline-flex size-[26px] items-center justify-center rounded-[6px] transition-colors disabled:opacity-50 text-ink-2 hover:text-ink ${open ? "bg-chrome-2" : "hover:bg-chrome-2"}`}
         >
           <Icon size={14} aria-hidden />
         </button>
