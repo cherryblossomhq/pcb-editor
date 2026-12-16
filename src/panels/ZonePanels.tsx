@@ -317,7 +317,7 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
           {zone.teardrop && <Row label="Teardrop" value={zone.teardrop === "padvia" ? "at a pad or via" : "at a track end"} />}
           {isMadeTeardrop(zone) && (
             <p className="text-[12px] text-ink-3">
-              Made by the board's teardrops, and made again when its track moves: an edit here lasts until then. Lock it to keep it as it is, or set the teardrops on the{" "}
+              Made by the board's teardrops, and made again from its track after every edit: lock it before changing it here, or set the teardrops on the{" "}
               <button type="button" className="underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => uiApi().openProjectPage("copper", "teardrops")}>
                 Copper page
               </button>

@@ -193,6 +193,20 @@ describe("Sakura", () => {
     expect(off.result).toContain("teardrops off")
   })
 
+  it("tells them from pours: no pour note for a track left dangling from a pad, and no teardrop named when a pour is removed", () => {
+    const p = built("esp32-robot")
+    // Part-routed: tracks that leave a pad and end nowhere yet, each with a teardrop of its net there.
+    const part = settleEdit(p, { ...p, traces: p.traces.filter((_, i) => i % 2 === 0) })
+    const out = runTool(part, "set_design_rules", { teardrops: true })
+    expect(made(out.project).length).toBeGreaterThan(0)
+    const noted = [...out.result.matchAll(/The (\S+) pour does not join/g)].map((m) => m[1])
+    expect(noted.filter((net) => !out.project.zones.some((z) => z.net === net && !z.teardrop))).toEqual([])
+    const removed = runTool(out.project, "set_pour", { net: "GND", layer: "top", remove: true })
+    expect(removed.isError).toBe(false)
+    expect(out.project.zones.some((z) => z.teardrop && z.net === "GND" && z.layer === "top")).toBe(true)
+    expect(removed.result).not.toContain("tear")
+  })
+
   it("keeps a board's own zones apart from them in get_design", () => {
     const p = on(built("blinker"))
     const zone: Zone = { id: "keep", net: "", layer: "top", outline: [polygonPath([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }])], keepout: { tracks: true } }

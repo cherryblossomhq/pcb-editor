@@ -2398,8 +2398,8 @@ const pourTool: ToolSpec = {
     const layers = (input.layer === "both" ? ["top", "bottom"] : [input.layer]) as CopperLayer[]
     if (input.remove === true) {
       const zones = project.zones.filter((z) => !(isWholeBoardPour(z) && z.net === net && (layers as readonly string[]).includes(z.layer)))
-      // Removing by net takes only the whole-board pours; a polygon zone on the net is taken out by its id.
-      const polygons = project.zones.filter((z) => !isWholeBoardPour(z) && !z.keepout && z.net === net && zoneLayers(z).some((l) => (layers as readonly string[]).includes(l)))
+      // Removing by net takes only the whole-board pours; a polygon zone on the net is taken out by its id (a teardrop is its track's copper, not one of them).
+      const polygons = project.zones.filter((z) => !isWholeBoardPour(z) && !z.keepout && !z.teardrop && z.net === net && zoneLayers(z).some((l) => (layers as readonly string[]).includes(l)))
       const named = polygons.length ? ` ${polygons.length === 1 ? "A polygon zone is" : `${polygons.length} polygon zones are`} on ${net} (id ${polygons.map((z) => z.id).join(", ")}) and stay${polygons.length === 1 ? "s" : ""}: remove ${polygons.length === 1 ? "it" : "each"} with set_pour and its id and remove true.` : ""
       if (zones.length === project.zones.length) return fail(project, polygons.length ? `There is no whole-board ${net} pour on ${input.layer}.${named}` : `There is no ${net} pour on ${input.layer}`)
       // Stitching only makes sense while the net is poured on both layers.

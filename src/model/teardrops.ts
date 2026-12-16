@@ -341,7 +341,7 @@ export function teardropCount(project: Pick<Project, "zones">): { made: number; 
 
 /**
  * What every edit is finished with (`settleEdit`): the board's teardrops made again when anything they hang on changed (the tracks, the vias, the parts,
- * their lands, the nets, the rules), on a board that has any to make or had some made. Switching the board's rule on takes the place of the teardrops
+ * their lands, the nets, the rules) or the zones did (an unlocked teardrop edited or deleted by hand comes back as made), on a board that has any to make or had some made. Switching the board's rule on takes the place of the teardrops
  * brought in from KiCad; switching every teardrop off removes the editor's. An edit that touched none of it costs nothing.
  */
 export function settleTeardrops(before: Project, made: Project): Project {
