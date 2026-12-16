@@ -1,13 +1,13 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import type { AgentAccess, AgentAnswer, AgentAsk, AgentEvent, AgentModel, AgentRequest } from "../../src/ai/agents"
-import { acpAgents, freeInFolder, inFolder, openCodeModels, sessionModels } from "../main/agents/acp"
+import { acpAgents, acpAsk, openCodeModels, sessionModels } from "../main/agents/acp"
 import { AgentBridge } from "../main/agents/bridge"
-import { claudeAsk, claudeCode, listedModels, sandboxes } from "../main/agents/claudeCode"
+import { claudeAsk, claudeCode, listedModels } from "../main/agents/claudeCode"
 import { codex, codexAnswer, codexModel, shownCommand, threadSettings } from "../main/agents/codex"
 import { findCommand } from "../main/agents/env"
 import { AgentManager, chatFolderName, checkRequest, folderWords } from "../main/agents/manager"
@@ -296,7 +296,7 @@ process.stdin.on("end", () => process.exit(0))
     expect(argvs[1]).toContain("--session-id")
   })
 
-  test("works as freely as the user picked: its own default, edits and sandboxed commands in the folder, or nothing asked", async () => {
+  test("works as freely as the user picked: its own default, or nothing asked", async () => {
     const argvOf = async (name: string, access?: AgentAccess) => {
       await run(claudeCode, await standIn(name, body), null, access ? { access } : {})
       return (await logOf(name))[0].argv as string[]
@@ -306,29 +306,11 @@ process.stdin.on("end", () => process.exit(0))
     const ask = await argvOf("claude-access-ask", "ask")
     expect(after(ask, "--permission-mode")).toBeNull()
     expect(settings(ask)).toBeNull()
-    const folder = await argvOf("claude-access-folder", "folder")
-    expect(after(folder, "--permission-mode")).toBe("acceptEdits")
-    expect(settings(folder)).toEqual(sandboxes(process.env) ? { sandbox: { enabled: true, autoAllowBashIfSandboxed: true } } : null)
     const full = await argvOf("claude-access-full", "full")
     expect(after(full, "--permission-mode")).toBe("bypassPermissions")
     expect(settings(full)).toBeNull()
     // What it would still ask comes to the app on every one.
-    for (const args of [ask, folder, full]) expect(after(args, "--permission-prompt-tool")).toBe("stdio")
-  })
-
-  test("has its sandbox on macOS, on Linux with bubblewrap and socat, and not on Windows", async () => {
-    expect(sandboxes({ PATH: "" }, "darwin")).toBe(true)
-    expect(sandboxes({ PATH: "" }, "win32")).toBe(false)
-    expect(sandboxes({ PATH: dir }, "linux")).toBe(false)
-    const bin = await mkdtemp(path.join(os.tmpdir(), "cb-sandbox-"))
-    try {
-      await writeFile(path.join(bin, "bwrap"), "")
-      expect(sandboxes({ PATH: bin }, "linux")).toBe(false)
-      await writeFile(path.join(bin, "socat"), "")
-      expect(sandboxes({ PATH: bin }, "linux")).toBe(true)
-    } finally {
-      await rm(bin, { recursive: true, force: true })
-    }
+    for (const args of [ask, full]) expect(after(args, "--permission-prompt-tool")).toBe("stdio")
   })
 
   test("asks the user what its own settings would ask in a terminal, and answers Claude Code", async () => {
@@ -547,7 +529,6 @@ on((m) => {
   test("works as freely as the user picked, as Codex's own presets set it", () => {
     const settings = (access?: AgentAccess) => threadSettings({ request: { ...request, ...(access && { access }) }, cwd: "/Users/me/cherryblossom", mcpUrl: "http://127.0.0.1:1/s/x" } as AgentRun)
     expect(settings()).toMatchObject({ cwd: "/Users/me/cherryblossom", sandbox: "read-only", approvalPolicy: "on-request" })
-    expect(settings("folder")).toMatchObject({ sandbox: "workspace-write", approvalPolicy: "on-request" })
     expect(settings("full")).toMatchObject({ sandbox: "danger-full-access", approvalPolicy: "never" })
   })
 
@@ -672,59 +653,10 @@ on((m) => {
     expect(log.find((l) => l.id === 102).result).toEqual({ outcome: { outcome: "selected", optionId: "yes" } })
   })
 
-  test("working freely in the folder, reads and changes files there without asking, and asks before the rest", async () => {
-    const bin = await standIn(
-      "opencode-folder",
-      `
-let next = 200
-const asked = (toolCall) => out({ jsonrpc: "2.0", id: ++next, method: "session/request_permission", params: { sessionId: "s-1", toolCall, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }] } })
-let prompt = null
-on((m) => {
-  if (m.method === "initialize") out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
-  else if (m.method === "session/new") out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s-1" } })
-  else if (m.method === "session/prompt") {
-    prompt = m.id
-    asked({ toolCallId: "e1", title: "write", kind: "edit", locations: [{ path: ${JSON.stringify("PLACEHOLDER")} + "/notes/a.txt" }] })
-    asked({ toolCallId: "e2", title: "write", kind: "edit", rawInput: { filePath: "notes/b.txt" } })
-    asked({ toolCallId: "e3", title: "write", kind: "edit", locations: [{ path: "/etc/hosts" }] })
-    asked({ toolCallId: "x1", title: "touch notes/c.txt", kind: "execute", locations: [{ path: ${JSON.stringify("PLACEHOLDER")} }] })
-    asked({ toolCallId: "o1", title: "/Users/me", kind: "other", locations: [{ path: "/Users/me/outside.txt" }], rawInput: { filepath: "/Users/me/outside.txt" } })
-  } else if (m.id === 205) out({ jsonrpc: "2.0", id: prompt, result: { stopReason: "end_turn" } })
-})
-`.replaceAll('"PLACEHOLDER"', JSON.stringify(dir)),
-    )
-    const { asks } = await run(opencode, bin, null, { access: "folder" })
-    // A command, a file outside it, and a request for another folder are asked; files in it aren't.
-    expect(asks.map((a) => a.title)).toEqual(["write", "touch notes/c.txt", "Access /Users/me"])
-    // OpenCode names the folder it wants to reach outside its own; the file is the detail.
-    expect(asks[2]).toEqual({ title: "Access /Users/me", detail: "/Users/me/outside.txt", always: true })
-    const answers = Object.fromEntries((await logOf("opencode-folder")).filter((l) => l.id > 200 && l.result).map((l) => [l.id, l.result.outcome.optionId]))
-    expect(answers).toEqual({ 201: "yes", 202: "yes", 203: "no", 204: "no", 205: "no" })
-  })
-
-  test("takes a file as in the folder only where it is once links are followed", async () => {
-    const folder = await mkdtemp(path.join(os.tmpdir(), "cb-folder-"))
-    const outside = await mkdtemp(path.join(os.tmpdir(), "cb-outside-"))
-    try {
-      await mkdir(path.join(folder, "notes"))
-      await symlink(outside, path.join(folder, "away"))
-      expect(inFolder(folder, path.join(folder, "notes", "new.txt"))).toBe(true)
-      expect(inFolder(folder, "notes/deeper/new.txt")).toBe(true)
-      expect(inFolder(folder, folder)).toBe(true)
-      expect(inFolder(folder, "..notes.txt")).toBe(true)
-      expect(inFolder(folder, "../next-door.txt")).toBe(false)
-      expect(inFolder(folder, path.join(outside, "x.txt"))).toBe(false)
-      // Through a link out of it.
-      expect(inFolder(folder, path.join(folder, "away", "x.txt"))).toBe(false)
-      // A file change names where it works; one that names nothing is asked about.
-      expect(freeInFolder({ toolCallId: "1", kind: "edit", locations: [{ path: path.join(folder, "a.md") }] }, folder)).toBe(true)
-      expect(freeInFolder({ toolCallId: "2", kind: "edit" }, folder)).toBe(false)
-      expect(freeInFolder({ toolCallId: "3", kind: "edit", locations: [{ path: path.join(folder, "a.md") }], rawInput: { file_path: "/etc/hosts" } }, folder)).toBe(false)
-      expect(freeInFolder({ toolCallId: "4", kind: "execute", locations: [{ path: folder }] }, folder)).toBe(false)
-    } finally {
-      await rm(folder, { recursive: true, force: true })
-      await rm(outside, { recursive: true, force: true })
-    }
+  test("asks to reach a folder OpenCode names, with the file it wants for the detail", () => {
+    const options = [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, { optionId: "no", kind: "reject_once" }]
+    expect(acpAsk({ toolCallId: "o1", title: "/Users/me", kind: "other", locations: [{ path: "/Users/me/outside.txt" }] }, options)).toEqual({ title: "Access /Users/me", detail: "/Users/me/outside.txt", always: true })
+    expect(acpAsk({ toolCallId: "e1", title: "write", kind: "edit", locations: [{ path: "/etc/hosts" }, { path: "/etc/hosts" }] }, options.slice(0, 1))).toEqual({ title: "write", detail: "/etc/hosts" })
   })
 
   test("learns the session's models and efforts, and sets the ones picked", async () => {

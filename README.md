@@ -140,15 +140,10 @@ for you, named for the day and your first message
 The button beside the model picker sets how freely the agent works, for each
 agent:
 
-- **Ask first**: it asks before it changes files or runs commands, unless its
-  own settings allow them.
-- **Work freely in the folder**: it changes files in the chat's folder without
-  asking. Claude Code and Codex run commands there without asking too,
-  in their own sandbox (on macOS and Linux). It asks before anything else.
 - **Full access** (the default): it never asks.
-
-What it asks (a command, a file outside the folder, another MCP server's tool)
-is asked in the panel, with **Allow**, **Always allow** and **Deny**.
+- **Ask first**: it asks before it changes files or runs commands, unless its
+  own settings allow them. It asks in the panel, with **Allow**,
+  **Always allow** and **Deny**.
 
 **Sakura**, the editor's own agent, is in the same menu. Pick her and sign in
 with your Cherry Blossom account (the app opens the sign-in page in your

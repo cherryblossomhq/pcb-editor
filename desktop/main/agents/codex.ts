@@ -96,13 +96,12 @@ export function codexModel(m: Model): AgentModel {
 }
 
 /**
- * Each access as Codex's own presets set it (Read Only, Auto, Full Access): asking first, its
- * commands sandboxed read-only; in the folder, sandboxed to write only there; and with neither
- * sandbox nor approvals. Every thread is given one, as one carried on keeps its last otherwise.
+ * Each access as Codex's own presets set it (Read Only, Full Access): asking first, its commands
+ * sandboxed read-only; and with neither sandbox nor approvals. Every thread is given one, as one
+ * carried on keeps its last otherwise.
  */
 export const ACCESS: Record<AgentAccess, { sandbox: string; approvalPolicy: string }> = {
   ask: { sandbox: "read-only", approvalPolicy: "on-request" },
-  folder: { sandbox: "workspace-write", approvalPolicy: "on-request" },
   full: { sandbox: "danger-full-access", approvalPolicy: "never" },
 }
 
@@ -209,8 +208,7 @@ export const codex: AgentDriver = {
       const account: { account: unknown; requiresOpenaiAuth: boolean } = await within(server.peer.request("account/read", {}), 15_000, "Reading Codex's account")
       if (!account.account && account.requiresOpenaiAuth) return { id: this.id, name: this.name, status: "signed_out", detail: "Open a terminal, run `codex login` and sign in with your ChatGPT account, then look again.", models: [] }
       const models = await within(listModels(server.peer), 15_000, "Listing Codex's models").catch(() => [])
-      // Its sandbox on Windows is still experimental.
-      return { id: this.id, name: this.name, status: "ready", detail, models, customModels: "A model's id, such as gpt-5.5", sandboxed: process.platform !== "win32" }
+      return { id: this.id, name: this.name, status: "ready", detail, models, customModels: "A model's id, such as gpt-5.5" }
     } catch (error) {
       return { id: this.id, name: this.name, status: "error", detail: `Codex's app server didn't start: ${(error as Error).message}`, models: [] }
     } finally {

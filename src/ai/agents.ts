@@ -31,19 +31,16 @@ export interface AgentInfo {
   customModels?: string
   /** The folder its chats' folders are in, each chat working in its own, as the user would type it in a terminal ("~/cherryblossom"). */
   folder?: string
-  /** Working freely in the folder (`AgentAccess`), its commands run in a sandbox that can change only the folder, so they too run without asking. */
-  sandboxed?: boolean
 }
 
 /**
  * How freely an agent works, picked per agent in the panel (`Settings.agentAccess`):
  * - `ask`: it asks before changing files or running commands, unless its own settings already allow them.
- * - `folder`: it changes files in the chat's folder without asking, and runs commands there too where it is `sandboxed`; it asks before the rest.
  * - `full`: it never asks. It can do anything the user can on the computer.
  * Sakura's tools and the web run without asking in every one.
  */
-export type AgentAccess = "ask" | "folder" | "full"
-export const AGENT_ACCESS: AgentAccess[] = ["ask", "folder", "full"]
+export type AgentAccess = "ask" | "full"
+export const AGENT_ACCESS: AgentAccess[] = ["ask", "full"]
 export const DEFAULT_AGENT_ACCESS: AgentAccess = "full"
 
 /** How long a model thinks before it answers, as its agent names the levels. */

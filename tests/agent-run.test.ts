@@ -203,10 +203,11 @@ describe("what the user picked for an agent", () => {
     expect(agentChoice(claude, picks({}))).toEqual({ model: claude.models[0], fast: false, access: "full", request: { fast: false, access: "full" } })
   })
 
-  it("has full access unless another access is picked for the agent", () => {
-    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "folder" } })).request.access).toBe("folder")
-    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "ask", codex: "folder" } })).access).toBe("ask")
+  it("has full access unless asking first is picked for the agent", () => {
+    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "ask" } })).request.access).toBe("ask")
     expect(agentChoice(claude, picks({ agentAccess: { codex: "ask" } })).access).toBe("full")
+    // An access the app no longer has (working freely in the folder) is the default again.
+    expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "folder" as never } })).access).toBe("full")
     expect(agentChoice(claude, picks({ agentAccess: { "claude-code": "bypass" as never } })).access).toBe("full")
   })
 

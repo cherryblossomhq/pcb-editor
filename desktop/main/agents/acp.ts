@@ -1,5 +1,3 @@
-import { realpathSync } from "node:fs"
-import path from "node:path"
 import type { AgentAsk, AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
 import { RpcError, rpcPeer, within } from "./jsonRpc"
@@ -12,9 +10,8 @@ import { firstLine, lastLines, missing, namedEfforts, said, type AgentDriver, ty
 // own setup (its MCP servers, extensions and tools) and is given Sakura's tools as one more MCP
 // server. The app lends it no files and no terminal of its own: the agent uses its own tools, and
 // what it asks permission for, the app answers as the access the user picked says (the protocol
-// has no common modes for it): Sakura's tools and the web always run; working freely in the
-// folder, so do reading and changing files in it; on full access, everything. The rest it asks the
-// user in the panel. With no sandbox of the app's, commands are asked about but on full access.
+// has no common modes for it): Sakura's tools and the web always run; on full access, everything.
+// The rest it asks the user in the panel.
 
 interface AcpAgent {
   id: string
@@ -151,10 +148,6 @@ const OURS = /cherry[-_ ]?blossom/i
 const MCP_KINDS = new Set([undefined, "", "other"])
 /** The agent's own tools that run without asking: the web, and thinking. */
 const ALLOWED_KINDS = new Set(["fetch", "search", "think"])
-/** Its tools that only read or change files: in the folder, they run without asking when it works freely there. */
-const FILE_KINDS = new Set(["read", "edit", "delete", "move"])
-/** Where a tool's input names a file, as agents name it. */
-const PATH_KEYS = ["path", "file_path", "filePath", "filepath", "absolute_path", "notebook_path"]
 
 type Option = { optionId: string; kind: string }
 type ToolCall = { toolCallId: string; title?: string; kind?: string; status?: string; rawInput?: unknown; locations?: { path?: unknown }[] }
@@ -173,39 +166,6 @@ export function acpAsk(call: ToolCall | undefined, options: Option[]): AgentAsk 
 }
 
 const isOurs = (call: ToolCall | undefined) => !!call && MCP_KINDS.has(call.kind) && OURS.test(call.title ?? "")
-
-/** The files a tool call names: where it says it works, and the paths in its input. */
-export function callPaths(call: ToolCall | undefined): string[] {
-  const input = call?.rawInput && typeof call.rawInput === "object" ? (call.rawInput as Record<string, unknown>) : {}
-  return [...(call?.locations ?? []).map((l) => said(l?.path)), ...PATH_KEYS.map((key) => said(input[key]))].filter((p): p is string => !!p)
-}
-
-/** A path with its links followed, as far as it exists. */
-function realPath(file: string): string {
-  const rest: string[] = []
-  for (let at = file; ; ) {
-    try {
-      return path.join(realpathSync(at), ...rest)
-    } catch {
-      const up = path.dirname(at)
-      if (up === at) return file
-      rest.unshift(path.basename(at))
-      at = up
-    }
-  }
-}
-
-/** `file` (relative to `folder` or not) is in `folder`, or is it, once links are followed. */
-export function inFolder(folder: string, file: string): boolean {
-  const relative = path.relative(realPath(path.resolve(folder)), realPath(path.resolve(folder, file)))
-  return !path.isAbsolute(relative) && relative.split(path.sep)[0] !== ".."
-}
-
-/** Working freely in `folder`, a call that only reads or changes files there needs no asking. */
-export function freeInFolder(call: ToolCall | undefined, folder: string): boolean {
-  const paths = callPaths(call)
-  return FILE_KINDS.has(call?.kind ?? "") && paths.length > 0 && paths.every((p) => inFolder(folder, p))
-}
 
 /** Why the agent stopped short, for the user; null for an answer or a stop. */
 function stopMessage(name: string, reason: string): string | null {
@@ -273,9 +233,8 @@ function acpDriver(agent: AcpAgent): AgentDriver {
           const call = params.toolCall
           const options = params.options ?? []
           const find = (...kinds: string[]) => kinds.map((kind) => options.find((o) => o.kind === kind)).find(Boolean)
-          const free = isOurs(call) || ALLOWED_KINDS.has(call?.kind ?? "") || (run.request.access === "folder" && freeInFolder(call, run.cwd))
           // On full access, `ask` allows at once.
-          const answer = free ? "allow" : await run.ask(acpAsk(call, options), signal)
+          const answer = isOurs(call) || ALLOWED_KINDS.has(call?.kind ?? "") ? "allow" : await run.ask(acpAsk(call, options), signal)
           if (signal.aborted) return { outcome: { outcome: "cancelled" } }
           const pick = answer === "always" ? find("allow_always", "allow_once") : answer === "allow" ? find("allow_once", "allow_always") : find("reject_once", "reject_always")
           return pick ? { outcome: { outcome: "selected", optionId: pick.optionId } } : { outcome: { outcome: "cancelled" } }

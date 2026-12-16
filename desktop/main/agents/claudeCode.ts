@@ -3,7 +3,6 @@ import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { AgentAsk, AgentContent, AgentInfo, AgentModel } from "../../../src/ai/agents"
 import { BRIDGE_SERVER } from "./bridge"
-import { findCommand } from "./env"
 import { ask, endCommand, onLines, startCommand } from "./process"
 import { firstLine, lastLines, missing, namedEfforts, oneLine, said, type AgentDriver, type AgentRun } from "./types"
 
@@ -12,9 +11,8 @@ import { firstLine, lastLines, missing, namedEfforts, oneLine, said, type AgentD
 // the chat's session on with `--resume`. It runs as the user set it up: their MCP servers, skills,
 // plugins, hooks, tools and permission settings. Sakura's tools are added through the app's MCP
 // server and run without asking, as does the web, for datasheets. The access the user picked is
-// one of Claude Code's own permission modes: its default (ask first), accepting edits with its
-// sandbox letting commands run without asking but change only the folder (the folder), or
-// bypassing permissions (full access). What it would still ask about in a terminal it asks the app
+// one of Claude Code's own permission modes: its default (ask first) or bypassing permissions
+// (full access). What it would still ask about in a terminal it asks the app
 // instead (`--permission-prompt-tool stdio`, the Agent SDK's `canUseTool`), and the app asks the
 // user in the panel.
 
@@ -50,13 +48,6 @@ interface Initialized {
   models?: ListedModel[]
   account?: { subscriptionType?: string }
 }
-
-/**
- * Claude Code's sandbox runs here: Seatbelt on macOS, bubblewrap and socat on Linux. Not on Windows,
- * where working freely in the folder takes file edits alone.
- */
-export const sandboxes = (env: NodeJS.ProcessEnv, platform = process.platform) =>
-  platform === "darwin" || (platform === "linux" && !!findCommand("bwrap", env) && !!findCommand("socat", env))
 
 /** Claude Code with stream-json in and out, as Anthropic's Agent SDK starts it. */
 const STREAM = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
@@ -251,7 +242,7 @@ export const claudeCode: AgentDriver = {
     } catch {
       // An older Claude Code with no `auth status`: a request will say if it isn't signed in.
     }
-    return { ...base, status: "ready", detail: `Version ${detail}`, sandboxed: sandboxes(env) }
+    return { ...base, status: "ready", detail: `Version ${detail}` }
   },
 
   async run(run: AgentRun) {
@@ -271,14 +262,8 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
   await writeFile(instructions, request.instructions)
   await writeFile(mcp, JSON.stringify({ mcpServers: { [BRIDGE_SERVER]: { type: "http", url: run.mcpUrl } } }))
   const session = run.session ?? randomUUID()
-  const access = request.access ?? "ask"
-  const sandbox = access === "folder" && sandboxes(run.env)
-  const settings = {
-    // Fast mode is the picker's, on or off, whatever the user's own settings say.
-    ...(request.fast !== undefined && { fastMode: request.fast }),
-    // Commands run without asking, in a sandbox that can change only the folder: one that needs more is asked about.
-    ...(sandbox && { sandbox: { enabled: true, autoAllowBashIfSandboxed: true } }),
-  }
+  // Fast mode is the picker's, on or off, whatever the user's own settings say.
+  const settings = request.fast !== undefined ? { fastMode: request.fast } : {}
   const args = [
     ...STREAM,
     "--include-partial-messages",
@@ -293,8 +278,8 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
     // What Claude Code would ask in a terminal comes as a control request, answered from the panel.
     "--permission-prompt-tool",
     "stdio",
-    // Asking first is the user's own default mode; the folder: edits in it accepted; full access: nothing asked.
-    ...(access === "folder" ? ["--permission-mode", "acceptEdits"] : access === "full" ? ["--permission-mode", "bypassPermissions"] : []),
+    // Asking first is the user's own default mode; full access: nothing asked.
+    ...(request.access === "full" ? ["--permission-mode", "bypassPermissions"] : []),
     ...(Object.keys(settings).length ? ["--settings", JSON.stringify(settings)] : []),
     "--append-system-prompt-file",
     instructions,

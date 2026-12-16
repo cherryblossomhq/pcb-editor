@@ -4,7 +4,7 @@ import type { AgentAnswer, AgentAsk, AgentEffort, AgentEvent, AgentInfo, AgentMo
 // to it runs. Each turns its own protocol (Claude Code's stream-json, Codex's app server, the Agent
 // Client Protocol) into the editor's `AgentEvent`s; calls to Sakura's tools reach the editor
 // through the MCP server it is given (`bridge.ts`), never through here. The agent runs with the
-// user's own setup (its MCP servers, skills, plugins, hooks and tools), in the agents' folder, as
+// user's own setup (its MCP servers, skills, plugins, hooks and tools), in the chat's folder, as
 // freely as the user picked (`request.access`), which the driver sets with the agent's own
 // permission modes: what the agent would still ask the user about first, it asks through `ask`.
 

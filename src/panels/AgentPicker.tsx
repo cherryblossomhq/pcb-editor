@@ -1,4 +1,4 @@
-import { Bot, Brain, Check, ChevronDown, Copy, FolderOpen, Plus, Rabbit, RefreshCw, Search, ShieldOff, ShieldQuestionMark, Sparkles, X, type LucideIcon } from "lucide-react"
+import { Bot, Brain, Check, ChevronDown, Copy, Plus, Rabbit, RefreshCw, Search, ShieldOff, ShieldQuestionMark, Sparkles, X, type LucideIcon } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { AGENT_ACCESS, agentChoice, agentModelKey, agentSource, DEFAULT_AGENT_ACCESS, SAKURA_AGENT, type AgentAccess, type AgentChoice, type AgentInfo, type AgentModel } from "../ai/agents"
 import { useUi } from "../store/uiStore"
@@ -554,13 +554,12 @@ function TraitsMenu({ agent, model, choice, disabled }: { agent: AgentInfo; mode
   )
 }
 
-const ACCESS_ICONS: Record<AgentAccess, LucideIcon> = { ask: ShieldQuestionMark, folder: FolderOpen, full: ShieldOff }
-const ACCESS_NAMES: Record<AgentAccess, string> = { ask: "Ask first", folder: "Work freely in the folder", full: "Full access" }
+const ACCESS_ICONS: Record<AgentAccess, LucideIcon> = { ask: ShieldQuestionMark, full: ShieldOff }
+const ACCESS_NAMES: Record<AgentAccess, string> = { ask: "Ask first", full: "Full access" }
 
 /** What an access lets the agent do without asking, for the user picking it. */
 function accessHint(access: AgentAccess, agent: AgentInfo): string {
   if (access === "ask") return `Asks before it changes files or runs commands, unless ${agent.name}'s own settings allow them.`
-  if (access === "folder") return agent.sandboxed ? "Changes files and runs commands in the chat's folder without asking. Asks before anything else." : "Changes files in the chat's folder without asking. Asks before commands and anything else."
   return "Never asks. It can change anything on your computer and use all of your tools. Only for an agent you trust."
 }
 
