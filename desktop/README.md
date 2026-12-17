@@ -65,7 +65,8 @@ command to copy; **Look again** in the menu finds it once it's ready.
 - **Each chat has its own folder.** The agent works in a folder of the chat's
   own in `~/.cherryblossom/chats`, named for the day and your first message
   (`2026-12-16-a-blinky-board-1f3a9c2e`). Deleting the chat asks whether its
-  folder goes to the Trash too; an empty one just goes.
+  folder goes to the Trash too, and deleting the project asks the same for all
+  its chats' folders; an empty one just goes.
 - **Full access or ask first.** The button beside the model picker sets it for
   each agent: **Full access** (the default: it never asks) or **Ask first** (it
   asks before changing files or running commands, unless its own settings

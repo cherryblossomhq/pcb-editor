@@ -21,6 +21,7 @@ import type { AgentDriver, AgentRun } from "../main/agents/types"
 const request: AgentRequest = {
   agent: "claude-code",
   chat: "chat-1",
+  project: "p1",
   content: [{ type: "text", text: "Count the parts." }],
   instructions: "You work in Cherry Blossom.",
   tools: [{ name: "get_design", description: "Read the design.", inputSchema: { type: "object", properties: {} } }],
@@ -65,6 +66,7 @@ describe("a request from a window", () => {
     expect(checkRequest(request)).toBe(request)
     expect(checkRequest({ ...request, agent: "rm -rf" })).toBe("Unknown agent.")
     expect(checkRequest({ ...request, chat: "" })).toBe("No chat.")
+    expect(checkRequest({ ...request, project: undefined })).toBe("No project.")
     expect(checkRequest({ ...request, content: [{ type: "image", mediaType: "image/gif", base64: "" }] })).toBe("Bad message.")
     expect(checkRequest({ ...request, tools: [{ name: "x" }] })).toBe("Bad tools.")
     expect(checkRequest({ ...request, effort: "high", fast: true })).toEqual({ ...request, effort: "high", fast: true })
@@ -96,20 +98,20 @@ describe("a chat's folder", () => {
       const agents = new AgentManager(options)
       const taken = path.join(options.folder, "2026-12-16-a-blinky-board-00000001")
       await mkdir(taken, { recursive: true })
-      const both = await Promise.all([agents.chatFolder("chat-00000001", "A blinky board", day), agents.chatFolder("chat-00000001", "Something else", day)])
+      const both = await Promise.all([agents.chatFolder("chat-00000001", "p1", "A blinky board", day), agents.chatFolder("chat-00000001", "p1", "Something else", day)])
       expect(both).toEqual([`${taken}-2`, `${taken}-2`])
-      expect(await agents.chatFolder("chat-00000001", "Later", new Date(2027, 0, 1))).toBe(`${taken}-2`)
-      const other = await agents.chatFolder("chat-00000002", "", day)
+      expect(await agents.chatFolder("chat-00000001", "p1", "Later", new Date(2027, 0, 1))).toBe(`${taken}-2`)
+      const other = await agents.chatFolder("chat-00000002", "p1", "", day)
       expect(other).toBe(path.join(options.folder, "2026-12-16-00000002"))
       // Kept for the next time the app opens, and made again if the user moved it away.
-      await expect.poll(async () => JSON.parse(await readFile(path.join(options.userData, "agents", "folders.json"), "utf8"))).toEqual({ "chat-00000001": "2026-12-16-a-blinky-board-00000001-2", "chat-00000002": "2026-12-16-00000002" })
+      await expect.poll(async () => JSON.parse(await readFile(path.join(options.userData, "agents", "folders.json"), "utf8"))).toEqual({ "chat-00000001": { name: "2026-12-16-a-blinky-board-00000001-2", project: "p1" }, "chat-00000002": { name: "2026-12-16-00000002", project: "p1" } })
       await rm(other, { recursive: true })
-      expect(await new AgentManager(options).chatFolder("chat-00000002", "Again", new Date(2027, 0, 1))).toBe(other)
+      expect(await new AgentManager(options).chatFolder("chat-00000002", "p1", "Again", new Date(2027, 0, 1))).toBe(other)
       await writeFile(path.join(other, "notes.txt"), "mine")
       // Forgotten: the folder and what's in it stay; the chat would get a new one.
       agents.forget("chat-00000002")
       expect(await readFile(path.join(other, "notes.txt"), "utf8")).toBe("mine")
-      expect(await agents.chatFolder("chat-00000002", "Again", day)).toBe(path.join(options.folder, "2026-12-16-again-00000002"))
+      expect(await agents.chatFolder("chat-00000002", "p1", "Again", day)).toBe(path.join(options.folder, "2026-12-16-again-00000002"))
       await agents.saved()
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -123,7 +125,7 @@ describe("a chat's folder", () => {
       const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
       const agents = new AgentManager(options)
-      const [made, empty, kept, gone] = await Promise.all(["chat-0000000a", "chat-0000000b", "chat-0000000c", "chat-0000000d"].map((chat) => agents.chatFolder(chat, "", day)))
+      const [made, empty, kept, gone] = await Promise.all(["chat-0000000a", "chat-0000000b", "chat-0000000c", "chat-0000000d"].map((chat) => agents.chatFolder(chat, "p1", "", day)))
       await writeFile(path.join(made, "notes.txt"), "made")
       await writeFile(path.join(made, ".DS_Store"), "")
       await writeFile(path.join(empty, ".DS_Store"), "")
@@ -150,14 +152,51 @@ describe("a chat's folder", () => {
     }
   })
 
+  test("goes with its project when the user says so, a chat kept before its project was takes it at its next message", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
+    try {
+      const trashed: string[] = []
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
+      const day = new Date(2026, 11, 16)
+      // Kept with its name alone, as before chats were kept with their project.
+      await mkdir(path.join(options.userData, "agents"), { recursive: true })
+      await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ "chat-0000000a": "2026-12-15-old-0000000a" }))
+      const agents = new AgentManager(options)
+      const old = await agents.chatFolder("chat-0000000a", "p1", "", day)
+      expect(old).toBe(path.join(options.folder, "2026-12-15-old-0000000a"))
+      const [made, empty, other] = await Promise.all([agents.chatFolder("chat-0000000b", "p1", "", day), agents.chatFolder("chat-0000000c", "p1", "", day), agents.chatFolder("chat-0000000d", "p2", "", day)])
+      for (const folder of [old, made, other]) await writeFile(path.join(folder, "notes.txt"), "made")
+      expect(await agents.projectFolders("p1")).toEqual([
+        { path: old, items: 1 },
+        { path: made, items: 1 },
+      ])
+      expect(await agents.projectFolders("p3")).toEqual([])
+
+      agents.forgetProject("p1", { folders: true })
+      await agents.cleared()
+      expect(trashed).toEqual([old, made])
+      expect(existsSync(empty)).toBe(false)
+      expect(await agents.projectFolders("p1")).toEqual([])
+      expect(await agents.projectFolders("p2")).toEqual([{ path: other, items: 1 }])
+      // Kept when the user says not to.
+      agents.forgetProject("p2")
+      await agents.cleared()
+      expect(trashed).toHaveLength(2)
+      expect(await readFile(path.join(other, "notes.txt"), "utf8")).toBe("made")
+      await agents.saved()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("is never a folder outside the agents' one, whatever was kept for it", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
       const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
       await mkdir(path.join(options.userData, "agents"), { recursive: true })
-      await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ a: "../away", b: "/etc", c: "..", d: 3 }))
+      await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ a: "../away", b: "/etc", c: "..", d: 3, e: { name: "../away", project: "p1" }, f: { project: "p1" } }))
       const agents = new AgentManager(options)
-      for (const chat of ["a", "b", "c", "d"]) expect(path.dirname(await agents.chatFolder(chat, "x", new Date(2026, 11, 16)))).toBe(options.folder)
+      for (const chat of ["a", "b", "c", "d", "e", "f"]) expect(path.dirname(await agents.chatFolder(chat, "p1", "x", new Date(2026, 11, 16)))).toBe(options.folder)
       await agents.saved()
     } finally {
       await rm(dir, { recursive: true, force: true })

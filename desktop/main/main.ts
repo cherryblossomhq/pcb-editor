@@ -604,6 +604,8 @@ function handleAgents(handle: Handle, on: On) {
   })
   handle(CHANNELS.agentFolder, (_e, chat: string) => agents.folderOf(String(chat)))
   on(CHANNELS.agentForget, (_e, chat: string, folder: unknown) => agents.forget(String(chat), { folder: folder === true }))
+  handle(CHANNELS.agentProjectFolders, (_e, project: string) => agents.projectFolders(String(project)))
+  on(CHANNELS.agentForgetProject, (_e, project: string, folders: unknown) => agents.forgetProject(String(project), { folders: folders === true }))
 }
 
 /** The agents' stdio bridge, for an agent that only starts local MCP commands. */

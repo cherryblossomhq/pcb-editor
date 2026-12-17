@@ -172,7 +172,7 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, acc
   let stopReason: string | null = null
   try {
     await source.run(
-      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), ...(access && { access }), chat, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
+      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), ...(access && { access }), chat, project: projectId, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
       {
         signal,
         callTool,

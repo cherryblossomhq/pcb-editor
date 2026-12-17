@@ -15,12 +15,13 @@ import type { AgentDriver } from "./types"
 // asked (`io.callTool`) and run there; its events and its questions to the user (`io.ask`) go back
 // the same way. Each chat works in a folder of its own that the user can find and open, in
 // `~/.cherryblossom/chats`, named for the day and the first message an agent got in it
-// ("2026-12-16-a-blinky-board-1f3a9c2e") and made then (`folders.json`). Agents work there as
+// ("2026-12-16-a-blinky-board-1f3a9c2e") and made then (`folders.json`, with the chat's project). Agents work there as
 // freely as the user picked (`AgentAccess`): each driver sets that with the agent's own permission
 // modes, and on full access the app allows whatever it would still ask. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
 // chat forgets them; its folder goes to the Trash if the user says so when deleting the chat (an
-// empty one simply goes), and otherwise stays, with what the agents made in it. An agent that names its
+// empty one simply goes), and otherwise stays, with what the agents made in it. Deleting a project
+// forgets its chats the same way. An agent that names its
 // models only in a session (the Agent Client Protocol's) has them kept from its last one
 // (`models.json`), for the picker.
 
@@ -79,12 +80,27 @@ function shown(file: string) {
 /** A name kept for a chat's folder, which is only ever a folder right in the agents' one. */
 const isFolderName = (name: unknown): name is string => typeof name === "string" && !!name && name === path.basename(name) && name !== "." && name !== ".."
 
+/** A chat's folder as kept (`folders.json`): its name, and the project the chat is on. */
+interface KeptFolder {
+  name: string
+  project?: string
+}
+
+/** A kept folder as read back: a name alone, as first kept, or with its project; null for anything else. */
+function keptFolder(value: unknown): KeptFolder | null {
+  if (isFolderName(value)) return { name: value }
+  const kept = value as Partial<KeptFolder> | null
+  if (!kept || typeof kept !== "object" || !isFolderName(kept.name)) return null
+  return typeof kept.project === "string" && kept.project ? { name: kept.name, project: kept.project } : { name: kept.name }
+}
+
 /** The request as the page sent it, or why it can't run. */
 export function checkRequest(value: unknown): AgentRequest | string {
   const r = value as Partial<AgentRequest> | null
   if (!r || typeof r !== "object") return "No request."
   if (typeof r.agent !== "string" || !DRIVERS.some((d) => d.id === r.agent)) return "Unknown agent."
   if (typeof r.chat !== "string" || !r.chat) return "No chat."
+  if (typeof r.project !== "string" || !r.project) return "No project."
   if (r.model !== undefined && typeof r.model !== "string") return "Bad model."
   if (r.effort !== undefined && typeof r.effort !== "string") return "Bad effort."
   if (r.fast !== undefined && typeof r.fast !== "boolean") return "Bad fast mode."
@@ -106,7 +122,7 @@ export class AgentManager {
   private turns = new Map<string, AbortController>()
   private sessions: Sessions
   /** Each chat's folder in the agents' one, by chat. */
-  private folders: Record<string, string>
+  private folders: Record<string, KeptFolder>
   /** Chats whose folder is being made, so a second request waits for the same one. */
   private making = new Map<string, Promise<string>>()
   /** Models agents reported in their sessions, by agent. */
@@ -124,7 +140,12 @@ export class AgentManager {
     this.root = path.join(options.userData, "agents")
     mkdirSync(this.root, { recursive: true })
     this.sessions = this.readJson<Sessions>("sessions.json")
-    this.folders = Object.fromEntries(Object.entries(this.readJson<Record<string, unknown>>("folders.json")).filter((entry): entry is [string, string] => isFolderName(entry[1])))
+    this.folders = Object.fromEntries(
+      Object.entries(this.readJson<Record<string, unknown>>("folders.json")).flatMap(([chat, value]) => {
+        const kept = keptFolder(value)
+        return kept ? [[chat, kept]] : []
+      }),
+    )
     this.learned = this.readJson<Record<string, AgentModel[]>>("models.json")
   }
 
@@ -186,12 +207,18 @@ export class AgentManager {
 
   /**
    * The chat's own folder, made the first time an agent works in it and named after `text`, the
-   * message it got then. Made again, with the same name, if the user moved it away.
+   * message it got then, and kept with the chat's `project`. Made again, with the same name, if the
+   * user moved it away.
    */
-  async chatFolder(chat: string, text: string, now = new Date()): Promise<string> {
+  async chatFolder(chat: string, project: string, text: string, now = new Date()): Promise<string> {
     const kept = this.folders[chat]
     if (kept) {
-      const folder = path.join(this.options.folder, kept)
+      // Kept before chats were kept with their project.
+      if (kept.project !== project) {
+        kept.project = project
+        this.saveJson("folders.json", this.folders)
+      }
+      const folder = path.join(this.options.folder, kept.name)
       await mkdir(folder, { recursive: true })
       return folder
     }
@@ -209,7 +236,7 @@ export class AgentManager {
           if ((error as NodeJS.ErrnoException).code === "EEXIST") continue
           throw error
         }
-        this.folders[chat] = candidate
+        this.folders[chat] = { name: candidate, project }
         this.saveJson("folders.json", this.folders)
         return path.join(this.options.folder, candidate)
       }
@@ -266,7 +293,7 @@ export class AgentManager {
       if (!command) return io.emit({ type: "error", message: `${driver.name} isn't installed on this computer, or isn't on your PATH. Install it, then look again.` })
       const files = path.join(this.root, "chats", folder(request.chat), driver.id)
       await mkdir(files, { recursive: true })
-      const cwd = await this.chatFolder(request.chat, request.content.find((c) => c.type === "text")?.text ?? "")
+      const cwd = await this.chatFolder(request.chat, request.project, request.content.find((c) => c.type === "text")?.text ?? "")
       const opened = await this.bridge.open({
         tools: () => request.tools,
         call: (name, args, callSignal) => {
@@ -315,11 +342,28 @@ export class AgentManager {
 
   /** The chat's own folder, when agents worked in one and it is still there. */
   async folderOf(chat: string): Promise<ChatFolder | null> {
-    const name = this.folders[chat]
-    if (!name) return null
-    const folder = path.join(this.options.folder, name)
+    const kept = this.folders[chat]
+    if (!kept) return null
+    const folder = path.join(this.options.folder, kept.name)
     const items = await contents(folder)
     return items && { path: shown(folder), items: items.length }
+  }
+
+  /** The chats on a project that agents worked in. */
+  private chatsOf(project: string) {
+    return Object.keys(this.folders).filter((chat) => this.folders[chat].project === project)
+  }
+
+  /** The folders of a project's chats that agents left something in. */
+  async projectFolders(project: string): Promise<ChatFolder[]> {
+    const found = await Promise.all(this.chatsOf(project).map((chat) => this.folderOf(chat)))
+    return found.filter((folder): folder is ChatFolder => !!folder && folder.items > 0)
+  }
+
+  /** A project was deleted: each of its chats is forgotten, their folders going to the Trash when `folders` (`forget`). */
+  forgetProject(project: string, options: { folders?: boolean } = {}) {
+    if (typeof project !== "string" || !project) return
+    for (const chat of this.chatsOf(project)) this.forget(chat, { folder: !!options.folders })
   }
 
   /**
@@ -337,7 +381,7 @@ export class AgentManager {
     if (kept) {
       delete this.folders[chat]
       this.saveJson("folders.json", this.folders)
-      this.clearing = this.clearing.then(() => this.clearFolder(path.join(this.options.folder, kept), !!options.folder))
+      this.clearing = this.clearing.then(() => this.clearFolder(path.join(this.options.folder, kept.name), !!options.folder))
     }
     void rm(path.join(this.root, "chats", folder(chat)), { recursive: true, force: true })
   }

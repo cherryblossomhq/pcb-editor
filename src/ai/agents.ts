@@ -98,6 +98,8 @@ export interface AgentRequest {
   access?: AgentAccess
   /** The chat (`store/chats.ts`): the agent's own session for it carries on, so it remembers what was said. */
   chat: string
+  /** The project the chat is on: its chats are forgotten with it (`AgentSource.forgetProject`). */
+  project: string
   /** The user's message, and what they attached. */
   content: AgentContent[]
   /** Who the agent is here and how it works, added to the agent's own instructions. */
@@ -161,6 +163,10 @@ export interface AgentSource {
    * (`folder`); an empty one simply goes.
    */
   forget?(chat: string, options?: { folder?: boolean }): void
+  /** The folders of a project's chats that agents left something in. */
+  projectFolders?(project: string): Promise<ChatFolder[]>
+  /** A project was deleted: each of its chats is forgotten as `forget` does, their folders going to the Trash when `folders`. */
+  forgetProject?(project: string, options?: { folders?: boolean }): void
 }
 
 /** The choice that is Sakura on Cherry Blossom's managed AI, beside the user's agents (`Settings.agent`). */

@@ -103,6 +103,10 @@ export interface DesktopAgents {
   folder(chat: string): Promise<ChatFolder | null>
   /** A chat was deleted: forget its sessions with the agents, and move its folder to the Trash when `folder` (an empty one goes anyway). */
   forget(chat: string, folder: boolean): void
+  /** The folders of a project's chats that agents left something in. */
+  projectFolders(project: string): Promise<ChatFolder[]>
+  /** A project was deleted: forget its chats as `forget` does, their folders going to the Trash when `folders`. */
+  forgetProject(project: string, folders: boolean): void
 }
 
 /** Who is signed in to Cherry Blossom in the app, for Sakura (`main/account.ts`). */
@@ -209,6 +213,8 @@ export const CHANNELS = {
   agentStop: "agents:stop",
   agentForget: "agents:forget",
   agentFolder: "agents:folder",
+  agentProjectFolders: "agents:project-folders",
+  agentForgetProject: "agents:forget-project",
   agentEvent: "agents:event",
   agentToolCall: "agents:tool-call",
   agentToolCancel: "agents:tool-cancel",

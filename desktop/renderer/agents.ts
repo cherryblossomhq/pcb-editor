@@ -64,5 +64,7 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
     },
     chatFolder: (chat) => api.folder(chat),
     forget: (chat, options) => api.forget(chat, !!options?.folder),
+    projectFolders: (project) => api.projectFolders(project),
+    forgetProject: (project, options) => api.forgetProject(project, !!options?.folders),
   }
 }

@@ -83,7 +83,7 @@ describe("a request to an agent", () => {
     expect(answers[1]).toBe("Error: There is no tool no_such_tool here.")
 
     const [request] = requests
-    expect(request).toMatchObject({ agent: "claude-code", model: "sonnet", effort: "high", fast: false, access: "full", chat: "chat-1", content: [{ type: "text", text: "add an LED" }] })
+    expect(request).toMatchObject({ agent: "claude-code", model: "sonnet", effort: "high", fast: false, access: "full", chat: "chat-1", project: api().project!.id, content: [{ type: "text", text: "add an LED" }] })
     expect(request.instructions).toMatch(/^You are working inside Cherry Blossom/)
     expect(request.instructions).toMatch(/no supplier lookup/)
     expect(request.tools.map((t) => t.name)).toEqual(agentTools().map((t) => t.name))

@@ -99,6 +99,8 @@ const api: DesktopApi = {
     stop: (turn) => ipcRenderer.send(CHANNELS.agentStop, turn),
     folder: (chat) => ipcRenderer.invoke(CHANNELS.agentFolder, chat),
     forget: (chat, folder) => ipcRenderer.send(CHANNELS.agentForget, chat, folder),
+    projectFolders: (project) => ipcRenderer.invoke(CHANNELS.agentProjectFolders, project),
+    forgetProject: (project, folders) => ipcRenderer.send(CHANNELS.agentForgetProject, project, folders),
   },
   account: {
     state: () => ipcRenderer.invoke(CHANNELS.accountState),
