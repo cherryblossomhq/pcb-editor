@@ -36,7 +36,7 @@ import { CleanupButton } from "./CleanupButton"
 import { groundNetName, pourGroundEverywhere, removeWholeBoardPours, startSplitPlane, stitchNet } from "./copperActions"
 import { CopperLayerList } from "./CopperLayerList"
 import { zoneWords } from "./cutoutActions"
-import { MeanderIcon, TuneOptions } from "./TuneOptions"
+import { TuneOptions } from "./TuneOptions"
 import { AT_LEFT, AT_RIGHT } from "../ui/canvasInset"
 import { ROUTE_MODE_HINT, ROUTE_MODE_LABEL, ROUTE_MODES, type RouteMode } from "../model/shove/modes"
 
@@ -688,9 +688,6 @@ export function PcbToolbar() {
           </IconButton>
           <IconButton label="Place via" shortcut="V" disabled={viewer} active={tool === "via"} onClick={() => setTool("via")}>
             <CircleDot size={16} />
-          </IconButton>
-          <IconButton label="Tune length" hint="Click a straight piece of a track: meanders until its net is the length its class asks, or the target given" disabled={viewer} active={tool === "tune"} onClick={() => setTool("tune")}>
-            <MeanderIcon />
           </IconButton>
           <ToolGroup label="Zone tools" active={tool} onPick={setTool} disabled={viewer} tools={PCB_ZONE_TOOLS} />
           <span className="mx-1 h-5 w-px bg-line" />
