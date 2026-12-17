@@ -2123,6 +2123,14 @@ export interface NetClass {
   diffPairGap?: number
   /** #436: the most of a differential pair's track that may run apart from the other (its uncoupled length, mm); absent: no limit. Checked by DRC. */
   diffPairMaxUncoupled?: number
+  /**
+   * #433: the shortest and longest a net of the class may be, in mm of routed length (tracks, vias through the stackup and the length inside the pads'
+   * packages, `model/netLengths.ts`), and how far apart its nets may be (`matchTolerance`: every routed net within that of the class's longest, KiCad's
+   * skew). Checked by Checks (`model/lengthTargets.ts`) and what the tune tool aims for. Absent: no target.
+   */
+  minLength?: number
+  maxLength?: number
+  matchTolerance?: number
   /** Nets in the class, by name, as the schematic names them. */
   nets: string[]
   /** Wildcard patterns (`*` and `?`, or a regular expression) that also put a net in the class, as KiCad's net class patterns do. */

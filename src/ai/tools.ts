@@ -24,7 +24,8 @@ import { clearanceRuleRows, copperRows, pcbToolLabel, pcbToolSpecs } from "./pcb
 import { batchCall, batchOutcome, MAX_BATCH, withBatch, type Batch } from "./batch"
 import { dimensionsReport, drawingsReport, groupsReport, imagesReport, textsReport } from "./shapeReport"
 import { padMachining, protectionWords, viaProtection } from "../model/machining"
-import { padDieTimes, tuningPatterns } from "../model/netLengths"
+import { netLengths, padDieTimes, tuningPatterns } from "../model/netLengths"
+import { lengthStatuses, standingWords, targetWords } from "../model/lengthTargets"
 import { stageGaps } from "../model/powerStage"
 import { projectPartDefs } from "../model/customParts"
 import { findPart } from "../model/library"
@@ -375,6 +376,8 @@ const getDesign: ToolSpec = {
     const conn = getConnectivity(project)
     const refOf = new Map(project.components.map((c) => [c.id, c.ref]))
     const pcb = getPcbAnalysis(project)
+    const lengths = new Map(netLengths(project, conn, pcb.traceNet, pcb.viaNet).map((l) => [l.net, l]))
+    const targets = lengthStatuses(project, conn, lengths)
     // A power or ground symbol is a drawing of a net, not a part on the board: counting it as a
     // component made one 19-part board read as 24, 45 and 47 components as symbols were drawn.
     const isSymbol = (c: ComponentInstance) => !!findPart(c.partId)?.powerNet
@@ -437,7 +440,16 @@ const getDesign: ToolSpec = {
         // Read for some parts, a net like GND lists their pins and counts the rest: its dozens of pins were most of a scoped answer.
         const mine = picked ? n.pins.filter((p) => picked!.has(p.componentId)) : n.pins
         const others = n.pins.length - mine.length
-        return { name: n.name, pins: mine.map((p) => `${refOf.get(p.componentId)}.${p.pin}`), ...(picked && others ? { other_pins: others } : {}) }
+        // #433: a routed net's length (tracks, vias and what its pads' packages add), and how it misses its class's length target when it does.
+        const length = lengths.get(n.name)
+        const status = targets.get(n.name)
+        return {
+          name: n.name,
+          pins: mine.map((p) => `${refOf.get(p.componentId)}.${p.pin}`),
+          ...(picked && others ? { other_pins: others } : {}),
+          ...(length && length.tracks > 0 ? { length_mm: round(length.total, 2) } : {}),
+          ...(status?.problem ? { length_off: `${standingWords(status)}: ${status.rule.cls} wants ${targetWords(status)}` } : {}),
+        }
       })
     const erc = splitIgnored(getErc(project), project.ignoredChecks)
     const frames = new Map(blockFrames(project).map((f) => [f.id, f.box]))
@@ -2142,6 +2154,9 @@ function netClassSummary(r: DesignRules) {
       ...(c.diffPairWidth !== undefined ? { diff_pair_width: c.diffPairWidth } : {}),
       ...(c.diffPairGap !== undefined ? { diff_pair_gap: c.diffPairGap } : {}),
       ...(c.diffPairMaxUncoupled !== undefined ? { max_uncoupled: c.diffPairMaxUncoupled } : {}),
+      ...(c.minLength !== undefined ? { min_length: c.minLength } : {}),
+      ...(c.maxLength !== undefined ? { max_length: c.maxLength } : {}),
+      ...(c.matchTolerance !== undefined ? { match_tolerance: c.matchTolerance } : {}),
       nets: c.nets.length > CLASS_NETS_SHOWN ? [...c.nets.slice(0, CLASS_NETS_SHOWN), `... ${c.nets.length - CLASS_NETS_SHOWN} more`] : c.nets,
       ...(c.patterns?.length ? { patterns: c.patterns } : {}),
     }))

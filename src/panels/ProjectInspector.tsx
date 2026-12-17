@@ -42,6 +42,7 @@ import { boardFab, rulesMatchFab } from "../model/fabs"
 import { VariantsSection } from "./VariantPanels"
 import { ViaProtectRules } from "./MachiningPanels"
 import { NetChainsSection } from "./GeneratorPanels"
+import { NetLengthCell, useBoardLengths } from "./LengthPanels"
 import { PlanesManager } from "./CopperSection"
 import { ProjectPages } from "./ProjectPages"
 import { TeardropsSection } from "./TeardropsSection"
@@ -747,13 +748,39 @@ function NetsSection({ project }: { project: Project }) {
   // #434: each net's colour on the board, and a switch for its ratsnest beside it.
   const looks = netLooks(project.rules)
   const hidden = looks.any ? nets.filter((n) => !looks.ratsnestShown(n.name)).length : 0
+  // #433: each net's routed length, and against its class's length target; sortable by it.
+  const lengths = useBoardLengths(project)
+  const [byLength, setByLength] = useState(false)
+  const lengthOf = (name: string) => lengths?.lengths.get(name)?.total
+  const withLengths = !!lengths && nets.some((n) => lengthOf(n.name) !== undefined)
+  const listed = withLengths && byLength ? [...nets].sort((a, b) => (lengthOf(b.name) ?? -1) - (lengthOf(a.name) ?? -1)) : nets
   return (
-    <Section title="Nets" id="nets" action={nets.length > 0 && <span className="text-[12px] text-ink-3">{nets.length}</span>}>
+    <Section
+      title="Nets"
+      id="nets"
+      action={nets.length > 0 && <span className="text-[12px] text-ink-3">{nets.length}</span>}
+      toolbar={
+        withLengths && (
+          <div className="flex items-center gap-2 text-[12px] text-ink-2">
+            Sort by
+            <Segmented
+              size="sm"
+              value={byLength ? "length" : "name"}
+              onChange={(v) => setByLength(v === "length")}
+              options={[
+                { value: "name", label: "Name" },
+                { value: "length", label: "Length", title: "Longest first: tracks, vias and what the pads' packages add" },
+              ]}
+            />
+          </div>
+        )
+      }
+    >
       {nets.length === 0 ? (
         <p className="text-[12.5px] text-ink-2">Wire pins together in the schematic to create nets.</p>
       ) : (
-        <ul className="-mx-1.5 max-h-[280px] overflow-y-auto scroll-thin">
-          {nets.map((n) => {
+        <ul className="-mx-1.5 max-h-[280px] overflow-y-auto scroll-thin" aria-label="Nets">
+          {listed.map((n) => {
             const color = looks.colorOf(n.name)
             const shown = looks.ratsnestShown(n.name)
             // A net its class hides is shown again from the class (or from the net's own fields, once picked).
@@ -771,6 +798,7 @@ function NetsSection({ project }: { project: Project }) {
                   <span className="flex shrink-0 items-center gap-2 text-ink-3">
                     {hasNetClasses(project.rules) && classIndex(project.rules).classOf(n.name) && <span className="text-[11.5px]">{classNameOf(project.rules, n.name)}</span>}
                     {project.rules.netWidths?.[n.name] !== undefined && <span className="mono">{formatLength(project.rules.netWidths[n.name], unit, true)}</span>}
+                    {withLengths && <NetLengthCell length={lengthOf(n.name)} status={lengths!.statuses.get(n.name)} />}
                     {n.pins.length}
                   </span>
                 </button>

@@ -91,6 +91,10 @@ import { addZone, deleteZoneCorner, insertZoneCorner, makeZone, moveZone, moveZo
 import { OtherZoneFills, ZoneOutlines, ZonePreview } from "./ZoneDraw"
 import { nonCopperFills } from "../../model/nonCopperFill"
 import { closesPolygon, cornerAt, holesAt, KEEPOUT_TOOL_KEY, midpointAt, parseZoneHoleSelectionId, PLACEMENT_TOOL_KEY, selectedZoneHoles, selectedZoneIds, zoneHoleRings, zoneHoleSelectionId, zonesAt, zoneSelectionId, ZONE_TOOL_KEY } from "./zoneEditing"
+import { boardLengths, standingWords, targetWords } from "./lengthReadout"
+import { tuneAt, useTune } from "./tuneTool"
+import { trackLength } from "../../model/netLengths"
+import type { SchematicConnectivity } from "../../model/connectivity"
 import { defaultPlacement } from "../../model/placementAreas"
 import { Tooltip } from "../../ui/Tooltip"
 import { hasTextSelection, screenBox, toScreen, toWorld, Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
@@ -259,6 +263,12 @@ export function hitsUnder(p: Project, at: Vec2, tol: number, layer: CopperLayer,
   }
   for (const c of owners) add({ type: "component", id: c }, `c:${c}`)
   return out
+}
+
+/** #433: the track the tune tool acts on under the pointer: the first track there, on any layer, the active one first (pours and silkscreen do not hide it). */
+function tuneTrackAt(p: Project, at: Vec2, tol: number, layer: CopperLayer, items: CopperItem[]): Extract<Hit, { type: "trace" }> | null {
+  for (const h of hitsAt(p, at, tol, layer, items, [], { copper: true })) if (h.type === "trace") return h
+  return null
 }
 
 /** Everything under the pointer, in the order a click picks it: what is drawn on top first. A thing may come more than once. */
@@ -581,6 +591,18 @@ export function PcbEditor() {
     // A tool that draws at the pointer starts where the pointer is, not where the last such tool left it.
     setCursor(cursorRef.current)
   }, [tool])
+
+  // What the tune tool said last: for a few seconds, and not past the tool. Its last pattern goes with it too: a setting changed the next time the tool
+  // is picked is for the next click, not a pattern made before.
+  const tuneSaid = useTune((s) => s.said)
+  useEffect(() => {
+    if (tool !== "tune" && (useTune.getState().said || useTune.getState().last)) useTune.setState({ said: null, last: null })
+  }, [tool])
+  useEffect(() => {
+    if (!tuneSaid) return
+    const timer = setTimeout(() => useTune.setState({ said: null }), 6000)
+    return () => clearTimeout(timer)
+  }, [tuneSaid])
 
   const drawStyle = () => ({ layer: drawLayer, width: drawWidth ?? defaultDrawWidth(drawLayer) })
 
@@ -1046,6 +1068,15 @@ export function PcbEditor() {
       return
     }
 
+    if (tool === "tune") {
+      // #433: meanders on the straight piece clicked, until its net is the length it should be (one edit); a pattern clicked is drawn again. A track
+      // over a pad (its end) is still the track.
+      const track = tuneTrackAt(p, e.world, tol(), activeLayerNow(), getLiveAnalysis(p).items)
+      if (!track) useTune.setState({ said: "Click a straight piece of a track to tune its net's length" })
+      else tuneAt(track.id, track.seg, track.point)
+      return
+    }
+
     if (tool === "route") {
       let netId: string | null = null
       let startLayer = activeLayerNow()
@@ -1416,7 +1447,8 @@ export function PcbEditor() {
         setHover(null)
         return
       }
-      const h = hitTest(project, e.world, tol(), layer, pcb.items, pcb.zoneFills)
+      // The tune tool points at the track its click would tune (`tuneTrackAt`): a pour over it, or its being on another layer, does not hide it.
+      const h = uiApi().pcbTool === "tune" ? tuneTrackAt(project, e.world, tol(), layer, pcb.items) : hitTest(project, e.world, tol(), layer, pcb.items, pcb.zoneFills)
       setHover((prev) => (hitSelectionId(prev) === hitSelectionId(h) && prev?.type === h?.type ? prev : h))
     }
   }
@@ -1846,7 +1878,7 @@ export function PcbEditor() {
     return { a: t.points[hover.seg], b: t.points[hover.seg + 1] }
   })()
   const r = Math.min(project.board.cornerRadius, project.board.width / 2, project.board.height / 2)
-  const cursorCss = tool === "route" || mode.kind === "route" || isDrawTool(tool) || tool === "text" || tool === "dimension" || tool === "zone" || tool === "keepout" || tool === "placement" ? "crosshair" : tool === "via" ? "cell" : hover?.type === "boardHandle" ? (flipped ? "nesw-resize" : "nwse-resize") : mode.kind === "vertexDrag" ? "move" : hoveredSegment ? acrossCursor(hoveredSegment.a, hoveredSegment.b, flipped) : "default"
+  const cursorCss = tool === "route" || tool === "tune" || mode.kind === "route" || isDrawTool(tool) || tool === "text" || tool === "dimension" || tool === "zone" || tool === "keepout" || tool === "placement" ? "crosshair" : tool === "via" ? "cell" : hover?.type === "boardHandle" ? (flipped ? "nesw-resize" : "nwse-resize") : mode.kind === "vertexDrag" ? "move" : hoveredSegment ? acrossCursor(hoveredSegment.a, hoveredSegment.b, flipped) : "default"
   // What the render below draws from, made again only when what it depends on changes: hovering or selecting draws the editor again, and on a
   // board of 1,566 parts each of these went through thousands of things every time.
   const placed = useMemo(() => resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c)), [project])
@@ -1924,6 +1956,8 @@ export function PcbEditor() {
   // #436: a pair's two traces as the route would put them down now, and the skew they leave.
   const pairShown = mode.kind === "route" && mode.pair ? ((head as PairHead | null)?.pair ?? pairTraces(pairSpecOf(mode.pair, mode.layer, mode.points), mode.points.slice(-1))) : null
   const skew = mode.kind === "route" && mode.pair && pairShown ? pairSkew(mode.pair, pairShown) : null
+  // #433: the net's length as the route stands, live: the net as the route began, what it has put down, and the piece to the pointer.
+  const routeLength = mode.kind === "route" && mode.netId ? liveRouteLength(projectApi().transientBase ?? project, netName(mode.netId), routeRef.current?.pieces ?? [], [...mode.points, ...(head ? head.path : cursor ? routePreview(mode, cursor) : []).slice(1)]) : null
   // Drawings on screen, by what they are drawn as: copper in its layer's group, silkscreen with the part silk, the rest muted.
   const vis: ShapeVisibility = useMemo(() => ({ hidden: hiddenShapeLayers, layers }), [hiddenShapeLayers, layers])
   const shown = useMemo(() => visibleShapes(worldShapes(project), vis), [project, vis])
@@ -2720,6 +2754,7 @@ export function PcbEditor() {
             ["V", `via to ${layerLabel(project.board, uiApi().viaTo && uiApi().viaTo !== mode.layer ? uiApi().viaTo! : nextCopperLayer(project, mode.layer, mode.layer === "bottom" ? -1 : 1)).toLowerCase()}`],
             ["A", mode.arc ? "straight track" : "arc track"],
             ["W", `width ${formatLength(routeWidth, unit, true)}`],
+            ...(routeLength ? [["Length", routeLength] as [string, string]] : []),
             ["/", "flip bend"],
             ["Esc", "finish and exit"],
           ]}
@@ -2734,6 +2769,8 @@ export function PcbEditor() {
         <CanvasHint dark items={[[isDrawTool(tool) ? "Not drawn" : "Note", note]]} />
       ) : info ? (
         <CanvasHint dark items={[["Outline", info]]} />
+      ) : tool === "tune" ? (
+        <CanvasHint dark wrap items={tuneHint(project, sch, pcb, hover?.type === "trace" ? netName(activeNet) : null, tuneSaid)} />
       ) : tool === "slot" ? (
         <CanvasHint dark items={[["Click", mode.kind === "slot" ? "the other end of the slot" : "one end of the slot"], ["Esc", "cancel"]]} />
       ) : tool === "zone" || tool === "keepout" || tool === "placement" ? (
@@ -2778,6 +2815,34 @@ function drawHint(tool: DrawTool, clicks: number): [string, string][] {
 }
 
 const netNameOf = (p: Project, netId: string | null) => (netId ? (getConnectivity(p).nets.find((n) => n.id === netId)?.name ?? null) : null)
+
+const mmText = (n: number) => `${Number(n.toFixed(2))} mm`
+
+/** The tune tool's hint line: what the last tuning said, else the net under the pointer against its target. */
+function tuneHint(p: Project, conn: SchematicConnectivity, a: PcbAnalysis, net: string | null, said: string | null): [string, string][] {
+  if (said) return [["Tune", said]]
+  if (!net) return [["Click", "a straight piece of a track: meanders until its net is its target length"]]
+  const { lengths, statuses } = boardLengths(p, conn, a)
+  const s = statuses.get(net)
+  const l = lengths.get(net)?.total ?? 0
+  // To the micrometre, as the Nets page, the Inspector and Checks give it.
+  const length = `${Number(l.toFixed(3))} mm`
+  return [[net, s ? `${length}: ${standingWords(s)}, target ${targetWords(s)}` : `${length}, no length target in its class`]]
+}
+
+/** A net's length while a route of it is drawn: the net on the board the route began on, the route's pieces put down, and its corners to the pointer. */
+function liveRouteLength(base: Project, net: string | null, pieces: readonly { traces: readonly Trace[] }[], path: readonly Vec2[]): string | null {
+  if (!net) return null
+  const a = getLiveAnalysis(base)
+  if (a.opening) return null
+  const { lengths, statuses } = boardLengths(base, getConnectivity(base), a)
+  let l = lengths.get(net)?.total ?? 0
+  for (const pc of pieces) for (const t of pc.traces) l += trackLength(t)
+  for (let i = 1; i < path.length; i++) l += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)
+  const target = statuses.get(net)?.target
+  // Short: the hint line already holds the route's keys, and the net is the one being routed.
+  return target ? `${Number(l.toFixed(2))} of ${mmText(target)}` : mmText(l)
+}
 
 const inView = (view: Box | null, p: Vec2, margin: number) =>
   !view || (p.x >= view.minX - margin && p.x <= view.maxX + margin && p.y >= view.minY - margin && p.y <= view.maxY + margin)

@@ -56,6 +56,7 @@ import { MountingHolesInspector, ProjectInspector } from "./ProjectInspector"
 import { ComponentVariantsSection } from "./VariantPanels"
 import { DrawingInspector as BoardDrawingInspector, PartDrawingsSection } from "./ShapePanels"
 import { DimensionInspector, GroupSection, ImageInspector } from "./BoardObjectPanels"
+import { selectedGroups } from "../editor/pcb/groupActions"
 import { PartTextsSection, TextInspector } from "./TextPanels"
 import { removeBoardTexts, removePartText } from "../model/textOps"
 import { parseTextId, worldTexts } from "../model/texts"
@@ -345,6 +346,8 @@ function TraceInspector({ trace: t, net, project }: { trace: Trace; net: string;
         <Select value={t.layer} options={stack.map((l) => ({ value: l, label: `${layerLabel(project.board, l)} copper` }))} onValueChange={(v) => setTrace(t.id, { layer: v as CopperLayer })} />
       </Field>
       {t.net && <ForgetNet project={project} from={{ trace: t.id }} />}
+      {/* A group of one track (a tuning pattern of 45° corners is one track): its block (name, Tune again, Remove meanders, Take apart) is here. */}
+      {selectedGroups(project, [`t:${t.id}`]).length > 0 && <GroupSection project={project} />}
     </Section>
   )
 }

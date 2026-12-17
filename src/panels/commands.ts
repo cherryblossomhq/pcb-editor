@@ -146,6 +146,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     pcbTool("select", "Select and move", "S", ["pointer", "pick"]),
     pcbTool("route", "Route trace", "W", ["track", "wire", "copper"]),
     pcbTool("via", "Place via", "V", ["hole", "layer change"]),
+    pcbTool("tune", "Tune length", undefined, ["meander", "trombone", "serpentine", "length matching", "skew"]),
     pcbTool("zone", "Draw copper zone", ZONE_TOOL_KEY, ["pour", "polygon", "plane", "fill", "area"]),
     pcbTool("keepout", "Draw keepout", KEEPOUT_TOOL_KEY, ["rule area", "no copper", "restrict"]),
     pcbTool("placement", "Draw placement area", PLACEMENT_TOOL_KEY, ["room", "rule area", "sheet"]),

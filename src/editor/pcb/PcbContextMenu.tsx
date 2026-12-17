@@ -75,6 +75,8 @@ import {
   setPcbGrid,
 } from "./pcbActions"
 import { KEEPOUT_TOOL_KEY, ZONE_TOOL_KEY } from "./zoneEditing"
+import { MeanderIcon } from "../../panels/TuneOptions"
+import { tuneNetNow } from "./tuneTool"
 
 // The PCB canvas's right-click menu: what can be done with what is under the pointer, each row doing what its key or toolbar button does.
 
@@ -315,6 +317,15 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
               const copper = netCopper(project, env.pcb, net)
               if (copper) uiApi().select([...copper.traces.map((t) => `t:${t.id}`), ...copper.vias.map((v) => `v:${v.id}`)])
             }),
+            // #433: the net's meanders to its class's length target (or the tune tool's), and the tune tool to go on with.
+            ...(name && !viewer && target.what === "track"
+              ? [
+                  item("Tune length", <MeanderIcon size={ICON} />, () => {
+                    tuneNetNow(name)
+                    uiApi().setPcbTool("tune")
+                  }),
+                ]
+              : []),
             ...netLookItems(project, name, viewer),
           ]
         : []),

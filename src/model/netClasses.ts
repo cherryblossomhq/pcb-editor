@@ -404,6 +404,23 @@ export function setDefaultClassField(rules: DesignRules, field: "microViaDiamete
   return Object.keys(next).length ? { ...others, defaultClass: next } : others
 }
 
+/** #433: a class's length targets (`NetClass.minLength`, `maxLength`, `matchTolerance`). */
+export const LENGTH_FIELDS = ["minLength", "maxLength", "matchTolerance"] as const
+export type LengthField = (typeof LENGTH_FIELDS)[number]
+
+/** Set or clear (`undefined`) one of a class's length targets. A length that is not a positive number, or a tolerance below 0, changes nothing. */
+export function setClassLength(rules: DesignRules, name: string, field: LengthField, value: number | undefined): DesignRules {
+  if (value !== undefined && !(field === "matchTolerance" ? clean(value) && value >= 0 : positive(value))) return rules
+  return withClasses(
+    rules,
+    (rules.netClasses ?? []).map((c) => {
+      if (c.name !== name) return c
+      const { [field]: _gone, implicit: _made, ...rest } = c
+      return value === undefined ? rest : { ...rest, [field]: value }
+    }),
+  )
+}
+
 /** Patterns from the one line the Inspector shows: separated by commas, except where a comma is inside brackets, braces or parentheses of a regular expression (`[0-9]{1,3}`). */
 export function splitPatterns(text: string): string[] {
   const out: string[] = []
@@ -573,6 +590,8 @@ export function normalizeNetClasses(raw: unknown): NetClass[] {
     if (typeof c.description === "string" && c.description) cls.description = c.description
     if (clean(c.clearance) && c.clearance >= 0) cls.clearance = c.clearance
     for (const f of ["traceWidth", "viaDiameter", "viaDrill", "microViaDiameter", "microViaDrill", "diffPairWidth", "diffPairGap", "diffPairMaxUncoupled"] as const) if (positive(c[f])) cls[f] = c[f]
+    // #433: length targets (a match tolerance of 0 asks for the same length to the micrometre)
+    for (const f of LENGTH_FIELDS) if (f === "matchTolerance" ? clean(c[f]) && c[f] >= 0 : positive(c[f])) cls[f] = c[f]
     const patterns = Array.isArray(c.patterns) ? [...new Set(c.patterns.filter((p): p is string => typeof p === "string" && p !== ""))] : []
     if (patterns.length) cls.patterns = patterns
     // S8: the nets a directive label puts in the class, and whether a label alone makes the class.

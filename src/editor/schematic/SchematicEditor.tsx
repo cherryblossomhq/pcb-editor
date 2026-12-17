@@ -1682,16 +1682,17 @@ function SchematicHint({ mode, tool, placing, editing, labelKind }: { mode: Mode
   return <CanvasHint items={items} />
 }
 
-export function CanvasHint({ items, dark = false }: { items: [string, string][]; dark?: boolean }) {
+/** The hint line at the canvas's foot. `wrap`: a sentence (what a tool did, which may run long) wraps within a narrow box, clear of the readouts in the corners. */
+export function CanvasHint({ items, dark = false, wrap = false }: { items: [string, string][]; dark?: boolean; wrap?: boolean }) {
   return (
     <div
-      className={`pointer-events-none absolute bottom-3 ${AT_MIDDLE} flex -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 py-1.5 text-[12px] shadow-float ${
+      className={`pointer-events-none absolute bottom-3 ${AT_MIDDLE} flex -translate-x-1/2 items-center gap-3 rounded-[8px] px-3 py-1.5 text-[12px] shadow-float ${wrap ? "w-max max-w-[400px]" : ""} ${
         dark ? "bg-[#2c2140] text-silk" : "bg-surface text-ink-2"
       }`}
     >
       {items.map(([k, label]) => (
-        <span key={k + label} className="flex items-center gap-1.5 whitespace-nowrap">
-          <kbd className={`mono rounded-[4px] px-1.5 text-[11px] ${dark ? "bg-white/10 text-silk" : "bg-chrome text-ink"}`}>{k}</kbd>
+        <span key={k + label} className={`flex gap-1.5 ${wrap ? "items-baseline" : "items-center whitespace-nowrap"}`}>
+          <kbd className={`mono shrink-0 rounded-[4px] px-1.5 text-[11px] ${dark ? "bg-white/10 text-silk" : "bg-chrome text-ink"}`}>{k}</kbd>
           {label}
         </span>
       ))}

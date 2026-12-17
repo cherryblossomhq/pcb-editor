@@ -36,6 +36,7 @@ import { layerText, worldTexts } from "./texts"
 import type { BoardDef, BoardShape, ComponentInstance, CopperLayer, Project, Vec2, Via } from "./types"
 import { lengthFindings } from "./netLengths"
 import { pairFindings, pairGapClearance } from "./pairChecks"
+import { hasLengthTargets, lengthTargetFindings } from "./lengthTargets"
 import { silkOverCopper } from "./silkCheck"
 import { courtyardAllowance } from "./courtyardRules"
 import { holeCuts, padInBoardFrame } from "./machining"
@@ -151,6 +152,7 @@ export interface DrcViolation {
     | "mask-bridge"
     | "floating-copper"
     | "tuning"
+    | "length"
     | "decoupling"
     | "keepout"
     | "placement-area"
@@ -1629,6 +1631,11 @@ export function analyzePcb(
 
   // #436: a differential pair's gap where it runs coupled, and the length it runs apart past its class's limit (`pairChecks.ts`). The gap is the editor's own check.
   if (project.traces.length) for (const f of pairFindings(project, sch.nets, traceNet, { gap: !kicad })) push({ severity: f.kind === "diff-pair-gap" ? "warning" : "error", kind: f.kind, message: f.message, at: f.at, items: f.items })
+  // #433: the length targets of the net classes (shortest, longest, and how close the class's nets match), KiCad's length and skew constraints.
+  if (hasLengthTargets(project.rules)) {
+    const open = new Set([...ratsnest.map((r) => r.netId), ...unfilled])
+    for (const f of lengthTargetFindings(project, sch, traceNet, viaNet, open)) push({ severity: "error", kind: "length", message: f.message, at: f.at, items: f.items })
+  }
 
   // A pour cut in pieces that only traces join (`splitPours`): the editor's own finding, which KiCad has no rule for.
   if (!kicad && zoneFills.length) {

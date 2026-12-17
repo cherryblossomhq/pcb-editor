@@ -12,7 +12,7 @@ export type SchTool = "select" | "wire" | "label" | "block" | "text" | "line" | 
 /** What the label tool places: a net label, a global label or a port (a hierarchical label, which needs a sheet above). */
 export type LabelChoice = "net" | "global" | "port"
 const LABEL_CHOICES: LabelChoice[] = ["net", "global", "port"]
-export type PcbTool = "select" | "route" | "via" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
+export type PcbTool = "select" | "route" | "via" | "tune" | "line" | "arc" | "circle" | "rect" | "polygon" | "text" | "slot" | "dimension" | "zone" | "keepout" | "placement"
 /** The tool panels (Inspect, Parts, Rule checks, Version history), each a tab of the right panel's dock (`store/dock.ts`), opened from Tools, a group's +, I and P, or the clock beside Export. */
 export type ToolPanel = ToolPanelName
 

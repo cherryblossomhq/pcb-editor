@@ -21,10 +21,15 @@ import {
   removeClearanceRule,
   removeNetClass,
   setClassField,
+  setClassLength,
   setClassPatterns,
   setClearanceRule,
   type ClassField,
+  type LengthField,
 } from "../model/netClasses"
+import { hasLengthRule, lengthStatuses, standingWords } from "../model/lengthTargets"
+import { DEFAULT_TUNE_SETTINGS, tuneNet } from "../model/lengthTuning"
+import { netLengths } from "../model/netLengths"
 import { addTrace, addVia, netTraceWidth, resolvePinSpec, updateComponent } from "../model/ops"
 import { pourMissNote } from "../model/pourReach"
 import { copperCount, copperLayers, viaBetween, viaLayers } from "../model/stack"
@@ -861,6 +866,44 @@ const CLASS_SIZES: [string, ClassField, number, number][] = [
   ["max_uncoupled", "diffPairMaxUncoupled", 0, 1000],
 ]
 
+/** #433: the length targets a class sets through the tool (mm): its nets' least and most length, and how close to its longest net they match. */
+const CLASS_LENGTHS: [string, LengthField][] = [
+  ["min_length", "minLength"],
+  ["max_length", "maxLength"],
+  ["match_tolerance", "matchTolerance"],
+]
+
+/** The class's nets' lengths against its targets, and with `tune` its short nets meandered to them (`tuneNet`, one edit with the rest): the board and what to say. */
+function classLengths(project: Project, cls: string, members: string[], tune: boolean): { project: Project; said: string } {
+  const own = project.rules.netClasses?.find((c) => c.name === cls)
+  if (!own || !hasLengthRule(own)) return { project, said: tune ? " The class sets no length (min_length, max_length or match_tolerance), so nothing was tuned." : "" }
+  const read = (q: Project) => {
+    const a = getPcbAnalysis(q)
+    const conn = getConnectivity(q)
+    return { a, conn, statuses: lengthStatuses(q, conn, new Map(netLengths(q, conn, a.traceNet, a.viaNet).map((l) => [l.net, l]))) }
+  }
+  let p = project
+  const tuned: string[] = []
+  if (tune) {
+    const first = read(p).statuses
+    for (const net of members) {
+      const st = first.get(net)
+      if (!st?.length || (st.problem !== "short" && st.problem !== "match")) continue
+      const { a, conn } = read(p)
+      const r = tuneNet({ project: p, conn, items: a.items, traceNet: a.traceNet, viaNet: a.viaNet }, net, DEFAULT_TUNE_SETTINGS)
+      if (r.status !== "none") p = r.project
+      tuned.push(sentence(r.message))
+    }
+    if (!tuned.length) tuned.push("No routed net of the class was short of its target, so nothing was tuned.")
+  }
+  const now = read(p).statuses
+  const rows = members.flatMap((n) => {
+    const x = now.get(n)
+    return x ? [`${x.net} ${x.length ? `${round(x.length.total, 2)} mm` : "not routed"}${x.length && x.problem ? ` (${standingWords(x)})` : ""}`] : []
+  })
+  return { project: p, said: `${tuned.length ? ` Tuned: ${tuned.join(" ")}` : ""}${rows.length ? ` Lengths: ${rows.join(", ")}.` : ""}` }
+}
+
 /** The named nets with pins, and a sentence that points to the near ones for a name that is not one of them. */
 function netNames(project: Project) {
   const named = getConnectivity(project).nets.filter((n) => n.pins.length > 0)
@@ -886,7 +929,7 @@ const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim(
 const setNetClassTool: PcbToolSpec = {
   name: "set_net_class",
   description:
-    "Make, change or remove a net class: nets with their own clearance to every other net, trace width and via size, as KiCad's. Two nets keep the larger of their classes' clearances, so a Mains class at 2.5 mm holds its nets 2.5 mm from the rest while those keep the board's. Routing, pours and checks follow it: clear_routing and route_pcb its nets after a change. A size left out is Default's (the design rules); a width from set_net_width wins. Differential pairs (USB_DP/USB_DN, D+/D-, found by name): diff_pair_width and diff_pair_gap size a pair, its two nets keep the gap not the clearance, and Checks hold it to the gap and to max_uncoupled mm uncoupled. route_pcb routes each net of a pair on its own at diff_pair_width, not side by side.",
+    "Make, change or remove a net class: nets with their own clearance to every other net, trace width and via size, as KiCad's. Two nets keep the larger of their classes' clearances, so a Mains class at 2.5 mm holds its nets 2.5 mm from the rest while those keep the board's. Routing, pours and checks follow it: clear_routing and route_pcb its nets after a change of size. A size left out is Default's (the design rules); a width from set_net_width wins. Differential pairs (USB_DP/USB_DN, D+/D-, found by name): diff_pair_width and diff_pair_gap size a pair, its two nets keep the gap not the clearance, and Checks hold it to the gap and to max_uncoupled mm uncoupled. route_pcb routes each net of a pair on its own at diff_pair_width, not side by side. Lengths: min_length, max_length and match_tolerance are what run_checks holds each net of the class to (its tracks, vias and the pads' package lengths; match: within the tolerance of the class's longest net, for a bus). tune true then meanders the routed nets that fall short up to their target (the longest of the class when it matches), on their straight pieces, clear of other copper; the reply lists each net's length. Route the class first; routing it again takes the meanders out.",
   input_schema: {
     type: "object",
     properties: {
@@ -895,7 +938,11 @@ const setNetClassTool: PcbToolSpec = {
       remove_nets: { type: "array", items: { type: "string" }, description: "Back to Default" },
       patterns: { type: "array", items: { type: "string" }, description: "Net name patterns (* and ?), replacing its own" },
       ...Object.fromEntries(CLASS_SIZES.map(([key]) => [key, { type: "number" }])),
-      reset: { type: "array", items: { type: "string", enum: CLASS_SIZES.map(([key]) => key) }, description: "Sizes back to Default" },
+      min_length: { type: "number", description: "mm; each net's routed length (tracks, vias, package) at least this" },
+      max_length: { type: "number" },
+      match_tolerance: { type: "number", description: "mm; every net within this of the class's longest (a bus)" },
+      tune: { type: "boolean", description: "Meander the class's routed nets short of their length targets up to them" },
+      reset: { type: "array", items: { type: "string", enum: [...CLASS_SIZES.map(([key]) => key), ...CLASS_LENGTHS.map(([key]) => key)] }, description: "Sizes or lengths back to Default (none)" },
       remove: { type: "boolean" },
     },
     required: ["name"],
@@ -923,13 +970,21 @@ const setNetClassTool: PcbToolSpec = {
       const v = Number(input[key])
       if (!(v >= min && v <= max)) problems.push(`${key} must be between ${min} and ${max} mm`)
     }
+    for (const [key] of CLASS_LENGTHS) {
+      if (input[key] === undefined) continue
+      const v = Number(input[key])
+      if (!(key === "match_tolerance" ? v >= 0 : v > 0) || !(v <= 10_000)) problems.push(`${key} must be ${key === "match_tolerance" ? "0" : "more than 0"} to 10000 mm`)
+    }
     if (problems.length) return fail(project, `Nothing was changed. ${problems.join(" ")}`)
 
     if (!existing) rules = addNetClass(rules, cls)
+    for (const [key, field] of CLASS_LENGTHS) if (input[key] !== undefined) rules = setClassLength(rules, cls, field, round(Number(input[key]), 4))
     for (const [key, field] of CLASS_SIZES) if (input[key] !== undefined) rules = setClassField(rules, cls, field, round(Number(input[key]), 4))
     for (const key of (input.reset ?? []) as string[]) {
       const field = CLASS_SIZES.find(([k]) => k === key)?.[1]
       if (field) rules = setClassField(rules, cls, field, undefined)
+      const length = CLASS_LENGTHS.find(([k]) => k === key)?.[1]
+      if (length) rules = setClassLength(rules, cls, length, undefined)
     }
     if (Array.isArray(input.patterns)) rules = setClassPatterns(rules, cls, input.patterns as string[])
     for (const n of nets) rules = assignNet(rules, n, cls)
@@ -937,9 +992,14 @@ const setNetClassTool: PcbToolSpec = {
     const v = classValuesOfClass(rules, cls)
     if (v.viaDrill >= v.viaDiameter) return fail(project, `Nothing was changed. The class's via drill (${len(v.viaDrill)} mm) must be smaller than its via diameter (${len(v.viaDiameter)} mm)`)
 
-    const next = { ...project, updatedAt: Date.now(), rules }
+    const ranged = rules.netClasses?.find((c) => c.name === cls)
+    if (ranged?.minLength !== undefined && ranged.maxLength !== undefined && ranged.minLength > ranged.maxLength) return fail(project, `Nothing was changed. The class's min_length (${ranged.minLength} mm) is more than its max_length (${ranged.maxLength} mm)`)
+
     const index = classIndex(rules)
-    const members = getConnectivity(next).nets.filter((n) => n.pins.length > 0 && index.classOf(n.name)?.name === cls).map((n) => n.name)
+    const members = getConnectivity(project).nets.filter((n) => n.pins.length > 0 && index.classOf(n.name)?.name === cls).map((n) => n.name)
+    // Only lengths changed: the copper stays right, and routing it again would take out the meanders.
+    const reroutes = !existing || nets.length > 0 || out.length > 0 || Array.isArray(input.patterns) || CLASS_SIZES.some(([k]) => input[k] !== undefined || ((input.reset ?? []) as string[]).includes(k))
+    const { project: next, said: lengthSaid } = classLengths({ ...project, updatedAt: Date.now(), rules }, cls, members, input.tune === true)
     const own = rules.netClasses!.find((c) => c.name === cls)!
     const size = (field: ClassField, label: string) => `${label} ${len(v[field] as number)} mm${own[field] === undefined ? " (Default's)" : ""}`
     const pair = v.diffPairWidth !== undefined && v.diffPairGap !== undefined ? `, differential pair ${len(v.diffPairWidth)} mm wide ${len(v.diffPairGap)} mm apart${v.diffPairMaxUncoupled !== undefined ? ` (at most ${len(v.diffPairMaxUncoupled)} mm uncoupled)` : ""}` : ""
@@ -948,7 +1008,7 @@ const setNetClassTool: PcbToolSpec = {
     const missed = [...new Set(next.zones.filter((z) => z.net && !z.keepout).map((z) => z.net))].map((net) => pourMissNote(next, analysis, net)).join("")
     return ok(
       next,
-      `Net class ${cls}${existing ? "" : " made"}: ${size("clearance", "clearance")}, ${size("traceWidth", "trace width")}, ${size("viaDiameter", "via")}/${len(v.viaDrill)} mm${pair}. Nets in it: ${members.join(", ") || "none yet"}. Two nets keep the larger of their classes' clearances; traces already down keep their place, so clear_routing them and route_pcb.${errors ? ` The board now has ${errors} check error(s); run_checks lists them.` : ""}${missed}`,
+      `Net class ${cls}${existing ? "" : " made"}: ${size("clearance", "clearance")}, ${size("traceWidth", "trace width")}, ${size("viaDiameter", "via")}/${len(v.viaDrill)} mm${pair}. Nets in it: ${members.join(", ") || "none yet"}.${reroutes ? " Two nets keep the larger of their classes' clearances; traces already down keep their place, so clear_routing them and route_pcb." : ""}${lengthSaid}${errors ? ` The board now has ${errors} check error(s); run_checks lists them.` : ""}${missed}`,
       `${existing ? "Changed" : "Made"} net class ${cls}`,
     )
   },

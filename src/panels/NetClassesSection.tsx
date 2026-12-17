@@ -33,6 +33,7 @@ import { projectApi } from "../store/projectStore"
 import { Button, Field, IconButton } from "../ui/controls"
 import { CommitInput, LengthInput, RuleGroup, RuleRow, Section, useLengthUnit } from "../ui/form"
 import { Select } from "../ui/select"
+import { ClassLengthRules } from "./LengthPanels"
 import { ClassLookFields } from "./NetLookFields"
 
 const commitRules = (fn: (r: DesignRules) => DesignRules) => projectApi().commit((p) => ({ ...p, rules: fn(p.rules), updatedAt: Date.now() }))
@@ -211,6 +212,7 @@ function ClassCard({ cls, rules, nets, board }: { cls: NetClass; rules: DesignRu
         </RuleGroup>
       ))}
       <ClassImpedance board={board} values={classValuesOfClass(rules, cls.name)} />
+      <ClassLengthRules cls={cls} />
       <Field label="Nets" hint="A net takes the class that lists it first; a net no class lists takes the first whose pattern fits, and every other is in Default.">
         <div className="space-y-1">
           {cls.nets.length === 0 && <p className="text-[12px] text-ink-3">No nets yet.</p>}
