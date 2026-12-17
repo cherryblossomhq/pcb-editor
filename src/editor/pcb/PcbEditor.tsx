@@ -88,14 +88,15 @@ import { nonCopperFills } from "../../model/nonCopperFill"
 import { closesPolygon, cornerAt, holesAt, KEEPOUT_TOOL_KEY, midpointAt, parseZoneHoleSelectionId, PLACEMENT_TOOL_KEY, selectedZoneHoles, selectedZoneIds, zoneHoleRings, zoneHoleSelectionId, zonesAt, zoneSelectionId, ZONE_TOOL_KEY } from "./zoneEditing"
 import { defaultPlacement } from "../../model/placementAreas"
 import { Tooltip } from "../../ui/Tooltip"
-import { hasTextSelection, toWorld, Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
+import { hasTextSelection, screenBox, toScreen, toWorld, Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
 import { isTyping } from "../../ui/keys"
 import { onBoard } from "../../model/partFlags"
 import { padItemIndex, padSelectionId, parsePadSelectionId, selectedPad } from "../../model/padSelection"
 import { PickMenu, pickRows, type PickRow } from "./PickMenu"
 import { menuEntries, PcbContextMenu, type MenuEntry, type MenuTarget } from "./PcbContextMenu"
-import { deleteSelected, flipSelected, partsOf, pcbGrid, registerBoardFit, rotateSelected, stepActiveLayer } from "./pcbActions"
-import { AT_LEFT, AT_MIDDLE } from "../../ui/canvasInset"
+import { deleteSelected, flipBoardView, flipSelected, partsOf, pcbGrid, quarterTurn, registerBoardFit, rotateSelected, stepActiveLayer } from "./pcbActions"
+import { labelTransform, layerDrawOrder, readableText } from "./bottomView"
+import { AT_LEFT, AT_MIDDLE, AT_RIGHT } from "../../ui/canvasInset"
 import { boxMiddle, placedBox, placeSelection } from "../../model/boardCopy"
 import { copyBoardSelection, duplicateBoardSelection, hasBoardClip, pasteBoardClip, registerBoardPaste, tellNotes } from "./boardClipboard"
 import { ArrayDialog } from "./ArrayDialog"
@@ -332,11 +333,15 @@ function* hitsAt(p: Project, at: Vec2, tol: number, layer: CopperLayer, items: C
   if (shapes.length) for (const s of shapesAt(shapes, at, tol * 0.5, vis)) yield shapeHit(s)
   // A part's own silkscreen on the other side, and a designator outside its courtyard.
   if (ui.layers.silk) yield* partSilkHits(index, at, tol * 0.5, (c) => !alone || c.pcb.side === alone)
+  // Parts of the side in front first (the bottom's, seen from below), as their silkscreen is drawn over the other side's.
   const parts = index.partGrid.near({ minX: at.x, minY: at.y, maxX: at.x, maxY: at.y })
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const { c, courtyard } = index.parts[parts[i]]
-    if (alone && c.pcb.side !== alone) continue
-    if (pointInBox(at, courtyard)) yield { type: "component", id: c.id }
+  for (const pass of front === "top" || front === "bottom" ? [true, false] : [null]) {
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const { c, courtyard } = index.parts[parts[i]]
+      if (alone && c.pcb.side !== alone) continue
+      if (pass !== null && (c.pcb.side === front) !== pass) continue
+      if (pointInBox(at, courtyard)) yield { type: "component", id: c.id }
+    }
   }
   // A hole cut in a zone by its edge, then a zone with a polygon by its edge or its copper, where nothing above it is, then a hole anywhere inside
   // it: there is nothing else in a hole to click.
@@ -443,6 +448,8 @@ export function PcbEditor() {
   const hiddenShapeLayers = useUi((s) => s.hiddenShapeLayers)
   const otherLayers = useUi((s) => s.settings.otherLayers)
   const pourLook = useUi((s) => s.settings.pours)
+  /** The board seen from below (⇧F): the view mirrored, the layers drawn the other way, text turned back to read (`bottomView.ts`). */
+  const flipped = useUi((s) => s.boardFlipped)
   const drawLayer = useUi((s) => s.drawLayer)
   const uiSlotWidth = useUi((s) => s.slotWidth)
   const drawWidth = useUi((s) => s.drawWidth)
@@ -1519,9 +1526,10 @@ export function PcbEditor() {
         return
       }
       if (m.kind === "paste") {
-        // R turns what is being pasted a quarter turn; the board's other keys wait for the click that drops it.
+        // R turns what is being pasted a quarter turn, counter-clockwise as seen as R turns a selection (`quarterTurn`); the board's other keys wait
+        // for the click that drops it.
         if (key === "r" && !e.shiftKey) {
-          const next = { ...m, turn: (m.turn + 90) % 360 }
+          const next = { ...m, turn: (m.turn + quarterTurn() + 360) % 360 }
           modeRef.current = next
           setMode(next)
           const at = cursorRef.current ?? next.start
@@ -1651,6 +1659,9 @@ export function PcbEditor() {
         stepActiveLayer(key === "pagedown" ? 1 : -1)
       } else if (key === "f" && !e.shiftKey) {
         if (!flipSelected()) vpRef.current?.fit(boardBox(projectApi().project!))
+      } else if (key === "f" && e.shiftKey && !e.altKey) {
+        // The board seen from below, or from above again (KiCad's Flip board view, Altium's V B).
+        flipBoardView()
       } else if (key === "r") {
         const said = rotateSelected()
         if (said) setNote(said)
@@ -1749,7 +1760,7 @@ export function PcbEditor() {
     return { a: t.points[hover.seg], b: t.points[hover.seg + 1] }
   })()
   const r = Math.min(project.board.cornerRadius, project.board.width / 2, project.board.height / 2)
-  const cursorCss = tool === "route" || mode.kind === "route" || isDrawTool(tool) || tool === "text" || tool === "dimension" || tool === "zone" || tool === "keepout" || tool === "placement" ? "crosshair" : tool === "via" ? "cell" : hover?.type === "boardHandle" ? "nwse-resize" : mode.kind === "vertexDrag" ? "move" : hoveredSegment ? acrossCursor(hoveredSegment.a, hoveredSegment.b) : "default"
+  const cursorCss = tool === "route" || mode.kind === "route" || isDrawTool(tool) || tool === "text" || tool === "dimension" || tool === "zone" || tool === "keepout" || tool === "placement" ? "crosshair" : tool === "via" ? "cell" : hover?.type === "boardHandle" ? (flipped ? "nesw-resize" : "nwse-resize") : mode.kind === "vertexDrag" ? "move" : hoveredSegment ? acrossCursor(hoveredSegment.a, hoveredSegment.b, flipped) : "default"
   // What the render below draws from, made again only when what it depends on changes: hovering or selecting draws the editor again, and on a
   // board of 1,566 parts each of these went through thousands of things every time.
   const placed = useMemo(() => resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c)), [project])
@@ -1758,7 +1769,8 @@ export function PcbEditor() {
   // between them hides no other layer's tracks, and the front layer's pour is a little see-through over them (`copperLook`).
   const stack = copperLayers(project.board)
   const copperOn = (l: CopperLayer) => copperShown({ layers, hiddenCopper }, l)
-  const layerOrder: CopperLayer[] = layer === "top" && stack.length === 2 ? ["bottom", "top"] : [...[...stack].reverse().filter((l) => l !== layer), layer]
+  // Seen from below the order runs the other way: the top is the farthest (`layerDrawOrder`).
+  const layerOrder = layerDrawOrder(stack, layer, flipped)
   const front = frontLayer(stack, layer, copperOn)
   /** Whether a copper layer is drawn: shown, and the front one when the other layers are hidden. */
   const drawn = (l: CopperLayer) => copperOn(l) && (otherLayers !== "hide" || l === front)
@@ -1833,7 +1845,7 @@ export function PcbEditor() {
   // what they show changes, at the zoom step of `drawingPx`: a pan, a zoom within a step and a move of the pointer give React the same elements, so
   // it compares nothing of a board of 100,000 of them (CERN's Macbeth took 1.5 s for each step of a pan, and for each move of the pointer).
   const boardDrawing = (px: number): ReactNode =>
-    keepDrawing(drawings.current, dragKept ? "board!" : "board", [project, pcb, keptSelection, heldNet, layer, layers, hiddenCopper, hiddenShapeLayers, otherLayers, pourLook, px, imagesRead], () => {
+    keepDrawing(drawings.current, dragKept ? "board!" : "board", [project, pcb, keptSelection, heldNet, layer, layers, hiddenCopper, hiddenShapeLayers, otherLayers, pourLook, px, imagesRead, flipped], () => {
       const netOf = (it: CopperItem) => (it.kind === "pad" ? it.netId : null)
       const dim = (net: string | null | undefined) => (dimOthers && net !== highlightNet ? 0.3 : 1)
       const movingTeardrop = teardropsMoving(dragBase, project)
@@ -1886,7 +1898,7 @@ export function PcbEditor() {
             {shownTexts
               .filter((tx) => textLayerKind(tx.layer) === "copper" && layerOfKicadName(tx.layer) === l)
               .map((tx) => (
-                <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} color={look.track} />
+                <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} color={look.track} flipped={flipped} />
               ))}
             {padPaths(
               pcb.items.flatMap((it) =>
@@ -1909,7 +1921,7 @@ export function PcbEditor() {
 
           {/* Reference images, under everything else, as KiCad draws a bitmap */}
           {(project.images ?? []).filter((m) => imageShown(m, vis)).map((m) => (
-            <ReferenceImageDraw key={m.id} image={m} px={px} selected={selected.has(`i:${m.id}`)} />
+            <ReferenceImageDraw key={m.id} image={m} px={px} selected={selected.has(`i:${m.id}`)} flipped={flipped} />
           ))}
 
           {/* The layers behind the front one: all their pours, then all their copper, so no layer's plane hides another's tracks */}
@@ -1960,7 +1972,7 @@ export function PcbEditor() {
                 const k = textLayerKind(tx.layer)
                 return k !== "copper" && k !== "silk"
               })
-              .map((tx): Faded => [(textSide(tx.layer) && textSide(tx.layer) !== front ? farSide : 1) * 0.85, <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} />]),
+              .map((tx): Faded => [(textSide(tx.layer) && textSide(tx.layer) !== front ? farSide : 1) * 0.85, <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} flipped={flipped} />]),
           )}
 
           {/* PCB points (X23): the board's and those of the parts on it, on the layers they name */}
@@ -1976,7 +1988,7 @@ export function PcbEditor() {
               {byOpacity(
                 shownTexts
                   .filter((tx) => textLayerKind(tx.layer) === "silk")
-                  .map((tx): Faded => [textSide(tx.layer) !== front ? farSide : 1, <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} />]),
+                  .map((tx): Faded => [textSide(tx.layer) !== front ? farSide : 1, <TextDraw key={tx.id} t={tx} project={project} px={px} selected={false} flipped={flipped} />]),
               )}
               <OtherZoneFills fills={otherFills} silk shown={otherShown} opacityOf={sideOpacity} />
               {byOpacity(
@@ -1999,7 +2011,7 @@ export function PcbEditor() {
                         strokeLinejoin="round"
                       />
                     ))}
-                    {designators.get(c.id) && <DesignatorText d={designators.get(c.id)!} />}
+                    {designators.get(c.id) && <DesignatorText d={designators.get(c.id)!} flipped={flipped} />}
                   </g>,
                 ]),
               )}
@@ -2009,7 +2021,7 @@ export function PcbEditor() {
       )
     })
   const passingHighlight = (px: number): ReactNode =>
-    keepDrawing(drawings.current, "passing", [project, pcb, passingNet, layer, layers, hiddenCopper, otherLayers, px], () => {
+    keepDrawing(drawings.current, "passing", [project, pcb, passingNet, layer, layers, hiddenCopper, otherLayers, px, flipped], () => {
       if (!passingNet) return null
       // As few paths as the board's own copper (`boardPaths.tsx`), from the net's own copper (`netCopper`): pointing at a pad of a ground net lights
       // thousands of pieces of copper. It is drawn over the whole board, so only the front layer's copper is drawn again (it is on top anyway): the
@@ -2058,7 +2070,7 @@ export function PcbEditor() {
     })
   const hoveredPart = hover?.type === "component" ? hover.id : null
   const selectionDrawing = (px: number): ReactNode =>
-    keepDrawing(drawings.current, "selection", [project, pcb, selection, hoveredPart, layer, layers, hiddenCopper, hiddenShapeLayers, otherLayers, px], () => {
+    keepDrawing(drawings.current, "selection", [project, pcb, selection, hoveredPart, layer, layers, hiddenCopper, hiddenShapeLayers, otherLayers, px, flipped], () => {
       if (!selection.length && !hoveredPart) return null
       // Drawn over the board as the lit net is (`passingHighlight`), and every piece at its own size, never bigger: a selected track keeps its width
       // (`selectedTrack`), and one of a layer behind the front one is lit alone, over the front layer's copper. Nothing on a copper layer that is
@@ -2109,7 +2121,7 @@ export function PcbEditor() {
           {shownTexts
             .filter((tx) => selected.has(tx.id) && (textLayerKind(tx.layer) !== "copper" || onShownCopper(tx.layer)))
             .map((tx) => (
-              <TextDraw key={tx.id} t={tx} project={project} px={px} selected />
+              <TextDraw key={tx.id} t={tx} project={project} px={px} selected flipped={flipped} />
             ))}
           {placed.map((c) => {
             const isSel = selected.has(`c:${c.id}`)
@@ -2183,7 +2195,7 @@ export function PcbEditor() {
               {pcbSilk(c).map((path, i) => (
                 <polyline key={i} points={path.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={c.pcb.side === "top" ? PCB.silk : PCB.silkBottom} strokeWidth={SILK_WIDTH} strokeLinecap="round" strokeLinejoin="round" />
               ))}
-              {designators.get(c.id) && <DesignatorText d={designators.get(c.id)!} />}
+              {designators.get(c.id) && <DesignatorText d={designators.get(c.id)!} flipped={flipped} />}
             </g>
           ))}
         {layers.ratsnest &&
@@ -2270,8 +2282,8 @@ export function PcbEditor() {
         keepDrawing(drawings.current, dragKept ? "labels!" : "labels", [project, pcb, pinNames, front, showLabels, d, view], () =>
           showLabels ? (
             <>
-              <TraceLabels project={project} items={pcb.items} traceNet={pcb.traceNet} netName={netName} scale={d.scale} front={front} view={view} />
-              <PadLabels items={pcb.items} pinNames={pinNames} scale={d.scale} front={front} view={view} />
+              <TraceLabels project={project} items={pcb.items} traceNet={pcb.traceNet} netName={netName} scale={d.scale} front={front} view={view} flipped={!!d.flip} />
+              <PadLabels items={pcb.items} pinNames={pinNames} scale={d.scale} front={front} view={view} flipped={!!d.flip} />
             </>
           ) : null,
         ),
@@ -2303,19 +2315,10 @@ export function PcbEditor() {
         onWorldPointer={reportPcbPointer}
         onVisible={reportPcbViewport}
         onUserMove={stopFollowing}
+        flipped={flipped}
         overlay={(t) => (
           <>
-            {mode.kind === "marquee" && (
-              <div
-                className="pointer-events-none absolute border border-white/80 bg-white/10"
-                style={{
-                  left: Math.min(mode.start.x, mode.current.x) * t.scale + t.tx,
-                  top: -Math.max(mode.start.y, mode.current.y) * t.scale + t.ty,
-                  width: Math.abs(mode.current.x - mode.start.x) * t.scale,
-                  height: Math.abs(mode.current.y - mode.start.y) * t.scale,
-                }}
-              />
-            )}
+            {mode.kind === "marquee" && <MarqueeBox box={screenBox(t, normBox(mode.start, mode.current))} />}
             {barComponent && !picker && !menu && <SelectionBar c={barComponent} t={t} />}
             {barZone && !picker && !menu && <ZoneBar zone={barZone.zone} ring={barZone.ring} box={barZone.box} t={t} />}
             <PeerCursors view="pcb" project={project} t={t} />
@@ -2356,7 +2359,7 @@ export function PcbEditor() {
               {movingDrawing(step)}
 
               {/* The outlines of the zones, and the corners of the selected ones */}
-              {tool !== "route" && keepDrawing(drawings.current, "zones", [project, selected, step, layer], () => <ZoneOutlines project={project} selected={selected} px={step} active={layer} />)}
+              {tool !== "route" && keepDrawing(drawings.current, "zones", [project, selected, step, layer, flipped], () => <ZoneOutlines project={project} selected={selected} px={step} active={layer} flipped={flipped} />)}
               {/* While routing, the keepouts: drawn again only when the zones or the parts change, not as the route pushes copper */}
               {tool === "route" &&
                 keepDrawing(drawings.current, "keepouts", [project.zones, project.components, step, layer], () => <ZoneOutlines project={project} selected={NONE} px={step} active={layer} keepoutsOnly />)}
@@ -2507,7 +2510,7 @@ export function PcbEditor() {
                       ))}
                       {(() => {
                         const wt = dimensionWorldText({ ...dimensionPreview, id: "preview" })
-                        return wt ? <TextDraw t={wt} project={project} px={px} opacity={0.85} /> : null
+                        return wt ? <TextDraw t={wt} project={project} px={px} opacity={0.85} flipped={flipped} /> : null
                       })()}
                     </>
                   )}
@@ -2524,6 +2527,20 @@ export function PcbEditor() {
         }}
       </Viewport>
       <ArrayDialog />
+      {/* Seen from below, a badge says so, over the coordinates (which stay the board's own); a click goes back to the top. */}
+      {flipped && (
+        <Tooltip label="Bottom view" hint="The board seen from below, mirrored left to right. Click for the top view" shortcut="⇧F">
+          <button
+            type="button"
+            data-bottom-view
+            onClick={() => flipBoardView(false)}
+            className={`absolute bottom-12 ${AT_RIGHT} z-10 flex h-7 items-center gap-1.5 rounded-[8px] bg-brand px-2.5 text-[12px] font-[600] text-white shadow-float hover:brightness-110`}
+          >
+            <FlipHorizontal2 size={14} aria-hidden />
+            Bottom view
+          </button>
+        </Tooltip>
+      )}
       {pcb.opening ? (
         <div role="status" className={`pointer-events-none absolute ${AT_LEFT} top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80`}>
           Finding the board's connections. The ratsnest and checks follow in a few seconds.
@@ -2580,9 +2597,9 @@ export function PcbEditor() {
   )
 }
 
-/** The resize cursor square to the segment from `a` to `b` (y is up on the board and down on screen), to the nearest eighth of a turn. */
-function acrossCursor(a: Vec2, b: Vec2): string {
-  const k = ((Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) % 4) + 4) % 4
+/** The resize cursor square to the segment from `a` to `b` (y is up on the board and down on screen, x mirrored seen from below), to the nearest eighth of a turn. */
+function acrossCursor(a: Vec2, b: Vec2, flipped: boolean): string {
+  const k = ((Math.round(Math.atan2(b.y - a.y, (flipped ? -1 : 1) * (b.x - a.x)) / (Math.PI / 4)) % 4) + 4) % 4
   return ["ns-resize", "nwse-resize", "ew-resize", "nesw-resize"][k]
 }
 
@@ -2670,11 +2687,11 @@ function padLabel(pad: WorldPad, pinNames: PinNames) {
   return pad.padNumber ?? ""
 }
 
-/** Text readable on any copper: light fill with a dark halo painted underneath. */
-function HaloText({ x, y, size, angle, text, weight = 650 }: { x: number; y: number; size: number; angle: number; text: string; weight?: number }) {
+/** Text readable on any copper: light fill with a dark halo painted underneath. It reads from left to right from below too (`labelTransform`). */
+function HaloText({ x, y, size, angle, text, weight = 650, flipped }: { x: number; y: number; size: number; angle: number; text: string; weight?: number; flipped: boolean }) {
   return (
     <text
-      transform={`translate(${x},${y}) scale(1,-1)${angle ? ` rotate(${-angle})` : ""}`}
+      transform={labelTransform(x, y, angle, flipped)}
       fontSize={size}
       textAnchor="middle"
       dominantBaseline="central"
@@ -2691,7 +2708,7 @@ function HaloText({ x, y, size, angle, text, weight = 650 }: { x: number; y: num
   )
 }
 
-function PadLabels({ items, pinNames, scale, front, view }: { items: CopperItem[]; pinNames: PinNames; scale: number; front: CopperLayer; view: Box | null }) {
+function PadLabels({ items, pinNames, scale, front, view, flipped }: { items: CopperItem[]; pinNames: PinNames; scale: number; front: CopperLayer; view: Box | null; flipped: boolean }) {
   // Big pads are labelled even with the whole board in view, as long as the text is legible.
   if (scale < 3) return null
   const out: ReactNode[] = []
@@ -2711,7 +2728,7 @@ function PadLabels({ items, pinNames, scale, front, view }: { items: CopperItem[
     const vertical = !pad.holeDiameter && pad.height > pad.width * 1.15 && upright > across * 1.15
     const size = pad.holeDiameter ? Math.min(d * 0.42, (d * 0.96) / Math.max(1, text.length) / CHAR_W) : vertical ? upright : across
     if (size * scale < 5.5) continue
-    out.push(<HaloText key={it.id} x={pad.x} y={pad.y} size={size} angle={vertical ? 90 : 0} text={text} />)
+    out.push(<HaloText key={it.id} x={pad.x} y={pad.y} size={size} angle={vertical ? 90 : 0} text={text} flipped={flipped} />)
   }
   return <g>{out}</g>
 }
@@ -2724,6 +2741,7 @@ function TraceLabels({
   scale,
   front,
   view,
+  flipped,
 }: {
   project: Project
   items: CopperItem[]
@@ -2732,6 +2750,7 @@ function TraceLabels({
   scale: number
   front: CopperLayer
   view: Box | null
+  flipped: boolean
 }) {
   if (scale < 9) return null
   const out: ReactNode[] = []
@@ -2764,21 +2783,25 @@ function TraceLabels({
         const ux = ((b.x - a.x) / len) * (textLen / 2)
         const uy = ((b.y - a.y) / len) * (textLen / 2)
         if (onPad({ x: at.x - ux, y: at.y - uy }, { x: at.x + ux, y: at.y + uy }, size * 0.6)) continue
-        out.push(<HaloText key={`${tr.id}:${i}:${k}`} x={at.x} y={at.y} size={size} angle={angle} text={name} weight={600} />)
+        out.push(<HaloText key={`${tr.id}:${i}:${k}`} x={at.x} y={at.y} size={size} angle={angle} text={name} weight={600} flipped={flipped} />)
       }
     }
   }
   return <g>{out}</g>
 }
 
-/** Designator in the same strokes, at the same spot, as the Gerber silkscreen. */
-function DesignatorText({ d }: { d: Designator }) {
+/** Designator in the same strokes, at the same spot, as the Gerber silkscreen; from below it still reads from left to right, in the same place (`readableText`). */
+function DesignatorText({ d, flipped }: { d: Designator; flipped: boolean }) {
+  const readable = readableText(d.rot, d.side === "bottom", flipped, [
+    { x: d.box.minX, y: d.box.minY },
+    { x: d.box.maxX, y: d.box.maxY },
+  ])
   return (
     <>
       {designatorStrokes(d).map((path, i) => (
         <polyline
           key={i}
-          points={path.map((p) => `${p.x},${p.y}`).join(" ")}
+          points={(readable ? path.map(readable) : path).map((p) => `${p.x},${p.y}`).join(" ")}
           fill="none"
           stroke={d.side === "top" ? PCB.silk : PCB.silkBottom}
           strokeWidth={SILK_WIDTH}
@@ -2792,14 +2815,21 @@ function DesignatorText({ d }: { d: Designator }) {
 
 const fmtMm = (v: number) => v.toFixed(2)
 
+/** The box a drag on empty board draws, in pixels (`screenBox`: its corners swap sides seen from below). */
+function MarqueeBox({ box }: { box: Box }) {
+  return <div className="pointer-events-none absolute border border-white/80 bg-white/10" style={{ left: box.minX, top: box.minY, width: box.maxX - box.minX, height: box.maxY - box.minY }} />
+}
+
 /** Floating bar above a selected part: where it is, quick rotate and flip. */
 function SelectionBar({ c, t }: { c: ComponentInstance; t: ViewTransform }) {
   const cy = pcbCourtyard(c)
   if (!cy) return null
-  const left = cy.minX * t.scale + t.tx
-  const above = -cy.maxY * t.scale + t.ty - 38
-  const top = above < 8 ? -cy.minY * t.scale + t.ty + 8 : above
-  const rotate = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { rot: normalizeAngle(c.pcb.rot + 90) } }))
+  const on = screenBox(t, cy)
+  const left = on.minX
+  const above = on.minY - 38
+  const top = above < 8 ? on.maxY + 8 : above
+  // Counter-clockwise as seen, as R turns it (`quarterTurn`).
+  const rotate = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { rot: normalizeAngle(c.pcb.rot + quarterTurn()) } }))
   const flip = () => projectApi().commit((p) => updateComponent(p, c.id, { pcb: { side: c.pcb.side === "top" ? "bottom" : "top" } }))
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40"
   return (
@@ -2871,9 +2901,11 @@ function OutlineBar({ path, index, seg, cutout, t }: { path: ShapePath; index: n
   const a = segStart(s)
   const b = segEnd(s)
   const mid = s.kind === "arc" ? s.mid : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-  const left = mid.x * t.scale + t.tx
-  const above = cutout ? -cutout.maxY * t.scale + t.ty - 38 : -mid.y * t.scale + t.ty - 46
-  const top = cutout && above < 8 ? `min(${-cutout.minY * t.scale + t.ty + 8}px, calc(100% - 38px))` : Math.max(8, above)
+  const at = toScreen(t, mid)
+  const hole = cutout && screenBox(t, cutout)
+  const left = at.x
+  const above = hole ? hole.minY - 38 : at.y - 46
+  const top = hole && above < 8 ? `min(${hole.maxY + 8}px, calc(100% - 38px))` : Math.max(8, above)
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-40"
   const run = (f: (p: Project) => Project | null) => projectApi().commit((p) => f(p) ?? p)
   const bendable = s.kind === "line" || s.kind === "arc"
@@ -2900,8 +2932,9 @@ function OutlineBar({ path, index, seg, cutout, t }: { path: ShapePath; index: n
 
 /** The bar over a selected zone or hole (#428): a cutout drawn into the zone, a via fence round the hole, the hole deleted. */
 function ZoneBar({ zone, ring, box, t }: { zone: Zone; ring: number; box: Box; t: ViewTransform }) {
-  const left = ((box.minX + box.maxX) / 2) * t.scale + t.tx
-  const top = Math.max(8, -box.maxY * t.scale + t.ty - 38)
+  const at = screenBox(t, box)
+  const left = (at.minX + at.maxX) / 2
+  const top = Math.max(8, at.minY - 38)
   const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white"
   return (
     <div
@@ -2949,8 +2982,8 @@ function FencePreviewDraw({ preview, px }: { preview: FencePreview; px: number }
   )
 }
 
-/** A reference image: the picture centred where the project puts it, at its size on the board; an outline that says so when its file is not here. */
-function ReferenceImageDraw({ image: m, px, selected }: { image: ReferenceImage; px: number; selected: boolean }) {
+/** A reference image: the picture centred where the project puts it, at its size on the board; an outline that says so when its file is not here. Seen from below the picture is mirrored, as the board is, and its note still reads. */
+function ReferenceImageDraw({ image: m, px, selected, flipped }: { image: ReferenceImage; px: number; selected: boolean; flipped: boolean }) {
   const { w, h } = imageSize(m)
   const url = imageUrl(m)
   const state = imageState(m.file)
@@ -2958,7 +2991,7 @@ function ReferenceImageDraw({ image: m, px, selected }: { image: ReferenceImage;
     <g transform={`translate(${m.x} ${m.y}) scale(1 -1)`} opacity={0.85}>
       {url ? <image href={url} x={-w / 2} y={-h / 2} width={w} height={h} preserveAspectRatio="none" /> : <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="none" stroke={PCB.shapeUser} strokeDasharray={`${6 * px} ${4 * px}`} strokeWidth={1.2 * px} />}
       {!url && state?.state === "missing" && (
-        <text x={0} y={0} textAnchor="middle" fontSize={Math.max(0.8, 11 * px)} fill={PCB.shapeUser}>
+        <text x={0} y={0} textAnchor="middle" fontSize={Math.max(0.8, 11 * px)} fill={PCB.shapeUser} transform={flipped ? "scale(-1 1)" : undefined}>
           image not available
         </text>
       )}

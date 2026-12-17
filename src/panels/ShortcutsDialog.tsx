@@ -71,6 +71,7 @@ const SECTIONS: Section[] = [
       { does: "Flip side, or fit the board", keys: ["F"] },
       { does: "Copy, paste", keys: ["⌘C", "⌘V"] },
       { does: "Duplicate", keys: ["⌘D"] },
+      { does: "View from the bottom, or the top", keys: ["⇧F"] },
       { does: "Copper zone", keys: [ZONE_TOOL_KEY] },
       { does: "Keepout", keys: [KEEPOUT_TOOL_KEY] },
       { does: "Placement area", keys: [PLACEMENT_TOOL_KEY] },

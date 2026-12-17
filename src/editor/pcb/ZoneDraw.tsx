@@ -32,7 +32,7 @@ export function OtherZoneFills({ fills, silk, shown, opacityOf }: { fills: Other
  * selected) and the holes cut in whole-board pours, and the corners and edge middles of the selected ones and of a selected hole. The copper
  * of the pours is drawn with the layers, where it belongs.
  */
-export function ZoneOutlines({ project, selected, px, active, keepoutsOnly = false }: { project: Project; selected: Set<string>; px: number; active: CopperLayer; keepoutsOnly?: boolean }) {
+export function ZoneOutlines({ project, selected, px, active, keepoutsOnly = false, flipped = false }: { project: Project; selected: Set<string>; px: number; active: CopperLayer; keepoutsOnly?: boolean; flipped?: boolean }) {
   // The zones inside parts are drawn where their parts are (X30); they are the part's, so they are never selected on their own. While routing,
   // only the keepouts that keep tracks or vias out: what the route has to go round.
   const zones = withPartZones(project).zones.filter((z) => (z.outline || z.cutouts?.length) && (!keepoutsOnly || (z.keepout && !z.placement && (z.keepout.tracks || z.keepout.vias))))
@@ -65,7 +65,8 @@ export function ZoneOutlines({ project, selected, px, active, keepoutsOnly = fal
             {z.keepout && <path d={d} fill={color} fillOpacity={places ? 0.07 : 0.08} fillRule="evenodd" />}
             <path d={d} fill="none" stroke={sel ? PCB.select : color} strokeWidth={(sel ? 2 : 1.2) * px} strokeDasharray={z.keepout && !places ? undefined : `${6 * px} ${4 * px}`} />
             {box && z.placement && (
-              <g transform={`translate(${box.minX + 4 * px} ${box.maxY - 4 * px}) scale(1 -1)`} opacity={z.placement.off ? 0.55 : 1} pointerEvents="none">
+              // In the top left corner as seen: from below (`flipped`) that is the box's right, and the label is turned back to read normally.
+              <g transform={flipped ? `translate(${box.maxX - 4 * px} ${box.maxY - 4 * px}) scale(-1 -1)` : `translate(${box.minX + 4 * px} ${box.maxY - 4 * px}) scale(1 -1)`} opacity={z.placement.off ? 0.55 : 1} pointerEvents="none">
                 <text x={0} y={0} fontSize={Math.max(0.8, 11 * px)} fill={color} fontFamily="ui-monospace, monospace">
                   {`${placementLabel(z.placement)}${z.placement.off ? " (off)" : ""}`}
                 </text>

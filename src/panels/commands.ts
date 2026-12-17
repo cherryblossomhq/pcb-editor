@@ -6,6 +6,7 @@ import {
   DISTRIBUTE_CHOICES,
   distributeSelected,
   fitBoard,
+  flipBoardView,
   flipSelected,
   gridChoices,
   gridLabel,
@@ -227,6 +228,15 @@ export function buildCommands(ctx: CommandContext): Command[] {
   )
 
   // ---------- what the board shows ----------
+  out.push({
+    id: "pcb-flip-view",
+    label: ui.boardFlipped ? "View from the top" : "View from the bottom",
+    group: "Show",
+    shortcut: "⇧F",
+    keywords: ["flip board", "flip view", "bottom view", "top view", "mirror", "underside", "back side", "other side", "solder side"],
+    when: onPcb,
+    run: () => flipBoardView(),
+  })
   for (const look of Object.keys(OTHER_LAYER_NAMES) as OtherLayers[]) {
     out.push({ id: `pcb-other-${look}`, label: OTHER_LAYER_NAMES[look], group: "Show", shortcut: "⇧S", keywords: ["other layers", "inactive layers", "single layer mode", "contrast"], checked: ui.settings.otherLayers === look, when: onPcb, run: () => uiApi().updateSettings({ otherLayers: look }) })
   }

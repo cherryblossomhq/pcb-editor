@@ -92,6 +92,11 @@ interface UiState {
   highlightNet: string | null
   activeLayer: CopperLayer
   layers: LayerVisibility
+  /**
+   * The PCB view seen from below (⇧F, KiCad's Flip board view): mirrored left to right (`ViewTransform.flip`). This tab's view only, as the layers
+   * shown are: not the project's, and not shown to anyone else on it. `flipBoardView` (`editor/pcb/pcbActions.ts`) switches it.
+   */
+  boardFlipped: boolean
   /** X5: what a via the route or the via tool places is: through the board, blind or buried (by the layers it joins), or micro. */
   viaKind: ViaChoice
   /** The layer a via that is not a through via goes to from the layer being routed on; null is the layer next to it. */
@@ -169,6 +174,7 @@ interface UiState {
   clearSelection: () => void
   setHighlightNet: (id: string | null) => void
   setActiveLayer: (l: CopperLayer) => void
+  setBoardFlipped: (flipped: boolean) => void
   toggleLayer: (l: keyof LayerVisibility) => void
   setViaKind: (k: ViaChoice) => void
   setViaTo: (l: CopperLayer | null) => void
@@ -214,6 +220,7 @@ export const useUi = create<UiState>((set, get) => ({
   highlightNet: null,
   activeLayer: "top",
   layers: { top: true, bottom: true, silk: true, ratsnest: true, vias: true, stitchingVias: true, courtyard: false, board: true, labels: true },
+  boardFlipped: false,
   hiddenCopper: {},
   viaKind: "through",
   viaTo: null,
@@ -279,6 +286,7 @@ export const useUi = create<UiState>((set, get) => ({
   clearSelection: () => set({ selection: [] }),
   setHighlightNet: (highlightNet) => set({ highlightNet }),
   setActiveLayer: (activeLayer) => set({ activeLayer }),
+  setBoardFlipped: (boardFlipped) => set({ boardFlipped }),
   toggleLayer: (l) => set({ layers: { ...get().layers, [l]: !get().layers[l] } }),
   setViaKind: (viaKind) => set({ viaKind }),
   setViaTo: (viaTo) => set({ viaTo }),

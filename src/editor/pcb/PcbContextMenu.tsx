@@ -59,6 +59,7 @@ import {
   deleteSelected,
   DISTRIBUTE_CHOICES,
   distributeSelected,
+  flipBoardView,
   flipSelected,
   gridChoices,
   gridLabel,
@@ -197,6 +198,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
       { kind: "sub", label: "Grid", icon: <Grid3x3 size={ICON} />, detail: gridLabel(uiApi().settings.pcbGrid), items: gridItems() },
       separator,
       item("Fit board", <Maximize size={ICON} />, env.fit, { shortcut: "F" }),
+      item(uiApi().boardFlipped ? "View from the top" : "View from the bottom", <FlipHorizontal2 size={ICON} />, () => flipBoardView(), { shortcut: "⇧F" }),
       item("Search commands", <Search size={ICON} />, () => uiApi().setPaletteOpen(true), { shortcut: "⌘K" }),
     ]
   }

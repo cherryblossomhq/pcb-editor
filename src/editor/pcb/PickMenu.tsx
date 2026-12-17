@@ -10,7 +10,7 @@ import { textShown, worldTexts } from "../../model/texts"
 import type { Project, Vec2 } from "../../model/types"
 import { zoneLayers } from "../../model/zones"
 import { canvasInsets } from "../../ui/canvasInset"
-import type { ViewTransform } from "../viewport"
+import { toScreen, type ViewTransform } from "../viewport"
 import type { Hit } from "./PcbEditor"
 
 /** One line of the list a double click opens where several things are under the pointer: what it is, its name, and what tells it apart. */
@@ -117,8 +117,7 @@ export function pickRows(p: Project, hits: { hit: Hit; id: string }[], names: Pi
  */
 export function PickMenu({ at, rows, t, onPreview, onPick, onClose }: { at: Vec2; rows: PickRow[]; t: ViewTransform; onPreview: (id: string | null) => void; onPick: (id: string) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const x = at.x * t.scale + t.tx
-  const y = -at.y * t.scale + t.ty
+  const { x, y } = toScreen(t, at)
 
   // Beside the point, turned to the other side of it where the view's edge would cut it.
   useLayoutEffect(() => {

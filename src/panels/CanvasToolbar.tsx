@@ -16,6 +16,7 @@ import { projectApi, useProjectStore } from "../store/projectStore"
 import { uiApi, useUi, type LabelChoice, type LayerVisibility, type PcbTool, type SchTool, type ViaChoice } from "../store/uiStore"
 import type { OtherLayers, PourLook } from "../store/settings"
 import { AUTOROUTE_LIMIT_MS, routeBoard, stopRoute, type RouteProgressNote } from "../editor/pcb/routeAction"
+import { flipBoardView } from "../editor/pcb/pcbActions"
 import { useAt } from "../model/sheets"
 import { shownPath } from "../store/sheetScope"
 import { copperLayers, layerLabel, layerType } from "../model/stack"
@@ -196,6 +197,11 @@ const OTHER_LAYER_CHOICES: { value: OtherLayers; label: string; title: string }[
   { value: "show", label: "Show", title: "Every shown layer in its colour, the active one in front" },
   { value: "dim", label: "Dim", title: "The active layer in colour, the others faded to grey behind it" },
   { value: "hide", label: "Hide", title: "The active layer alone, with the pads and vias through it" },
+]
+/** The sides the board is seen from (⇧F): from above, or from below, mirrored (`flipBoardView`). */
+const SIDE_CHOICES: { value: "top" | "bottom"; label: string; title: string; hint: string }[] = [
+  { value: "top", label: "Top", title: "View from the top", hint: "The board as it is drawn and exported" },
+  { value: "bottom", label: "Bottom", title: "View from the bottom", hint: "Mirrored left to right, the bottom side in front; text still reads, coordinates stay the board's" },
 ]
 const POUR_CHOICES: { value: PourLook; label: string; title: string }[] = [
   { value: "filled", label: "Filled", title: "Pours filled with their copper" },
@@ -611,6 +617,7 @@ export function PcbToolbar() {
   const toggleShapeLayer = useUi((s) => s.toggleShapeLayer)
   const otherLayers = useUi((s) => s.settings.otherLayers)
   const pourLook = useUi((s) => s.settings.pours)
+  const flipped = useUi((s) => s.boardFlipped)
   const routeMode = useUi((s) => s.settings.routeMode)
   const updateSettings = useUi((s) => s.updateSettings)
   const project = useProjectStore((s) => s.project)
@@ -794,6 +801,10 @@ export function PcbToolbar() {
             {showLayers && (
               <div className="absolute right-0 top-10 max-h-[70vh] w-[236px] max-w-[calc(100vw-24px)] overflow-y-auto overflow-x-hidden rounded-[10px] border border-line bg-surface p-1.5 shadow-menu">
                 <div className="space-y-2 px-2 pb-1.5 pt-1">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">View from</div>
+                    <Segmented size="sm" value={flipped ? "bottom" : "top"} onChange={(v) => flipBoardView(v === "bottom")} options={SIDE_CHOICES.map((c) => ({ ...c, shortcut: "⇧F" }))} />
+                  </div>
                   <div className="space-y-1">
                     <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">Other layers</div>
                     <Segmented size="sm" value={otherLayers} onChange={(v) => updateSettings({ otherLayers: v })} options={OTHER_LAYER_CHOICES.map((c) => ({ ...c, shortcut: "⇧S" }))} />
