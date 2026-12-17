@@ -554,6 +554,9 @@ export function normalizeClearanceRules(raw: unknown): ClearanceRule[] {
  * Default or like an earlier class, is dropped; a size that is not a finite positive number is left out
  * (a clearance may be 0); nets and patterns are lists of non-empty text without repeats.
  */
+/** A class's colour as the project keeps it (`parseNetColor` in `netColors.ts` writes no other). */
+const CLASS_COLOR = /^#[0-9a-f]{6}$/i
+
 export function normalizeNetClasses(raw: unknown): NetClass[] {
   if (!Array.isArray(raw)) return []
   const out: NetClass[] = []
@@ -573,6 +576,9 @@ export function normalizeNetClasses(raw: unknown): NetClass[] {
     const labelNets = Array.isArray(c.labelNets) ? [...new Set(c.labelNets.filter((n): n is string => typeof n === "string" && n !== ""))] : []
     if (labelNets.length) cls.labelNets = labelNets
     if (c.implicit === true) cls.implicit = true
+    // #434: the colour the board draws its nets in, and whether it hides their ratsnest (`model/netColors.ts`).
+    if (typeof c.color === "string" && CLASS_COLOR.test(c.color)) cls.color = c.color.toLowerCase()
+    if (c.hideRatsnest === true) cls.hideRatsnest = true
     out.push(cls)
   }
   return out

@@ -129,6 +129,8 @@ interface UiState {
   shortcutsOpen: boolean
   /** The command palette (`panels/CommandPalette.tsx`): ⌘K, or Search in the top bar. */
   paletteOpen: boolean
+  /** Find on the board (`editor/pcb/FindBox.tsx`): ⌘F on the PCB. */
+  findOpen: boolean
   /** The Export dialog, from the top bar's Export or the command palette. */
   exportOpen: boolean
   /** The use of a sheet whose tab is being renamed (a new sheet's starts so), or null. */
@@ -196,6 +198,7 @@ interface UiState {
   setSheetMenu: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
   setPaletteOpen: (open: boolean) => void
+  setFindOpen: (open: boolean) => void
   setExportOpen: (open: boolean) => void
   setRenamingSheet: (path: string | null) => void
   setCursor: (c: { x: number; y: number } | null) => void
@@ -236,6 +239,7 @@ export const useUi = create<UiState>((set, get) => ({
   sheetMenuOpen: false,
   shortcutsOpen: false,
   paletteOpen: false,
+  findOpen: false,
   exportOpen: false,
   renamingSheet: null,
   cursor: null,
@@ -307,6 +311,7 @@ export const useUi = create<UiState>((set, get) => ({
   setSheetMenu: (sheetMenuOpen) => set({ sheetMenuOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  setFindOpen: (findOpen) => set({ findOpen }),
   setExportOpen: (exportOpen) => set({ exportOpen }),
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
   setCursor: (cursor) => set({ cursor }),

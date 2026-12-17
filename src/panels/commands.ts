@@ -261,6 +261,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
   // ---------- the whole board ----------
   out.push(
     { id: "pcb-fit", label: "Fit board", group: "Board", shortcut: "F", keywords: ["zoom", "view all", "zoom to fit"], when: onPcb, run: () => fitBoard() },
+    { id: "pcb-find", label: "Find on board", group: "Board", shortcut: "⌘F", keywords: ["search", "locate", "part", "reference", "designator", "value", "net", "pad"], when: onPcb, run: () => uiApi().setFindOpen(true) },
     { id: "pcb-autoroute", label: "Autoroute", group: "Board", keywords: ["route all", "auto route", "traces", "router"], when: editingPcb, run: autoroute },
     { id: "pcb-repack", label: "Re-pack parts", group: "Board", keywords: ["auto place", "placement", "arrange", "layout"], when: editingPcb, run: repack },
   )

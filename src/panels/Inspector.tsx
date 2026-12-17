@@ -9,6 +9,7 @@ import { isValidFootprint } from "../model/footprints"
 import { findPart } from "../model/library"
 import { componentFootprint, isPhysical, pcbCourtyard, pcbPads, schematicBounds, schematicPins } from "../model/instances"
 import { forgetStoredNets, sameStoredNet } from "../model/copperNets"
+import { NetLookFields } from "./NetLookFields"
 import { clearImportedNoConnect, importedNoConnectCount } from "../model/importMarks"
 import { cleanFlags, setFlags } from "../model/partFlags"
 import { areaNames, areasOfPart, partInAreas, partSheet } from "../model/placementAreas"
@@ -250,6 +251,9 @@ export function Inspector() {
   return <ProjectInspector project={project} />
 }
 
+/** Whether a net as the Inspector shows it is one: not a short, nor copper on no net. */
+const isNetName = (net: string) => net !== "Short circuit" && net !== "Not connected"
+
 /** Puts the selection on a sheet of its own (`moveSelectedToNewSheet`). */
 function MoveToSheetButton() {
   return (
@@ -303,6 +307,7 @@ function TraceInspector({ trace: t, net, project }: { trace: Trace; net: string;
       {t.net && net !== "Short circuit" && net !== t.net && <p className="text-[12px] text-ink-2">The board it came from puts this trace on {t.net}.</p>}
       <Row label="Length" value={formatLength(length, unit, true)} />
       <NetLengthSection project={project} net={net} />
+      {isNetName(net) && <NetLookFields project={project} net={net} />}
       {isArc && arc && <Row label="Radius" value={`${formatLength(arc.r, unit, true)}, ${Math.abs(Math.round((arc.sweep * 18000) / Math.PI) / 100)}°`} />}
       {isArc && (
         <div className="flex flex-wrap gap-1.5">
@@ -442,6 +447,7 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
       {v.fence && <FenceRow project={project} fence={v.fence} />}
       {v.routedNet && net === "Short circuit" && <p className="text-[12px] text-danger">This via is on {v.routedNet}, but it touches copper of another net. Checks lists the short.</p>}
       {v.routedNet && net !== "Short circuit" && net !== v.routedNet && <p className="text-[12px] text-ink-2">The board it came from puts this via on {v.routedNet}.</p>}
+      {isNetName(v.net ?? net) && <NetLookFields project={project} net={v.net ?? net} />}
       {stack.length > 2 && (
         <div className="grid grid-cols-3 gap-2">
           <Field label="Type">

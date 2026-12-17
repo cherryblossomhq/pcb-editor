@@ -72,6 +72,8 @@ const SECTIONS: Section[] = [
       { does: "Copy, paste", keys: ["⌘C", "⌘V"] },
       { does: "Duplicate", keys: ["⌘D"] },
       { does: "View from the bottom, or the top", keys: ["⇧F"] },
+      { does: "Find a part, net or pad", keys: ["⌘F"] },
+      { does: "Find: next match, previous", keys: ["⌘G", "⇧⌘G"] },
       { does: "Copper zone", keys: [ZONE_TOOL_KEY] },
       { does: "Keepout", keys: [KEEPOUT_TOOL_KEY] },
       { does: "Placement area", keys: [PLACEMENT_TOOL_KEY] },

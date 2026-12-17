@@ -22,6 +22,7 @@ import { isMadeTeardrop } from "../model/teardrops"
 import { Button, Field } from "../ui/controls"
 import { LengthInput, Row, Section, Switch, useLengthUnit } from "../ui/form"
 import { Select } from "../ui/select"
+import { NetLookFields } from "./NetLookFields"
 
 const CORNERS = [
   { value: "none", label: "Square" },
@@ -160,6 +161,7 @@ export function ZoneInspector({ project, zone }: { project: Project; zone: Zone 
           />
         </Field>
       )}
+      {!rule && !flat && !zone.teardrop && zone.net && <NetLookFields project={project} net={zone.net} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {copperLayers(project.board).map((l) => (
           <label key={l} className="flex items-center gap-1.5 text-[12.5px] text-ink-2">

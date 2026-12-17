@@ -2012,6 +2012,13 @@ export interface DesignRules {
   /** Trace width (mm) by net name, for nets that carry current such as supplies and motor outputs. */
   netWidths?: Record<string, number>
   /**
+   * The colour (`#rrggbb`) a net's copper and ratsnest are drawn in on the board, by net name, in place of the layer's; it wins over its class's
+   * (`NetClass.color`). KiCad's `net_colors`. Absent: none (`model/netColors.ts`).
+   */
+  netColors?: Record<string, string>
+  /** Nets whose ratsnest the board does not draw, by name, sorted. Absent: every net's is drawn, unless its class hides it (`NetClass.hideRatsnest`). */
+  hiddenRatsnest?: string[]
+  /**
    * Net classes other than Default, in order (`model/netClasses.ts` says how a net finds its class and what a class sets).
    * Absent or empty is a board with no classes: every net is in Default, which is the rules above (X10).
    */
@@ -2125,6 +2132,10 @@ export interface NetClass {
   labelNets?: string[]
   /** S8: the class exists only because a directive label names it and the project does not define it (KiCad's implicit class: it sets no size). It goes when no label names it. */
   implicit?: true
+  /** The colour (`#rrggbb`) its nets' copper and ratsnest are drawn in on the board, unless a net has its own (`DesignRules.netColors`). KiCad's `pcb_color`. */
+  color?: string
+  /** The board draws no ratsnest for its nets. */
+  hideRatsnest?: true
 }
 
 /** What the Default class has that the design rules do not hold: a name and description of its own and sizes that only a class has. */

@@ -29,6 +29,7 @@ import { projectApi } from "../store/projectStore"
 import { Button, Field, IconButton } from "../ui/controls"
 import { CommitInput, LengthInput, RuleGroup, RuleRow, Section, useLengthUnit } from "../ui/form"
 import { Select } from "../ui/select"
+import { ClassLookFields } from "./NetLookFields"
 
 const commitRules = (fn: (r: DesignRules) => DesignRules) => projectApi().commit((p) => ({ ...p, rules: fn(p.rules), updatedAt: Date.now() }))
 
@@ -187,6 +188,7 @@ function ClassCard({ cls, rules, nets }: { cls: NetClass; rules: DesignRules; ne
         </IconButton>
       </div>
       <CommitInput ariaLabel="Net class description" placeholder="Description" value={cls.description ?? ""} onCommit={(v) => commitRules((r) => setClassDescription(r, cls.name, v))} />
+      <ClassLookFields cls={cls} />
       {(["main", "pair", "micro"] as const).map((group) => (
         <RuleGroup key={group} title={group === "main" ? "Sizes" : group === "pair" ? "Differential pair" : "Micro via"}>
           {FIELD_ROWS.filter((f) => f.group === group).map((f) => (

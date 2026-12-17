@@ -2756,8 +2756,8 @@ const BATCHES: Record<string, Batch> = {
   },
   edit_net: {
     field: "nets",
-    describe: "Several nets at once, each {net, rename_to, draw_as}, changed in order; instead of net",
-    sentence: "To rename or restyle several nets in one call, pass nets, a list of {net, rename_to, draw_as}: each is changed in turn and the reply answers each.",
+    describe: "Several nets at once, each {net, rename_to, draw_as, color, ratsnest}, changed in order; instead of net",
+    sentence: "To rename, restyle or colour several nets in one call, pass nets, a list of {net, rename_to, draw_as, color, ratsnest}: each is changed in turn and the reply answers each.",
   },
   remove_component: {
     field: "refs",

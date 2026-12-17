@@ -59,7 +59,7 @@ import { withPartZones } from "../../model/partZones"
 import { dropCorners, fixHead, headTo, newRun, openRoute, piecesOn, pushedDrag, stageOf, worldOf, type RouteRun, type RouteSession } from "./interactiveRoute"
 import { hitIndex, netCopper } from "./hitIndex"
 import { stitchingVias, viaShown } from "./viaRoles"
-import { byOpacity, fadedPaths, mergedPaths, padPaths, viaPaths, type PathPiece } from "./boardPaths"
+import { byOpacity, fadedPaths, mergedPaths, padPaths, ratsnestPaths, viaPaths, type PathPiece } from "./boardPaths"
 import { CanvasHint } from "../schematic/SchematicEditor"
 import { PointMark, ShapeDraw, shapeLayerColor } from "./ShapeGraphics"
 import { worldPoints } from "../../model/pcbPoints"
@@ -80,7 +80,8 @@ import {
   type DrawTool,
   type ShapeVisibility,
 } from "./shapeEditing"
-import { copperColor, copperLook, otherSideOpacity, PCB } from "../theme"
+import { copperColor, copperLook, netCopperLook, netPadColor, netRatsnestColor, netViaColor, otherSideOpacity, PCB, type CopperLook } from "../theme"
+import { netLooks, netLooksById, shownRatsnest } from "../../model/netColors"
 import { addZoneCutout } from "../../model/zoneCutouts"
 import { addZone, deleteZoneCorner, insertZoneCorner, makeZone, moveZone, moveZoneHole, setZoneCorner } from "../../model/zoneOps"
 import { OtherZoneFills, ZoneOutlines, ZonePreview } from "./ZoneDraw"
@@ -94,6 +95,7 @@ import { onBoard } from "../../model/partFlags"
 import { padItemIndex, padSelectionId, parsePadSelectionId, selectedPad } from "../../model/padSelection"
 import { PickMenu, pickRows, type PickRow } from "./PickMenu"
 import { menuEntries, PcbContextMenu, type MenuEntry, type MenuTarget } from "./PcbContextMenu"
+import { BoardFind } from "./FindBox"
 import { deleteSelected, flipBoardView, flipSelected, partsOf, pcbGrid, quarterTurn, registerBoardFit, rotateSelected, stepActiveLayer } from "./pcbActions"
 import { labelTransform, layerDrawOrder, readableText } from "./bottomView"
 import { AT_LEFT, AT_MIDDLE, AT_RIGHT } from "../../ui/canvasInset"
@@ -523,6 +525,8 @@ export function PcbEditor() {
   const sch = useMemo(() => getConnectivity(project), [project])
   const fillTick = useFillTick((s) => s.tick)
   const pcb = useMemo(() => getLiveAnalysis(project), [project, fillTick])
+  // #434: each net's colour and whether its ratsnest is drawn, by the analysis's net ids, made again only when the rules or the nets change.
+  const looks = useMemo(() => netLooksById(project.rules, sch.nets), [project.rules, sch])
   const selected = useMemo(() => new Set(selection), [selection])
   /**
    * The stitching vias (`stitchingVias`), asked for at most once a render. A drag asks for the board before it (`dragBase`), whose copper they were
@@ -1436,7 +1440,7 @@ export function PcbEditor() {
       !h || !id
         ? { kind: "board" }
         : h.type === "pad" || h.type === "component"
-          ? { kind: "parts", clicked: h.type === "pad" ? h.pad.componentId : h.id }
+          ? { kind: "parts", clicked: h.type === "pad" ? h.pad.componentId : h.id, ...(h.type === "pad" && { netId: h.netId }) }
           : h.type === "trace"
             ? { kind: "copper", what: "track", netId: pcb.traceNet.get(h.id) ?? null, id: h.id }
             : h.type === "via"
@@ -1775,6 +1779,31 @@ export function PcbEditor() {
   /** Whether a copper layer is drawn: shown, and the front one when the other layers are hidden. */
   const drawn = (l: CopperLayer) => copperOn(l) && (otherLayers !== "hide" || l === front)
   const lookOf = (l: CopperLayer) => copperLook(l, l === front, otherLayers)
+  /** A net's colour (#434), by the analysis's net id; null where it has none and its copper is drawn in its layer's. */
+  const netColor = (net: string | null | undefined): string | null => (net ? (looks.color.get(net) ?? null) : null)
+  // The looks of the coloured nets on each layer, made once a render: a board draws each of thousands of tracks with one.
+  const netLookKept = new Map<string, CopperLook>()
+  const ratsnestColor = (net: string): string | null => {
+    const c = netColor(net)
+    return c ? netRatsnestColor(c) : null
+  }
+  /** How a net's copper is drawn on a layer: in the net's colour where it has one, else as the layer's. */
+  const lookFor = (l: CopperLayer, net: string | null | undefined): CopperLook => {
+    const c = netColor(net)
+    if (!c) return lookOf(l)
+    const key = `${c}|${l}`
+    let look = netLookKept.get(key)
+    if (!look) netLookKept.set(key, (look = netCopperLook(c, l === front, otherLayers)))
+    return look
+  }
+  /** A pad's colour: one through the board alike on every layer, one on a single layer in that layer's look; either in its net's colour where it has one. */
+  const padColorOf = (padLayers: readonly CopperLayer[], net: string | null | undefined): string => {
+    if (padLayers.length >= 2) {
+      const c = netColor(net)
+      return c ? netPadColor(c) : PCB.pad
+    }
+    return lookFor(padLayers[0], net).pad
+  }
   const behind = layerOrder.filter((l) => l !== front && drawn(l))
   /**
    * A via's ring as the board draws it, or null when none of its layers is drawn or the Layers menu hides its kind: one that does not run the
@@ -1788,7 +1817,10 @@ export function PcbEditor() {
     const partial = v.kind !== undefined
     const stitches = !partial && viaKinds().has(v.id)
     const starts = span.find((l) => drawn(l)) ?? span[0]
-    const ringColor = partial ? (span.includes(front) ? copperColor(starts) : lookOf(starts).track) : stitches ? PCB.stitchVia : PCB.via
+    // A via of a net that has a colour (#434) has its ring in it.
+    const net = pcb.viaNet.get(v.id)
+    const own = netColor(net)
+    const ringColor = partial ? (span.includes(front) ? (own ?? copperColor(starts)) : lookFor(starts, net).track) : own ? netViaColor(own, stitches) : stitches ? PCB.stitchVia : PCB.via
     return { ringColor, partial, stitching: stitches }
   }
   // An explicit highlight (from the net list) dims everything else; hover only outlines.
@@ -1852,40 +1884,43 @@ export function PcbEditor() {
       // A layer's pours: filled, or the edge of their copper alone (`pourLook`), which leaves what lies under them in plain sight.
       const pourDrawing = (l: CopperLayer) => {
         if (pourLook === "hidden") return null
-        const look = lookOf(l)
         return (
           <g key={`pour-${l}`}>
             {pours
               .filter((f) => f.layer === l && !f.teardrop)
-              .map((f) =>
-                pourLook === "outline" ? (
+              .map((f) => {
+                const look = lookFor(l, f.netId)
+                return pourLook === "outline" ? (
                   <path key={f.zoneId} d={f.d} fill="none" stroke={look.track} strokeWidth={1.2 * px} strokeLinejoin="round" strokeOpacity={dim(f.netId)} />
                 ) : (
                   <path key={f.zoneId} d={f.d} fill={look.pour} fillRule="evenodd" fillOpacity={look.pourOpacity * dim(f.netId)} />
-                ),
-              )}
+                )
+              })}
           </g>
         )
       }
-      // A layer's tracks, copper drawings and text and surface-mount pads, in its look.
+      // A layer's tracks, copper drawings and text and surface-mount pads, in its look, or their net's colour where it has one (#434).
       const copperDrawing = (l: CopperLayer) => {
         const look = lookOf(l)
+        const byName = netLooks(project.rules)
         return (
           <g key={`copper-${l}`}>
-            {/* The tracks: the copper, as a path for each width, then the lit net's tracks lit over it at their own width */}
+            {/* The tracks: the copper, as a path for each width and colour, then the lit net's tracks lit over it at their own width */}
             {(() => {
               const copper: [number, PathPiece][] = []
               const lit: [number, PathPiece][] = []
               // Teardrops are the tracks' copper, drawn as the tracks are (whatever the pours' look); one whose track a drag is moving waits for the drop.
               for (const f of pours) {
                 if (!f.teardrop || f.layer !== l || movingTeardrop(f.zoneId)) continue
-                copper.push([dim(f.netId), { style: "teardrop", props: { fill: look.track, fillRule: "nonzero" }, d: f.d }])
+                const fill = lookFor(l, f.netId).track
+                copper.push([dim(f.netId), { style: `teardrop|${fill}`, props: { fill, fillRule: "nonzero" }, d: f.d }])
               }
               for (const tr of project.traces) {
                 if (tr.layer !== l) continue
                 const net = pcb.traceNet.get(tr.id) ?? null
                 const d = traceD(tr)
-                copper.push([dim(net), { style: `track|${tr.width}`, props: { fill: "none", stroke: look.track, strokeWidth: tr.width, strokeLinecap: "round", strokeLinejoin: "round" }, d }])
+                const stroke = lookFor(l, net).track
+                copper.push([dim(net), { style: `track|${tr.width}|${stroke}`, props: { fill: "none", stroke, strokeWidth: tr.width, strokeLinecap: "round", strokeLinejoin: "round" }, d }])
                 if (heldNet && net === heldNet) lit.push([dim(net), litTrack(d, tr.width, false)])
               }
               return fadedPaths([...copper, ...lit])
@@ -1893,7 +1928,10 @@ export function PcbEditor() {
             {byOpacity(
               shown
                 .filter((s) => shapeKindOf(s.shape.layer) === "copper" && layerOfKicadName(s.shape.layer) === l)
-                .map((s): Faded => [shapeDim(s.shape.net), <ShapeDraw key={s.id} shape={s.shape} color={look.track} px={px} selected={false} />]),
+                .map((s): Faded => {
+                  const own = byName.colorOf(s.shape.net)
+                  return [shapeDim(s.shape.net), <ShapeDraw key={s.id} shape={s.shape} color={own ? netCopperLook(own, l === front, otherLayers).track : look.track} px={px} selected={false} />]
+                }),
             )}
             {shownTexts
               .filter((tx) => textLayerKind(tx.layer) === "copper" && layerOfKicadName(tx.layer) === l)
@@ -1903,7 +1941,7 @@ export function PcbEditor() {
             {padPaths(
               pcb.items.flatMap((it) =>
                 it.kind === "pad" && it.layers.length === 1 && it.layers[0] === l
-                  ? [{ opacity: dim(netOf(it)), pad: it.pad, id: it.id, color: look.pad, highlight: !!heldNet && it.netId === heldNet }]
+                  ? [{ opacity: dim(netOf(it)), pad: it.pad, id: it.id, color: lookFor(l, it.netId).pad, highlight: !!heldNet && it.netId === heldNet }]
                   : [],
               ),
               px,
@@ -1937,7 +1975,7 @@ export function PcbEditor() {
               {padPaths(
                 pcb.items.flatMap((it) =>
                   it.kind === "pad" && it.layers.length >= 2 && it.layers.some((l) => drawn(l))
-                    ? [{ opacity: dim(netOf(it)), pad: it.pad, id: it.id, color: PCB.pad, highlight: !!heldNet && it.netId === heldNet }]
+                    ? [{ opacity: dim(netOf(it)), pad: it.pad, id: it.id, color: padColorOf(it.layers, it.netId), highlight: !!heldNet && it.netId === heldNet }]
                     : [],
                 ),
                 px,
@@ -2020,8 +2058,10 @@ export function PcbEditor() {
         </g>
       )
     })
+  // The net being routed shows its ratsnest even where it is hidden (#434): the lines say where the route has to go.
+  const passingRatsnest = !!passingNet && (!looks.hidden.has(passingNet) || (mode.kind === "route" && mode.netId === passingNet))
   const passingHighlight = (px: number): ReactNode =>
-    keepDrawing(drawings.current, "passing", [project, pcb, passingNet, layer, layers, hiddenCopper, otherLayers, px, flipped], () => {
+    keepDrawing(drawings.current, "passing", [project, pcb, passingNet, passingRatsnest, layer, layers, hiddenCopper, otherLayers, px, flipped], () => {
       if (!passingNet) return null
       // As few paths as the board's own copper (`boardPaths.tsx`), from the net's own copper (`netCopper`): pointing at a pad of a ground net lights
       // thousands of pieces of copper. It is drawn over the whole board, so only the front layer's copper is drawn again (it is on top anyway): the
@@ -2037,21 +2077,21 @@ export function PcbEditor() {
             for (const tr of net.traces) {
               if (tr.layer !== l) continue
               const d = traceD(tr)
-              if (l === front) copper.push({ style: `track|${tr.width}`, props: { fill: "none", stroke: copperColor(l), strokeWidth: tr.width, strokeLinecap: "round", strokeLinejoin: "round" }, d })
+              if (l === front) copper.push({ style: `track|${tr.width}`, props: { fill: "none", stroke: netColor(passingNet) ?? copperColor(l), strokeWidth: tr.width, strokeLinecap: "round", strokeLinejoin: "round" }, d })
               lit.push(litTrack(d, tr.width, l !== front))
             }
             return (
               <g key={l}>
                 {mergedPaths([...copper, ...lit])}
                 {padPaths(
-                  net.pads.flatMap((it) => (it.layers.length === 1 && it.layers[0] === l ? [{ opacity: 1, pad: it.pad, id: it.id, color: PCB.pad, highlight: true, outline: l !== front }] : [])),
+                  net.pads.flatMap((it) => (it.layers.length === 1 && it.layers[0] === l ? [{ opacity: 1, pad: it.pad, id: it.id, color: padColorOf(it.layers, passingNet), highlight: true, outline: l !== front }] : [])),
                   px,
                 )}
               </g>
             )
           })}
           {padPaths(
-            net.pads.flatMap((it) => (it.layers.length >= 2 && it.layers.some((l) => drawn(l)) ? [{ opacity: 1, pad: it.pad, id: it.id, color: PCB.pad, highlight: true }] : [])),
+            net.pads.flatMap((it) => (it.layers.length >= 2 && it.layers.some((l) => drawn(l)) ? [{ opacity: 1, pad: it.pad, id: it.id, color: padColorOf(it.layers, passingNet), highlight: true }] : [])),
             px,
           )}
           {viaPaths(
@@ -2062,9 +2102,13 @@ export function PcbEditor() {
             px,
           )}
           {layers.ratsnest &&
-            pcb.ratsnest
-              .filter((rl) => rl.netId === passingNet)
-              .map((rl, i) => <line key={`r${i}`} x1={rl.a.x} y1={rl.a.y} x2={rl.b.x} y2={rl.b.y} stroke="#ffffff" strokeWidth={1.6 * px} strokeDasharray={`${5 * px} ${3 * px}`} />)}
+            passingRatsnest &&
+            ratsnestPaths(
+              pcb.ratsnest.filter((rl) => rl.netId === passingNet),
+              px,
+              () => null,
+              passingNet,
+            )}
         </g>
       )
     })
@@ -2085,7 +2129,7 @@ export function PcbEditor() {
             drawn(l)
               ? project.traces
                   .filter((tr) => tr.layer === l && selected.has(`t:${tr.id}`))
-                  .map((tr) => <g key={tr.id}>{mergedPaths(selectedTrack(traceD(tr), tr.width, px, l === front ? copperColor(l) : null))}</g>)
+                  .map((tr) => <g key={tr.id}>{mergedPaths(selectedTrack(traceD(tr), tr.width, px, l === front ? (netColor(pcb.traceNet.get(tr.id)) ?? copperColor(l)) : null))}</g>)
               : null,
           )}
           {stack.some((l) => drawn(l)) &&
@@ -2168,7 +2212,7 @@ export function PcbEditor() {
       return (
         <g>
           {reshapedTraces.map((tr) => (
-            <path key={tr.id} d={traceD(tr)} fill="none" stroke={lookOf(tr.layer).track} strokeWidth={tr.width} strokeLinecap="round" strokeLinejoin="round" />
+            <path key={tr.id} d={traceD(tr)} fill="none" stroke={lookFor(tr.layer, pcb.traceNet.get(tr.id)).track} strokeWidth={tr.width} strokeLinecap="round" strokeLinejoin="round" />
           ))}
           {viaPaths(
             pushedVias.flatMap((v) => {
@@ -2186,7 +2230,7 @@ export function PcbEditor() {
     return (
       <g>
         {padPaths(
-          pads.flatMap((it) => (it.layers.some((l) => drawn(l)) ? [{ opacity: 1, pad: it.pad, id: it.id, color: it.layers.length >= 2 || it.layers.includes(front) ? PCB.pad : lookOf(it.layers[0]).pad, highlight: false }] : [])),
+          pads.flatMap((it) => (it.layers.some((l) => drawn(l)) ? [{ opacity: 1, pad: it.pad, id: it.id, color: padColorOf(it.layers, it.netId), highlight: false }] : [])),
           px,
         )}
         {layers.silk &&
@@ -2199,9 +2243,12 @@ export function PcbEditor() {
             </g>
           ))}
         {layers.ratsnest &&
-          pcb.ratsnest
-            .filter((rl) => ends.has(`${rl.a.x},${rl.a.y}`) || ends.has(`${rl.b.x},${rl.b.y}`))
-            .map((rl, i) => <line key={`r${i}`} x1={rl.a.x} y1={rl.a.y} x2={rl.b.x} y2={rl.b.y} stroke={PCB.ratsnest} strokeWidth={px} strokeDasharray={`${5 * px} ${3 * px}`} />)}
+          ratsnestPaths(
+            shownRatsnest(pcb.ratsnest, looks).filter((rl) => ends.has(`${rl.a.x},${rl.a.y}`) || ends.has(`${rl.b.x},${rl.b.y}`)),
+            px,
+            ratsnestColor,
+            null,
+          )}
       </g>
     )
   }
@@ -2230,20 +2277,14 @@ export function PcbEditor() {
           )
         })}
 
-        {/* Ratsnest */}
+        {/* Ratsnest: as few paths, each net's in its colour where it has one, and none for a net whose ratsnest is hidden (#434) */}
         {layers.ratsnest &&
-          pcb.ratsnest.map((rl, i) => (
-            <line
-              key={`r${i}`}
-              x1={rl.a.x}
-              y1={rl.a.y}
-              x2={rl.b.x}
-              y2={rl.b.y}
-              stroke={heldNet === rl.netId ? "#ffffff" : PCB.ratsnest}
-              strokeWidth={(heldNet === rl.netId ? 1.6 : 1) * px}
-              strokeDasharray={`${5 * px} ${3 * px}`}
-            />
-          ))}
+          ratsnestPaths(
+            shownRatsnest(pcb.ratsnest, looks),
+            px,
+            ratsnestColor,
+            heldNet,
+          )}
 
         {/* DRC markers */}
         {markers.map((v) => (
@@ -2541,6 +2582,7 @@ export function PcbEditor() {
           </button>
         </Tooltip>
       )}
+      <BoardFind />
       {pcb.opening ? (
         <div role="status" className={`pointer-events-none absolute ${AT_LEFT} top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80`}>
           Finding the board's connections. The ratsnest and checks follow in a few seconds.

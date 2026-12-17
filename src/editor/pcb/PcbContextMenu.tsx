@@ -8,6 +8,8 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Eye,
+  EyeOff,
   Fence,
   FlipHorizontal2,
   Grid2x2Plus,
@@ -18,6 +20,7 @@ import {
   LayoutGrid,
   Maximize,
   PaintBucket,
+  Palette,
   PanelRight,
   Pencil,
   RotateCw,
@@ -40,6 +43,7 @@ import type { FenceAlong } from "../../model/viaFence"
 import { takesCutout } from "../../model/zoneCutouts"
 import { updateZone } from "../../model/zoneOps"
 import { isWholeBoardPour } from "../../model/zones"
+import { NET_COLORS, netColorName, netColorSource, netLooks, setNetColor, setNetRatsnest } from "../../model/netColors"
 import { groundNetName, pourNetOnLayer } from "../../panels/copperActions"
 import { deleteZoneHoles, startZoneCutout, zoneWords } from "../../panels/cutoutActions"
 import { fenceAlongSelection, removeFence, selectFence } from "../../panels/fenceActions"
@@ -84,7 +88,8 @@ export type MenuEntry =
 /** What a right click was on: the board itself, parts, a track or a via, a zone, or anything else the Inspector shows. */
 export type MenuTarget =
   | { kind: "board" }
-  | { kind: "parts"; clicked: string }
+  /** `netId` is the net of the pad clicked, when the click was on a pad. */
+  | { kind: "parts"; clicked: string; netId?: string | null }
   /** `id` is the track's or the via's own. */
   | { kind: "copper"; what: "track" | "via"; netId: string | null; id?: string }
   | { kind: "zone"; id: string }
@@ -160,6 +165,40 @@ function arrangeItems(count: number): MenuEntry[] {
   ]
 }
 
+/**
+ * What can be done with a net from the board (#434): its colour, which its copper and ratsnest are drawn in (a flyout of the colours, its own
+ * checked), and its ratsnest shown or hidden. Nothing for a viewer, who cannot change the project.
+ */
+function netLookItems(project: Project, name: string | null, viewer: boolean): MenuEntry[] {
+  if (!name || viewer) return []
+  const source = netColorSource(project.rules, name)
+  const own = source?.from === "net" ? source.color : null
+  const setColor = (hex: string | null) => projectApi().commit((p) => ({ ...p, rules: setNetColor(p.rules, name, hex), updatedAt: Date.now() }))
+  const dot = (hex: string) => <span className="block size-2 rounded-full" style={{ background: hex }} />
+  const shown = netLooks(project.rules).ratsnestShown(name)
+  const byClass = !shown && !project.rules.hiddenRatsnest?.includes(name)
+  return [
+    {
+      kind: "sub",
+      label: "Net colour",
+      icon: <Palette size={ICON} />,
+      detail: source ? netColorName(source.color) : undefined,
+      items: [
+        item(source?.from === "class" ? `Its class's (${source.className})` : "None", source?.from === "class" ? dot(source.color) : null, () => setColor(null), { checked: !own }),
+        separator,
+        ...NET_COLORS.map((c) => item(c.name, dot(c.hex), () => setColor(c.hex), { checked: own === c.hex })),
+        ...(own && !NET_COLORS.some((c) => c.hex === own) ? [item(own.toUpperCase(), dot(own), () => undefined, { checked: true })] : []),
+      ],
+    },
+    item(
+      shown ? "Hide ratsnest for this net" : byClass ? "Ratsnest hidden with its class" : "Show ratsnest for this net",
+      shown ? <EyeOff size={ICON} /> : <Eye size={ICON} />,
+      () => projectApi().commit((p) => ({ ...p, rules: setNetRatsnest(p.rules, name, !shown), updatedAt: Date.now() })),
+      { disabled: byClass },
+    ),
+  ]
+}
+
 /** The rows of the menu for what was right-clicked. */
 export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
   const { project, viewer } = env
@@ -215,6 +254,18 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
       ui.focus("schematic", c.sch.x, c.sch.y, part ? schematicBounds(c, part) : undefined)
       ui.select([`c:${c.id}`])
     }
+    // A right click on a pad: its net, as a right click on a track offers it.
+    const padNet = target.netId ?? null
+    const padNetName = env.netName(padNet)
+    const lit = !!padNet && useUi.getState().highlightNet === padNet
+    const padNetItems: MenuEntry[] = padNet && padNetName
+      ? [
+          separator,
+          { kind: "header", label: `Net · ${padNetName}` },
+          item(lit ? "Clear highlight" : "Highlight net", <Highlighter size={ICON} />, () => uiApi().setHighlightNet(lit ? null : padNet)),
+          ...netLookItems(project, padNetName, viewer),
+        ]
+      : []
     return [
       { kind: "header", label: count > 1 ? `${count} parts` : (c?.ref ?? "Part") },
       ...(viewer
@@ -237,6 +288,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
       ...(c ? [item("Show in schematic", <Spline size={ICON} />, showInSchematic)] : []),
       // Its project part's editor: on its pins when Checks says its pinout is unverified (issue #230).
       ...(c && count <= 1 ? partEditorEntry(project, c.partId, (label, run) => item(label, <Pencil size={ICON} />, run), viewer) : []),
+      ...padNetItems,
       ...(viewer ? [] : [separator, remove(count > 1 ? `Delete ${count} parts` : "Delete part")]),
     ]
   }
@@ -263,6 +315,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
               const copper = netCopper(project, env.pcb, net)
               if (copper) uiApi().select([...copper.traces.map((t) => `t:${t.id}`), ...copper.vias.map((v) => `v:${v.id}`)])
             }),
+            ...netLookItems(project, name, viewer),
           ]
         : []),
       ...copyItems(viewer),
@@ -297,6 +350,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
       { kind: "header", label: z?.keepout ? "Keepout" : z?.placement ? "Placement area" : `Zone${z?.net ? ` · ${z.net}` : ""}` },
       ...(z?.outline ? copyItems(viewer) : []),
       inspect,
+      ...(copper && z?.net ? netLookItems(project, z.net, viewer) : []),
       ...(copper && !viewer
         ? [
             item("Raise priority", <ArrowUpToLine size={ICON} />, () => setPriority(priority + 1), { shortcut: String(priority + 1) }),
