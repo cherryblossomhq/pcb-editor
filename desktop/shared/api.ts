@@ -7,6 +7,7 @@ import type {
   StoredProject,
   StoredProjectSummary,
 } from "../../src/store/storage"
+import type { ChatSaveOutcome, ChatSummary, ChatWrite, StoredChat } from "../../src/store/chats"
 import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentRequest, AgentToolResult, ChatFolder } from "../../src/ai/agents"
 import type { McpToolResult } from "../mcp/calls"
 import type { UpdateStatus } from "../main/updater"
@@ -29,6 +30,16 @@ export interface DesktopProjects {
   onListChanged(listener: () => void): () => void
   /** Called whenever a project may have changed, by this window, another one, an assistant or another program. */
   onChanged(id: string, listener: () => void): () => void
+}
+
+/** The chats on this computer's projects, as the main process keeps them (`main/chats.ts`): what `ChatSource` asks. */
+export interface DesktopChats {
+  list(project: string): Promise<ChatSummary[]>
+  load(project: string, chat: string): Promise<StoredChat | null>
+  save(project: string, chat: ChatWrite): Promise<ChatSaveOutcome>
+  remove(project: string, chat: string): Promise<void>
+  /** Called whenever a project's chats may have changed, by this window or another one. */
+  onChanged(project: string, listener: () => void): () => void
 }
 
 /** One tool call from an assistant, run by the hidden tools window. */
@@ -178,6 +189,7 @@ export interface DesktopApi {
   account: DesktopAccount
   telemetry: DesktopTelemetry
   projects: DesktopProjects
+  chats: DesktopChats
   tools: DesktopTools
   connect: DesktopConnect
   models: DesktopModels
@@ -197,6 +209,11 @@ export const CHANNELS = {
   since: "projects:since",
   listChanged: "projects:list-changed",
   changed: "projects:changed",
+  chatsList: "chats:list",
+  chatsLoad: "chats:load",
+  chatsSave: "chats:save",
+  chatsRemove: "chats:remove",
+  chatsChanged: "chats:changed",
   toolCall: "tools:call",
   toolCancel: "tools:cancel",
   toolResult: "tools:result",

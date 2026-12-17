@@ -7,6 +7,7 @@ import type { AgentAnswer, AgentRequest, AgentToolResult } from "../../src/ai/ag
 import { CHANNELS, type ConnectInfo } from "../shared/api"
 import { Account, type SavedSession, type SessionStore } from "./account"
 import { AgentManager } from "./agents/manager"
+import { ChatStore } from "./chats"
 import { isApiRequest, proxyApi } from "./apiProxy"
 import { cloudFor, type Cloud } from "./cloud"
 import { kicadModels } from "./kicadModels"
@@ -92,6 +93,7 @@ async function saveSettings() {
 
 let settings: Settings
 let projects: ProjectFolder
+let chats: ChatStore
 let tools: ToolRunner
 let agents: AgentManager
 let cloud: Cloud
@@ -168,6 +170,7 @@ async function start() {
     projectChanged: (id) => broadcast(CHANNELS.changed, id),
   })
   projects.watch()
+  chats = new ChatStore(path.join(app.getPath("userData"), "chats"), { changed: (project) => broadcast(CHANNELS.chatsChanged, project) })
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
   // The app's hidden folder in the home folder, for what the user may want to reach outside it (the chats' folders the user's agents work in); inside the throwaway user data for the tests.
   const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), ".cherryblossom", "chats")
@@ -407,8 +410,16 @@ function handleIpc() {
   handle(CHANNELS.create, (_e, record, dates) => projects.create(record, dates))
   handle(CHANNELS.push, (_e, id: string, batch) => projects.push(id, batch))
   handle(CHANNELS.replace, (_e, id: string, baseRevision: number, record) => projects.replace(id, baseRevision, record))
-  handle(CHANNELS.remove, (_e, id: string) => projects.remove(id))
+  // A project deleted here takes its chats with it.
+  handle(CHANNELS.remove, async (_e, id: string) => {
+    await projects.remove(id)
+    await chats.removeProject(String(id))
+  })
   handle(CHANNELS.since, (_e, id: string, after: number) => projects.since(id, after))
+  handle(CHANNELS.chatsList, (_e, project: string) => chats.list(String(project)))
+  handle(CHANNELS.chatsLoad, (_e, project: string, chat: string) => chats.load(String(project), String(chat)))
+  handle(CHANNELS.chatsSave, (_e, project: string, chat) => chats.save(String(project), chat))
+  handle(CHANNELS.chatsRemove, (_e, project: string, chat: string) => chats.remove(String(project), String(chat)))
   handle(CHANNELS.saveExport, (_e, name: string, bytes: Uint8Array) => saveExport(name, bytes))
   // Through Chromium's network stack, so the system's proxy and certificates apply.
   const kicadModel = kicadModels({ cacheDir: path.join(app.getPath("userData"), "models", "kicad"), fetch: (url, init) => net.fetch(url, init) })

@@ -12,7 +12,7 @@ import { batchChanges, fetchGzipText, listingOf, loadDesign, pushBatch, sendWhol
  * who else is on the project, who it is shared with, its versions and the board lease. Loading a project is a one-off
  * read: the editor owns the open copy, and applies the log to it.
  *
- * Sakura's chats stay in the panel, as they do for the projects on this computer: the app's agents keep their own.
+ * The panel's chats stay in the panel, until the page closes: the projects on this computer keep theirs (`main/chats.ts`).
  */
 export function cloudStorage(convex: ConvexReactClient, { siteUrl }: { siteUrl: string }): ProjectStorage {
   const calls: DesignCalls = {

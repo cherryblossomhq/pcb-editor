@@ -58,8 +58,8 @@ function editorAccount(state: AccountState): EditorAccount {
   return { user: { id, name, email, pictureUrl }, settingsUrl, signOut: () => void desktop.account.signOut() }
 }
 
-/** This computer's projects, as the editor stores them: the projects folder the main process keeps. */
-const computerStorage = desktopStorage(desktop.projects)
+/** This computer's projects, as the editor stores them: the projects folder the main process keeps, and their chats. */
+const computerStorage = desktopStorage(desktop.projects, desktop.chats)
 
 /** The 3D model files and pictures added to this computer's projects: the editor's own store, in the page's IndexedDB. */
 const computerFiles = browserModelFiles()

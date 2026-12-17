@@ -1,6 +1,7 @@
 import type { MeResponse } from "@cherryblossom/api-contract"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHAT_FILE_FORMAT, chatTitle, parseChat, serializeChat, TRIMMED_RESULT, UNFINISHED_RESULT, type ChatConversation } from "../src/ai/chatFile"
+import { connectAgents, useAgents, type AgentRequest } from "../src/ai/agents"
 import { clearHistory } from "../src/ai/copilot"
 import { connectManagedAi, type ChatMessage } from "../src/ai/managedAi"
 import { OMITTED } from "../src/ai/vision/messages"
@@ -151,6 +152,13 @@ describe("the chat file", () => {
     const notice = (upgrade: unknown) => ({ kind: "error", text: "Limit reached.", offer: { upgrade, buyCredits: true } })
     const read = parseChat([head(), JSON.stringify({ entries: [notice(true), notice(false), notice("Max")], messages: [] })])!
     expect(read.entries.map((e) => e.kind === "error" && e.offer?.upgrade)).toEqual(["Ultra", null, "Max"])
+  })
+
+  it("says who the chat was last carried on with, where the host runs the user's own agents", () => {
+    const parts = serializeChat([user("add an LED")], { ...conversation([]), agent: "opencode" })
+    expect(JSON.parse(parts[0])).toEqual({ format: CHAT_FILE_FORMAT, version: 1, conversationId: "trace-1", agent: "opencode" })
+    expect(parseChat(parts)!.conversation.agent).toBe("opencode")
+    expect(parseChat(serializeChat([user("add an LED")], conversation([])))!.conversation).not.toHaveProperty("agent")
   })
 
   it("is titled by its first request, on one line", () => {
@@ -442,5 +450,61 @@ describe("Sakura's chats", () => {
     const stored = (await source.load(projectId, chatId))!
     expect(stored.parts).toEqual(store().threads[chatId].stored)
     expect(parseChat(stored.parts)!.entries.map((e) => e.kind === "user" && e.text).filter(Boolean)).toEqual(["add an LED", "now a resistor"])
+  })
+})
+
+describe("a chat with an agent of the user's own", () => {
+  afterEach(() => connectAgents(null))
+
+  it("is kept with the agent it was carried on with, and opened again goes on with that agent's session", async () => {
+    const requests: AgentRequest[] = []
+    connectAgents({
+      watch: (listener) => {
+        listener([
+          { id: "claude-code", name: "Claude Code", status: "ready", models: [] },
+          { id: "opencode", name: "OpenCode", status: "ready", models: [] },
+        ])
+        return () => {}
+      },
+      refresh: () => {},
+      run: async (request, handlers) => {
+        requests.push(request)
+        handlers.onEvent({ type: "text", delta: "Done." })
+      },
+    })
+    await vi.waitFor(() => expect(useAgents.getState().agents).toHaveLength(2))
+    useUi.getState().updateSettings({ agent: "claude-code" })
+    store().send(projectId, "add an LED")
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    await chatSaves()
+    const chatId = store().active[projectId]
+    expect(JSON.parse((await source.load(projectId, chatId))!.parts[0])).toMatchObject({ agent: "claude-code" })
+
+    // The app opened again, another agent picked meanwhile.
+    reloadTab()
+    useUi.getState().updateSettings({ agent: "opencode" })
+    expect(await store().openChat(projectId, chatId)).toBeNull()
+    expect(shown()).toEqual(["user: add an LED", "assistant: Done."])
+    expect(useUi.getState().settings.agent).toBe("claude-code")
+    store().send(projectId, "and a resistor")
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    expect(requests.map((r) => [r.agent, r.chat])).toEqual([
+      ["claude-code", chatId],
+      ["claude-code", chatId],
+    ])
+
+    // A Sakura chat picks Sakura again; one whose agent is gone leaves the pick as it is.
+    store().newChat(projectId)
+    useUi.getState().updateSettings({ agent: "sakura" })
+    replies.push("Hi.")
+    store().send(projectId, "say hi")
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    const sakuraChat = store().active[projectId]
+    useUi.getState().updateSettings({ agent: "opencode" })
+    await store().openChat(projectId, sakuraChat)
+    expect(useUi.getState().settings.agent).toBe("sakura")
+    useCopilot.setState((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], agent: "goose" } } }))
+    await store().openChat(projectId, chatId)
+    expect(useUi.getState().settings.agent).toBe("sakura")
   })
 })

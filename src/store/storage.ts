@@ -76,7 +76,7 @@ export interface ProjectStorage {
   history?: HistorySource
   /** The board lease: one tab at a time runs a whole-board action (route, re-place, tidy). Absent where projects are one person's: every action goes ahead. */
   locks?: LockSource
-  /** Sakura's chats, each user's own per project. Absent, they are kept in the page until it closes. */
+  /** The AI panel's chats, each user's own per project. Absent, they are kept in the page until it closes. */
   chats?: ChatSource
 }
 

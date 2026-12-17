@@ -2,7 +2,7 @@ import { create } from "zustand"
 import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, checkPlan, loosePartRefs, planningSession, type ProposedPlan } from "../ai/cleanupAi"
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
-import { agentChoice, agentSource, chosenAgent, useAgents, type AgentAnswer, type AgentAsk } from "../ai/agents"
+import { agentChoice, agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentAnswer, type AgentAsk } from "../ai/agents"
 import { runAgent } from "../ai/agentRun"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
@@ -43,6 +43,8 @@ export interface ChatThread {
   savedAt: number | null
   /** The chat file's parts as storage has them at `savedAt`: what the next save leaves out. Null until it is first stored. */
   stored: string[] | null
+  /** Who it was last carried on with, where the host runs the user's own agents (`ChatConversation.agent`): opening it picks them again. */
+  agent?: string
 }
 
 interface CopilotState {
@@ -151,6 +153,20 @@ export const useCopilot = create<CopilotState>((set, get) => {
     return opening !== null && active[projectId] === opening
   }
 
+  /**
+   * A chat opened again picks who it was last carried on with, when they are still here: its next message goes on in
+   * the same session with the same agent (`AgentManager` keeps one per chat and agent), as it would have before.
+   */
+  const pickAgentOf = (chatId: string) => {
+    const agent = get().threads[chatId]?.agent
+    if (!agent || !agentSource()) return
+    // Still being looked for (the app just opened): picked anyway, as the pick falls back to a ready agent (`chosenAgent`).
+    const { agents } = useAgents.getState()
+    const here = agent === SAKURA_AGENT || !agents || agents.some((a) => a.id === agent)
+    const { settings, updateSettings } = useUi.getState()
+    if (here && settings.agent !== agent) updateSettings({ agent })
+  }
+
   /** The chat that holds an entry: entry ids are this tab's, never reused. */
   const chatWith = (entryId: number) => Object.keys(get().threads).find((id) => get().threads[id].entries.some((e) => e.id === entryId)) ?? null
 
@@ -164,7 +180,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
     const write = async () => {
       const thread = get().threads[chatId]
       if (!thread || !thread.entries.some((e) => e.kind === "user")) return
-      const parts = serializeChat(thread.entries, conversationOf(chatId) ?? { id: chatId, messages: [] })
+      const parts = serializeChat(thread.entries, { ...(conversationOf(chatId) ?? { id: chatId, messages: [] }), ...(thread.agent && { agent: thread.agent }) })
       const had = thread.savedAt !== null ? thread.stored : null
       if (had && had.length === parts.length && parts.every((part, i) => part === had[i])) return
       const save = (base: number | null, under: string[]) =>
@@ -273,13 +289,14 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const chatId = ensureChat(projectId)
       const controller = new AbortController()
       const user: Entry = { kind: "user", id: nextEntryId++, text, ...(attachments.length && { attachments: attachments.map(attachmentInfo) }) }
-      update(chatId, (entries) => [...staleAll(entries), user])
-      set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
-      // Listed at once, under its first request, and kept should the tab close before Sakura is done.
-      void persist(chatId)
       // An agent of the user's own when one is picked (the desktop app), else Sakura on managed AI.
       const { settings } = useUi.getState()
       const agent = chosenAgent(settings.agent, useAgents.getState().agents)
+      const by = agentSource() ? { agent: agent?.id ?? SAKURA_AGENT } : {}
+      set((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], ...by, entries: [...staleAll(s.threads[chatId].entries), user] } } }))
+      set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
+      // Listed at once, under its first request, and kept should the tab close before Sakura is done.
+      void persist(chatId)
       const onEvent = (e: CopilotEvent) => apply(chatId, e)
       if (agent) {
         const ask = (question: AgentAsk, signal: AbortSignal) => askUser(chatId, agent.name, question, signal)
@@ -406,6 +423,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const behind = !!have && !!listed && have.savedAt !== null && listed.updatedAt > have.savedAt && get().runningChat !== chatId
       if (have && !behind) {
         set((s) => ({ active: { ...s.active, [projectId]: chatId } }))
+        pickAgentOf(chatId)
         return null
       }
       set((s) => ({ active: { ...s.active, [projectId]: chatId }, opening: chatId }))
@@ -426,7 +444,9 @@ export const useCopilot = create<CopilotState>((set, get) => {
         restoreConversation(chatId, contents.conversation)
         // Numbered again: entry ids are this tab's own.
         const entries = contents.entries.map((e) => ({ ...e, id: nextEntryId++ }))
-        done({ projectId, entries, createdAt: stored.createdAt, savedAt: stored.updatedAt, stored: stored.parts })
+        const { agent } = contents.conversation
+        done({ projectId, entries, createdAt: stored.createdAt, savedAt: stored.updatedAt, stored: stored.parts, ...(agent && { agent }) })
+        if (get().active[projectId] === chatId) pickAgentOf(chatId)
         return null
       } catch {
         done(null)

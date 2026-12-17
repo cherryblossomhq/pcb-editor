@@ -7,6 +7,8 @@ import { CHANNELS, type AgentTurnHandlers, type DesktopApi, type ToolCallRequest
 
 const changeListeners = new Map<string, Set<() => void>>()
 ipcRenderer.on(CHANNELS.changed, (_event, id: string) => changeListeners.get(id)?.forEach((listener) => listener()))
+const chatListeners = new Map<string, Set<() => void>>()
+ipcRenderer.on(CHANNELS.chatsChanged, (_event, project: string) => chatListeners.get(project)?.forEach((listener) => listener()))
 
 // Each request to an agent, by its turn id: where its events and tool calls go.
 const turns = new Map<string, AgentTurnHandlers>()
@@ -53,6 +55,22 @@ const api: DesktopApi = {
       return () => {
         set.delete(own)
         if (!set.size) changeListeners.delete(id)
+      }
+    },
+  },
+  chats: {
+    list: (project) => ipcRenderer.invoke(CHANNELS.chatsList, project),
+    load: (project, chat) => ipcRenderer.invoke(CHANNELS.chatsLoad, project, chat),
+    save: (project, chat) => ipcRenderer.invoke(CHANNELS.chatsSave, project, chat),
+    remove: (project, chat) => ipcRenderer.invoke(CHANNELS.chatsRemove, project, chat),
+    onChanged(project, listener) {
+      const set = chatListeners.get(project) ?? new Set()
+      chatListeners.set(project, set)
+      const own = () => listener()
+      set.add(own)
+      return () => {
+        set.delete(own)
+        if (!set.size) chatListeners.delete(project)
       }
     },
   },

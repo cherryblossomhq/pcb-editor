@@ -1,7 +1,8 @@
 /**
- * Where Sakura's chats are kept: each user's own, per project, so a past chat can be read again and carried on. The host
- * implements it, as it does `ProjectStorage`: the website's keeps them in the account, which follows the user to any device.
- * Where the host keeps none (the development harness, the tests), `memoryChats` keeps them for as long as the page is open.
+ * Where the AI panel's chats are kept: each user's own, per project, so a past chat can be read again and carried on. The
+ * host implements it, as it does `ProjectStorage`: the website's keeps them in the account, which follows the user to any
+ * device; the desktop app keeps its own projects' on the computer, its agents' chats with Sakura's. Where the host keeps
+ * none (the development harness, the tests), `memoryChats` keeps them for as long as the page is open.
  *
  * A chat is stored as a chat file (`ai/chatFile.ts`), text the editor alone reads and writes, in parts, beside its title
  * and dates for the list. A save sends only the parts that changed since the tab last saved or read the chat, on top of

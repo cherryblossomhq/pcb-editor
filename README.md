@@ -139,6 +139,9 @@ agent makes for you, named for the day and your first message
 (`2026-12-16-a-blinky-board-1f3a9c2e`). Deleting the chat asks whether its
 folder goes to the Trash too, and deleting the project asks the same for all
 its chats' folders; an empty one just goes.
+Chats on your computer's projects, your agents' and Sakura's, are saved on the
+computer: they're there as you left them when you open the app again, and
+opening one carries on with the agent it was with.
 The button beside the model picker sets how freely the agent works, for each
 agent:
 

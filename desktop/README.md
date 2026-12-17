@@ -76,6 +76,10 @@ command to copy; **Look again** in the menu finds it once it's ready.
   session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
   remembers what was said; deleting the chat forgets it.
+- **Your chats are kept.** On your computer's projects, every chat (your
+  agents' and Sakura's) is saved on the computer, and is there as you left it
+  when you open the app again. Opening one picks the agent it was with, so it
+  carries on that agent's session. Deleting the project deletes its chats.
 - **Your plan, your limits.** The requests go from the agent to its maker, on
   your subscription. Nothing passes through Cherry Blossom.
 - **Sakura**, the editor's own AI agent, is in the same menu. She runs on
@@ -187,7 +191,8 @@ blockmaps installed apps update from.
 ## How it works
 
 ```
-main/        the main process: the projects folder (projects.ts), the pages'
+main/        the main process: the projects folder (projects.ts), their
+             chats (chats.ts), the pages'
              app://cherryblossom origin (serve.ts), the MCP server
              (mcpServer.ts), the hidden window tool calls run in
              (toolRunner.ts), KiCad's 3D models (kicadModels.ts), the user's
@@ -210,6 +215,11 @@ tests/       unit tests (vitest); e2e/ launches the app with Playwright (launch.
   folder. The editor windows and the assistants' tool calls send it what an
   edit changed, as a batch, and every open window follows the batches, as the
   hosted app's tabs follow a collaborator's.
+- **Chats are files too.** The main process keeps the chats of the folder's
+  projects in the app's user data, one file per chat (`chats/<chat id>.json`,
+  the editor's own chat file) and an index, and every window follows the
+  others' saves. Each chat's file says which agent it was last carried on
+  with.
 - **Tool calls run on a page.** The MCP server hands each call to a hidden
   window running the editor's own code, one at a time. `look` draws its
   pictures there (the 3D board too), and the router runs in its worker, as for

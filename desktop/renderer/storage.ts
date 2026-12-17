@@ -1,6 +1,39 @@
+import type { ChatSource } from "../../src/store/chats"
 import type { ProjectStorage } from "../../src/store/storage"
 import { browserPresence } from "../../src/store/presence"
-import type { DesktopProjects } from "../shared/api"
+import type { DesktopChats, DesktopProjects } from "../shared/api"
+
+const asError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+
+/**
+ * The AI panel's chats on this computer's projects, kept by the main process (`main/chats.ts`): every agent's, Sakura's
+ * too, so they are there when the app opens again. Each window follows the others' saves, as it follows their edits.
+ */
+export function desktopChats(chats: DesktopChats): ChatSource {
+  return {
+    watch(projectId, listener, onError) {
+      let closed = false
+      let asked = 0
+      const emit = () => {
+        // Only the last answer counts: an earlier one landing after it would be behind.
+        const ask = ++asked
+        void chats.list(projectId).then(
+          (list) => !closed && ask === asked && listener(list),
+          (error: unknown) => !closed && ask === asked && onError(asError(error)),
+        )
+      }
+      const off = chats.onChanged(projectId, emit)
+      emit()
+      return () => {
+        closed = true
+        off()
+      }
+    },
+    load: (projectId, chatId) => chats.load(projectId, chatId),
+    save: (projectId, chat) => chats.save(projectId, chat),
+    remove: (projectId, chatId) => chats.remove(projectId, chatId),
+  }
+}
 
 /**
  * The editor's `ProjectStorage` on the projects folder the main process keeps (`main/projects.ts`).
@@ -8,7 +41,7 @@ import type { DesktopProjects } from "../shared/api"
  * the others' batches as it would a collaborator's: told that a project changed, it asks for what
  * came after the revision it holds.
  */
-export function desktopStorage(projects: DesktopProjects): ProjectStorage {
+export function desktopStorage(projects: DesktopProjects, chats: DesktopChats): ProjectStorage {
   return {
     // The editor's copy for project files in a folder on this computer.
     location: "folder",
@@ -17,7 +50,7 @@ export function desktopStorage(projects: DesktopProjects): ProjectStorage {
       const emit = () =>
         void projects.list().then(
           (list) => !closed && listener(list),
-          (error: unknown) => !closed && onError(error instanceof Error ? error : new Error(String(error))),
+          (error: unknown) => !closed && onError(asError(error)),
         )
       const off = projects.onListChanged(emit)
       emit()
@@ -51,7 +84,7 @@ export function desktopStorage(projects: DesktopProjects): ProjectStorage {
           else closed = true
           listener(event)
         } catch (error) {
-          if (!closed) onError(error instanceof Error ? error : new Error(String(error)))
+          if (!closed) onError(asError(error))
         } finally {
           running = false
           if (again && !closed) {
@@ -69,5 +102,6 @@ export function desktopStorage(projects: DesktopProjects): ProjectStorage {
     },
     // The app's windows see each other's faces and selections on a project, as a browser's tabs do.
     presence: browserPresence(),
+    chats: desktopChats(chats),
   }
 }
