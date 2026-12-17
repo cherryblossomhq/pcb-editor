@@ -2121,6 +2121,8 @@ export interface NetClass {
   microViaDrill?: number
   diffPairWidth?: number
   diffPairGap?: number
+  /** #436: the most of a differential pair's track that may run apart from the other (its uncoupled length, mm); absent: no limit. Checked by DRC. */
+  diffPairMaxUncoupled?: number
   /** Nets in the class, by name, as the schematic names them. */
   nets: string[]
   /** Wildcard patterns (`*` and `?`, or a regular expression) that also put a net in the class, as KiCad's net class patterns do. */
@@ -2146,6 +2148,7 @@ export interface DefaultNetClass {
   microViaDrill?: number
   diffPairWidth?: number
   diffPairGap?: number
+  diffPairMaxUncoupled?: number
 }
 
 /** A page size: KiCad's named sizes (ISO A5 to A0, ANSI A to E, the US paper sizes), or `User`, a width and height of its own. */
@@ -2355,6 +2358,11 @@ export interface Project {
   kicad?: KicadCarry
   /** X21: KiCad's net chains (a run of nets through series parts, tuned as one): by name, in file order. */
   netChains?: NetChain[]
+  /**
+   * #436: differential pairs set by hand, and pairs found by name that were taken apart (`off`), by their positive net (`model/diffPairs.ts`).
+   * Absent: every pair is the one the nets' names give (`USB_DP` and `USB_DN`).
+   */
+  diffPairs?: DiffPair[]
   /** X19: the fonts a KiCad board embeds, whose bytes the host's model file store keeps (the project names them by hash). Absent: none. */
   fonts?: ProjectFonts
   board: BoardDef
@@ -2405,6 +2413,17 @@ export interface Project {
    * connect (`ComponentInstance.nc`) by component id.
    */
   importMarks?: { checks?: string[]; noConnect?: Record<string, string[]> }
+}
+
+/**
+ * #436: two nets routed as a differential pair, by name: `p` the positive one, `n` the negative. `off` says the two nets are no pair though their
+ * names read as one (a pair found by name that the user took apart). A net is in one entry at most.
+ */
+export interface DiffPair {
+  name: string
+  p: string
+  n: string
+  off?: true
 }
 
 /** X21: a net chain (KiCad 11): the nets it runs through, in order, and the pads it ends on, as a part's id and the pad's place in its land. */

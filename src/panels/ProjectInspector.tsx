@@ -35,6 +35,8 @@ import { ColorField, CommitInput, flashClass, Group, LengthInput, Row, RuleGroup
 import { Select } from "../ui/select"
 import { onBoard } from "../model/partFlags"
 import { LayersSection } from "./LayersSection"
+import { ImpedanceSection } from "./ImpedanceSection"
+import { DiffPairsSection } from "./DiffPairsSection"
 import { FabSection } from "./FabSection"
 import { boardFab, rulesMatchFab } from "../model/fabs"
 import { VariantsSection } from "./VariantPanels"
@@ -79,7 +81,12 @@ function ProjectPageBody({ page, project }: { page: ProjectPage; project: Projec
         </>
       )
     case "layers":
-      return <LayersSection project={project} />
+      return (
+        <>
+          <LayersSection project={project} />
+          <ImpedanceSection project={project} />
+        </>
+      )
     case "rules":
       return (
         <>
@@ -100,6 +107,7 @@ function ProjectPageBody({ page, project }: { page: ProjectPage; project: Projec
       return (
         <>
           <NetsSection project={project} />
+          <DiffPairsSection project={project} />
           <NetChainsSection project={project} />
         </>
       )

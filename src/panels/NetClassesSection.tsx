@@ -9,6 +9,7 @@ import {
   classIndex,
   classNameOf,
   classNameProblem,
+  classValuesOfClass,
   defaultClassName,
   findClearanceRule,
   removeClearanceRule,
@@ -21,7 +22,10 @@ import {
   setDefaultClassField,
   splitPatterns,
   type ClassField,
+  type ClassValues,
 } from "../model/netClasses"
+import { readings, type Reading } from "../model/impedance"
+import { layerLabel } from "../model/stack"
 import { formatLength } from "../model/rules"
 import type { ClearanceRule, DesignRules, NetClass, Project } from "../model/types"
 import { getConnectivity } from "../store/analysis"
@@ -63,9 +67,9 @@ export function NetClassesSection({ project }: { project: Project }) {
         </p>
       )}
       {classes.map((c) => (
-        <ClassCard key={c.name} cls={c} rules={rules} nets={names} />
+        <ClassCard key={c.name} cls={c} rules={rules} nets={names} board={project.board} />
       ))}
-      {(classes.length > 0 || rules.defaultClass) && <DefaultClassCard rules={rules} />}
+      {(classes.length > 0 || rules.defaultClass) && <DefaultClassCard rules={rules} board={project.board} />}
     </Section>
   )
 }
@@ -157,11 +161,12 @@ const FIELD_ROWS: { field: ClassField; label: string; hint: string; group: "main
   { field: "viaDrill", label: "Via drill", hint: "Drill of new vias on these nets", group: "main" },
   { field: "diffPairWidth", label: "Pair trace width", hint: "Width of each trace of a differential pair", group: "pair" },
   { field: "diffPairGap", label: "Pair gap", hint: "Gap between the traces of a differential pair", group: "pair" },
+  { field: "diffPairMaxUncoupled", label: "Max uncoupled", hint: "The most each trace of a pair may run away from the other; Checks flags more", group: "pair" },
   { field: "microViaDiameter", label: "Micro via diameter", hint: "Copper diameter of new micro vias on these nets", group: "micro" },
   { field: "microViaDrill", label: "Micro via drill", hint: "Drill of new micro vias on these nets", group: "micro" },
 ]
 
-function ClassCard({ cls, rules, nets }: { cls: NetClass; rules: DesignRules; nets: string[] }) {
+function ClassCard({ cls, rules, nets, board }: { cls: NetClass; rules: DesignRules; nets: string[]; board: Project["board"] }) {
   const unit = useLengthUnit()
   const base = classIndex(rules).base
   const index = classIndex(rules)
@@ -205,6 +210,7 @@ function ClassCard({ cls, rules, nets }: { cls: NetClass; rules: DesignRules; ne
           ))}
         </RuleGroup>
       ))}
+      <ClassImpedance board={board} values={classValuesOfClass(rules, cls.name)} />
       <Field label="Nets" hint="A net takes the class that lists it first; a net no class lists takes the first whose pattern fits, and every other is in Default.">
         <div className="space-y-1">
           {cls.nets.length === 0 && <p className="text-[12px] text-ink-3">No nets yet.</p>}
@@ -279,12 +285,13 @@ export function NetClassField({ project, net }: { project: Project; net: string 
 const DEFAULT_ONLY = [
   { field: "diffPairWidth", label: "Pair trace width", hint: "Width of each trace of a differential pair in the Default class" },
   { field: "diffPairGap", label: "Pair gap", hint: "Gap between the traces of a differential pair in the Default class" },
+  { field: "diffPairMaxUncoupled", label: "Max uncoupled", hint: "The most each trace of a pair in the Default class may run away from the other" },
   { field: "microViaDiameter", label: "Micro via diameter", hint: "Copper diameter of new micro vias on nets in the Default class" },
   { field: "microViaDrill", label: "Micro via drill", hint: "Drill of new micro vias on nets in the Default class" },
 ] as const
 
 /** What the Default class has besides the design rules (a differential pair, micro vias), and the name and description it came with. */
-function DefaultClassCard({ rules }: { rules: DesignRules }) {
+function DefaultClassCard({ rules, board }: { rules: DesignRules; board: Project["board"] }) {
   const d = rules.defaultClass
   return (
     <div className="mt-2 space-y-1 rounded-[8px] border border-line px-2.5 py-2" role="group" aria-label={`Net class ${defaultClassName(rules)}`}>
@@ -295,6 +302,24 @@ function DefaultClassCard({ rules }: { rules: DesignRules }) {
           <LengthInput ariaLabel={`Default ${f.label}`} min={0} optional placeholder="none" value={d?.[f.field] ?? null} onCommit={(v) => commitRules((r) => setDefaultClassField(r, f.field, v === null ? undefined : v))} />
         </RuleRow>
       ))}
+      <ClassImpedance board={board} values={classValuesOfClass(rules, "")} />
+    </div>
+  )
+}
+
+/**
+ * What a class's widths come to as impedance on the board's stackup (#432): its trace width over the plane under the front layer and on the first
+ * inner layer, and its pair at its pair width and gap. The Layers page's calculator has the detail and writes a width for a target.
+ */
+function ClassImpedance({ board, values }: { board: Project["board"]; values: ClassValues }) {
+  const single = readings(board, values.traceWidth)
+  const pair = values.diffPairWidth !== undefined && values.diffPairGap !== undefined ? readings(board, values.diffPairWidth, { w: values.diffPairWidth, s: values.diffPairGap }) : []
+  if (!single.length) return null
+  const line = (r: Reading[]) => r.map((x) => `${Math.round(x.z)} Ω on ${layerLabel(board, x.layer)}`).join(", ")
+  return (
+    <div className="space-y-0.5 pt-1 text-[11.5px] text-ink-2" aria-label={`Impedance of ${values.name}`} title="From the stackup by closed forms, within about 3 % of a field solver: the Layers page's impedance calculator has the detail">
+      <p>Trace: {line(single)}</p>
+      {pair.length > 0 && <p>Pair: {line(pair)} differential</p>}
     </div>
   )
 }

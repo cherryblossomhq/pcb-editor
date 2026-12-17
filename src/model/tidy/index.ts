@@ -1,5 +1,6 @@
 import { emptyBox, expandBox, pointOnSegment, round, samePoint, snap, type Box } from "../../lib/geometry"
 import { renameChainNets } from "../netChains"
+import { renamePairNets } from "../diffPairs"
 import { renameStoredNets } from "../copperNets"
 import { renameClassNets } from "../netClasses"
 import { renameNetLooks } from "../netColors"
@@ -1439,7 +1440,7 @@ export function renameNets(project: Project, renamed: Record<string, string>): P
   const netWidths = widths ? Object.fromEntries(Object.entries(widths).map(([k, v]) => [renamed[k] ?? k, v])) : undefined
   // a net class lists its nets by name too, so it follows a net that was renamed
   const rules = renameNetLooks(renameClassNets(netWidths ? { ...project.rules, netWidths } : project.rules, renamed), renamed)
-  return renameChainNets(renameStoredNets({ ...project, zones, vias, rules }, renamed), renamed)
+  return renamePairNets(renameChainNets(renameStoredNets({ ...project, zones, vias, rules }, renamed), renamed), renamed)
 }
 
 /**

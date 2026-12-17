@@ -855,6 +855,10 @@ const CLASS_SIZES: [string, ClassField, number, number][] = [
   ["trace_width", "traceWidth", 0.05, 10],
   ["via_diameter", "viaDiameter", 0.2, 5],
   ["via_drill", "viaDrill", 0.1, 3],
+  // #436: a differential pair's track width and gap, and the most of it that may run uncoupled (checked).
+  ["diff_pair_width", "diffPairWidth", 0.05, 10],
+  ["diff_pair_gap", "diffPairGap", 0.05, 10],
+  ["max_uncoupled", "diffPairMaxUncoupled", 0, 1000],
 ]
 
 /** The named nets with pins, and a sentence that points to the near ones for a name that is not one of them. */
@@ -882,7 +886,7 @@ const sentence = (m: string) => (/[.!?]$/.test(m.trim()) ? m.trim() : `${m.trim(
 const setNetClassTool: PcbToolSpec = {
   name: "set_net_class",
   description:
-    "Make, change or remove a net class: nets with their own clearance to every other net, trace width and via size, as KiCad's. Two nets keep the larger of their classes' clearances, so a Mains class at 2.5 mm holds its nets 2.5 mm from the rest while those keep the board's. Routing, pours and checks follow it: clear_routing and route_pcb its nets after a change. A size left out is Default's (the design rules); a width from set_net_width wins.",
+    "Make, change or remove a net class: nets with their own clearance to every other net, trace width and via size, as KiCad's. Two nets keep the larger of their classes' clearances, so a Mains class at 2.5 mm holds its nets 2.5 mm from the rest while those keep the board's. Routing, pours and checks follow it: clear_routing and route_pcb its nets after a change. A size left out is Default's (the design rules); a width from set_net_width wins. Differential pairs (USB_DP/USB_DN, D+/D-, found by name): diff_pair_width and diff_pair_gap size a pair, its two nets keep the gap not the clearance, and Checks hold it to the gap and to max_uncoupled mm uncoupled. route_pcb routes each net of a pair on its own at diff_pair_width, not side by side.",
   input_schema: {
     type: "object",
     properties: {
@@ -938,12 +942,13 @@ const setNetClassTool: PcbToolSpec = {
     const members = getConnectivity(next).nets.filter((n) => n.pins.length > 0 && index.classOf(n.name)?.name === cls).map((n) => n.name)
     const own = rules.netClasses!.find((c) => c.name === cls)!
     const size = (field: ClassField, label: string) => `${label} ${len(v[field] as number)} mm${own[field] === undefined ? " (Default's)" : ""}`
+    const pair = v.diffPairWidth !== undefined && v.diffPairGap !== undefined ? `, differential pair ${len(v.diffPairWidth)} mm wide ${len(v.diffPairGap)} mm apart${v.diffPairMaxUncoupled !== undefined ? ` (at most ${len(v.diffPairMaxUncoupled)} mm uncoupled)` : ""}` : ""
     const analysis = getPcbAnalysis(next)
     const errors = analysis.violations.filter((x) => x.severity === "error" && x.kind !== "unrouted").length
     const missed = [...new Set(next.zones.filter((z) => z.net && !z.keepout).map((z) => z.net))].map((net) => pourMissNote(next, analysis, net)).join("")
     return ok(
       next,
-      `Net class ${cls}${existing ? "" : " made"}: ${size("clearance", "clearance")}, ${size("traceWidth", "trace width")}, ${size("viaDiameter", "via")}/${len(v.viaDrill)} mm. Nets in it: ${members.join(", ") || "none yet"}. Two nets keep the larger of their classes' clearances; traces already down keep their place, so clear_routing them and route_pcb.${errors ? ` The board now has ${errors} check error(s); run_checks lists them.` : ""}${missed}`,
+      `Net class ${cls}${existing ? "" : " made"}: ${size("clearance", "clearance")}, ${size("traceWidth", "trace width")}, ${size("viaDiameter", "via")}/${len(v.viaDrill)} mm${pair}. Nets in it: ${members.join(", ") || "none yet"}. Two nets keep the larger of their classes' clearances; traces already down keep their place, so clear_routing them and route_pcb.${errors ? ` The board now has ${errors} check error(s); run_checks lists them.` : ""}${missed}`,
       `${existing ? "Changed" : "Made"} net class ${cls}`,
     )
   },

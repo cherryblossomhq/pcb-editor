@@ -2141,6 +2141,7 @@ function netClassSummary(r: DesignRules) {
       ...(c.viaDrill !== undefined ? { via_drill: c.viaDrill } : {}),
       ...(c.diffPairWidth !== undefined ? { diff_pair_width: c.diffPairWidth } : {}),
       ...(c.diffPairGap !== undefined ? { diff_pair_gap: c.diffPairGap } : {}),
+      ...(c.diffPairMaxUncoupled !== undefined ? { max_uncoupled: c.diffPairMaxUncoupled } : {}),
       nets: c.nets.length > CLASS_NETS_SHOWN ? [...c.nets.slice(0, CLASS_NETS_SHOWN), `... ${c.nets.length - CLASS_NETS_SHOWN} more`] : c.nets,
       ...(c.patterns?.length ? { patterns: c.patterns } : {}),
     }))

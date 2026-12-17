@@ -3,6 +3,7 @@ import { isObject } from "../lib/guards"
 import { cleanBlockName } from "./blocks"
 import { clean, DEFAULT_TEXT_SIZE, isDrawingColor, isLineDash, isLineWeight } from "./drawings"
 import { normalizeNetChains } from "./netChains"
+import { normalizeDiffPairs } from "./diffPairs"
 import { normalizePoints, normalizeUnits } from "./pcbPoints"
 import { normalizeVia, unpackVias } from "./viaCodec"
 import { packDimensions, packGroups, packImages, defaultPartGroupId, unpackDimensions, unpackGroups, unpackImages, type DimensionStyleDef } from "./dimCodec"
@@ -1169,6 +1170,7 @@ export function normalizeProject(raw: Partial<Project> & { id: string }): Projec
     images: images.length ? images : undefined,
     fonts: normalizeFonts((raw as { fonts?: unknown }).fonts, components),
     netChains: normalizeNetChains((raw as { netChains?: unknown }).netChains),
+    diffPairs: normalizeDiffPairs((raw as { diffPairs?: unknown }).diffPairs),
     points: normalizePoints((raw as { points?: unknown }).points),
     board,
     rules: normalizeRules(raw.rules),

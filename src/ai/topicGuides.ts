@@ -121,7 +121,7 @@ export const TOPICS: Record<TopicName, TopicGuide> = {
 - A sink with only its 5.1 k resistors can count on 500 mA (USB 2.0). More needs the source's current read from CC, or the user's word.
 - ESD protection (a TVS array such as USBLC6-2) on D+, D- and VBUS at the connector, before anything else: traces go connector, ESD chip, then the chip.
 - VBUS: a polyfuse above the load, and no more than 10 uF on VBUS where it enters.
-- D+ and D- run as a pair: side by side, equal in length within a few mm, short, no stubs, over unbroken ground, about 90 ohm differential; series resistors only where the chip's datasheet asks for them.
+- D+ and D- run as a pair: side by side, equal in length within a few mm, short, no stubs, over unbroken ground, about 90 ohm differential; series resistors only where the chip's datasheet asks for them. Name them as a pair (USB_DP and USB_DM, or D+ and D-): the board finds the pair by its names. Give it a net class with diff_pair_width and diff_pair_gap (set_net_class); Checks then hold the two to that gap. route_pcb routes each of the two on its own at diff_pair_width, not side by side: where they must stay together, draw_trace them as two traces at the gap.
 - The connector flush with the board edge, mouth out, with its shell tabs soldered.
 - A board with its own supply senses VBUS through a divider and never drives it.`,
   },

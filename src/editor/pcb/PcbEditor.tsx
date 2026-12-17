@@ -57,6 +57,10 @@ import { dragSegment, dragVertex, planSegmentDrag, planVertexDrag, snapSegmentMo
 import { applyShove, placeVia, samePush, type Head, type RouteSpec, type ShoveState, type ShoveWorld } from "../../model/shove"
 import { withPartZones } from "../../model/partZones"
 import { dropCorners, fixHead, headTo, newRun, openRoute, piecesOn, pushedDrag, stageOf, worldOf, type RouteRun, type RouteSession } from "./interactiveRoute"
+import { pairEnd, pairSkew, pairSpecOf, startPair, type PairRouting } from "./pairRouting"
+import { pairHead, pairTraces, type PairHead } from "../../model/shove/pair"
+import { pathLength } from "../../model/shove/geom"
+import type { PairPads, PairPaths } from "../../model/pairRoute"
 import { hitIndex, netCopper } from "./hitIndex"
 import { stitchingVias, viaShown } from "./viaRoles"
 import { byOpacity, fadedPaths, mergedPaths, padPaths, ratsnestPaths, viaPaths, type PathPiece } from "./boardPaths"
@@ -150,7 +154,7 @@ type Mode =
   /** The slot tool, one end placed. */
   | { kind: "slot"; a: Vec2 }
   /** `width` is set once W has picked a preferred width; until then the net's width applies. */
-  | { kind: "route"; layer: CopperLayer; points: Vec2[]; netId: string | null; diagonalFirst: boolean; width?: number; /** X4: the next piece is an arc track; `mid` is the point on it that has been clicked (null before that). */ arc?: { mid: Vec2 | null } }
+  | { kind: "route"; layer: CopperLayer; points: Vec2[]; netId: string | null; diagonalFirst: boolean; width?: number; /** X4: the next piece is an arc track; `mid` is the point on it that has been clicked (null before that). */ arc?: { mid: Vec2 | null }; /** #436: a differential pair routed together: `points` are its centreline (`pairRouting.ts`). */ pair?: PairRouting }
   /** Dragging one of the three points of a selected arc track. */
   | { kind: "arcEdit"; id: string; index: 0 | 1 | 2; moved: boolean }
   /** Dragging a segment of a straight track square to itself, its neighbours following (`model/traceDrag.ts`). */
@@ -504,6 +508,8 @@ export function PcbEditor() {
   const posture = useRef<{ from: Vec2; dir: Vec2 | null; manual: boolean } | null>(null)
   /** The piece from the last corner to the pointer, as push and shove made it (null while there is none to draw). */
   const [head, setHead] = useState<Head | null>(null)
+  /** #436: where a pair route ends when the pointer is on copper of its nets (`pairEnd`), as the last snap found it. */
+  const pairEndRef = useRef<{ at: Vec2; end: PairPads } | null>(null)
   /** A drag of a track's copper with push and shove: the board it began on, and how far the last move that could be made went. */
   const dragShove = useRef<{ world: ShoveWorld; ok: number } | null>(null)
   /** Where that drag last could go (a segment's move, a corner's place). */
@@ -642,7 +648,11 @@ export function PcbEditor() {
   const routeSession = (m: Routing): RouteSession => {
     const run = routeRun()
     const api = projectApi()
-    run.session ??= openRoute(api.transientBase ?? api.project!, run, m.points[0], m.netId, m.layer)
+    if (!run.session) {
+      run.session = openRoute(api.transientBase ?? api.project!, run, m.points[0], m.netId, m.layer)
+      // A pair joins the board at its two pads: a pushed track is never swept across either.
+      if (m.pair) run.session.stages[0].state.routeAnchors = [m.pair.start.p, m.pair.start.n]
+    }
     return run.session
   }
 
@@ -679,8 +689,22 @@ export function PcbEditor() {
   const routeSnap = (m: Extract<Mode, { kind: "route" }>, world: Vec2, free: boolean): { at: Vec2; hit: Hit | null } => {
     const snapped = snapTarget(world, free)
     const net = hitNet(snapped.hit)
+    if (m.pair) {
+      // A pair ends between copper of its two nets side by side; anywhere else its centreline goes to the grid.
+      const end = pairEnd(m.pair, net, snapped.at, world)
+      pairEndRef.current = end
+      if (end) return { at: end.at, hit: snapped.hit }
+      return { at: free ? { x: round(world.x, 3), y: round(world.y, 3) } : snapPoint(world, pcbGrid()), hit: null }
+    }
     if (!m.netId || !net || net === m.netId || uiApi().settings.routeMode === "ignore") return snapped
     return { at: free ? { x: round(world.x, 3), y: round(world.y, 3) } : snapPoint(world, pcbGrid()), hit: null }
+  }
+
+  /** #436: a pair's piece to `to`: to between its end pads when the last snap put the pointer on them. */
+  const pairHeadTo = (s: RouteSession, m: Routing, to: Vec2): PairHead => {
+    const end = pairEndRef.current && samePoint(pairEndRef.current.at, to, 1e-9) ? pairEndRef.current.end : null
+    const prefer = s.head && !s.head.reached ? pathLength(s.head.path) : undefined
+    return pairHead(stageOf(s), pairSpecOf(m.pair!, m.layer, m.points), to, uiApi().settings.routeMode, m.diagonalFirst, end, prefer)
   }
 
   /** The piece from the route's last corner to `to`, pushing (or going round) what is in its way, and the board shown with what it pushed. */
@@ -688,7 +712,7 @@ export function PcbEditor() {
     if (m.arc) return null
     const run = routeRun()
     const s = routeSession(m)
-    const h = headTo(s, routeSpec(m, endNet), to, uiApi().settings.routeMode, m.diagonalFirst)
+    const h = m.pair ? pairHeadTo(s, m, to) : headTo(s, routeSpec(m, endNet), to, uiApi().settings.routeMode, m.diagonalFirst)
     s.head = h
     s.to = to
     setHead(h)
@@ -703,9 +727,11 @@ export function PcbEditor() {
    * Put the route's corners so far on the board (and `extra` after them), with what they pushed (`push`, else what the corners clicked pushed) and
    * whatever `then` adds: one undo step. The piece's session ends; a route that goes on opens another on the board as it then is.
    */
-  const commitRoute = useCallback((m: Routing, extra: Vec2[] = [], push?: ShoveState | null) => {
+  const commitRoute = useCallback((m: Routing, extra: Vec2[] = [], push?: ShoveState | null, pairPaths?: PairPaths) => {
     const points = [...m.points, ...extra]
     const api = projectApi()
+    // A pair puts down its two traces: to where the last click got (the corners so far), or the paths it finished with.
+    const pair = m.pair ? (pairPaths ?? pairTraces(pairSpecOf(m.pair, m.layer, m.points), m.points.slice(-1))) : null
     const run = api.transientBase ? routeRef.current : null
     const pushes = push !== undefined ? push : run?.session ? stageOf(run.session) : null
     routeRef.current = null
@@ -714,6 +740,11 @@ export function PcbEditor() {
       // Copper drawn by hand is not locked: only Sakura locks, and an edit never does.
       let q = run ? piecesOn(run, p) : p
       if (pushes) q = applyShove(q, pushes)
+      if (pair && m.pair) {
+        // Nothing past the start pads (Esc straight after the click): nothing is put down, as for one trace.
+        if (points.length >= 2 && pair.p.length >= 2 && pair.n.length >= 2) for (const pts of [pair.p, pair.n]) q = addTrace(q, { layer: m.layer, width: m.pair.width, points: pts }).project
+        return q
+      }
       if (points.length >= 2) q = addTrace(q, { layer: m.layer, width: m.width ?? netTraceWidth(q.rules, netNameOf(q, m.netId)), points }).project
       return q
     }
@@ -897,6 +928,29 @@ export function PcbEditor() {
       return
     }
 
+    if (m.kind === "route" && m.pair) {
+      // #436: a pair's piece to the click; on copper of its two nets side by side, the pair is finished.
+      const { at: to } = routeSnap(m, e.world, native.altKey)
+      const end = pairEndRef.current && samePoint(pairEndRef.current.at, to, 1e-9)
+      const h = updateHead(postured(m, e.world, to), to) as PairHead | null
+      if (end && h?.reached && !h.crossed) {
+        commitRoute(m, h.path.slice(1), h.state, h.pair)
+        setMode({ kind: "idle" })
+      } else if (m.points.length > 1 && samePoint(to, m.points[m.points.length - 1])) {
+        commitRoute(m)
+        setMode({ kind: "idle" })
+      } else if (end && h?.crossed) {
+        setNote(`${m.pair.pName} and ${m.pair.nName} are the other way round here, so the traces would cross: finish the pair short of these pads (Esc) and cross the two by hand, one through a via`)
+      } else if (!h || h.path.length < 2) {
+        setNote(uiApi().settings.routeMode === "ignore" ? "The pair is already there" : "No room for the pair there: other copper is in the way (Routing › Ignore draws it anyway)")
+      } else {
+        const points = [...m.points, ...h.path.slice(1)]
+        fixHead(routeSession(m), h, points.length)
+        setMode({ ...m, points })
+      }
+      return
+    }
+
     if (m.kind === "route") {
       // The piece to the click as push and shove makes it: round what is in the way, or pushing it, or stopped short of it.
       const { at: to, hit: on } = routeSnap(m, e.world, native.altKey)
@@ -999,15 +1053,26 @@ export function PcbEditor() {
         netId = hit.netId
         if (!hit.pad.layers.includes(startLayer)) startLayer = hit.pad.layers[0]
       } else if (hit?.type === "trace") {
-        netId = pcb.traceNet.get(hit.id) ?? null
+        netId = getLiveAnalysis(p).traceNet.get(hit.id) ?? null
         startLayer = hit.layer
       } else if (hit?.type === "via") {
-        netId = pcb.viaNet.get(hit.id) ?? null
+        netId = getLiveAnalysis(p).viaNet.get(hit.id) ?? null
       }
       uiApi().setActiveLayer(startLayer)
       routeRef.current = null
       posture.current = null
+      pairEndRef.current = null
       setHead(null)
+      // #436: on copper of a differential pair's net, with the other net's beside it, the two are routed together from between them.
+      // The board's copper as it is now (the render's analysis can be from before the last edit's connections came): the via just put down is on its net.
+      const started = startPair(p, getConnectivity(p), getLiveAnalysis(p), netId, at, startLayer, e.world)
+      if (started && "pair" in started) {
+        const pr = started.pair
+        setMode({ kind: "route", layer: startLayer, points: [{ x: round((pr.start.p.x + pr.start.n.x) / 2), y: round((pr.start.p.y + pr.start.n.y) / 2) }], netId, diagonalFirst: false, width: pr.width, pair: pr })
+        if (!pr.fromClass) setNote(`${pr.className} sets no differential pair width and gap: the pair uses its trace width and clearance (set them in Rules › Net classes)`)
+        return
+      }
+      if (started) setNote(started.note)
       setMode({ kind: "route", layer: startLayer, points: [at], netId, diagonalFirst: false })
       return
     }
@@ -1564,7 +1629,24 @@ export function PcbEditor() {
           }
         }
         const session = projectApi().transientBase ? (routeRef.current?.session ?? null) : null
-        if (key === "v") placeViaAndSwitch()
+        if (m.pair && key === "d") {
+          // #436: one trace instead, from the copper clicked (a pad escape): the pair starts again from the two traces' ends.
+          if (m.points.length > 1) setNote("D routes one trace from where the pair began: take the corners back first (Backspace)")
+          else {
+            if (routeRef.current) routeRef.current.session = null
+            pairEndRef.current = null
+            redraw({ kind: "route", layer: m.layer, points: [m.pair.start[m.pair.own]], netId: m.netId, diagonalFirst: m.diagonalFirst })
+            setNote(`${m.pair.own === "p" ? m.pair.pName : m.pair.nName} on its own`)
+          }
+        } else if (m.pair && (key === "v" || key === "a" || key === "w")) {
+          setNote(
+            key === "v"
+              ? "A pair changes layer at two vias: finish it here, put a via on each trace, and route the pair on from them"
+              : key === "a"
+                ? "A pair is routed with straight and 45° pieces"
+                : `The pair is ${m.pair.className}'s pair width and gap: change them in Rules › Net classes`,
+          )
+        } else if (key === "v") placeViaAndSwitch()
         else if (key === "a") redraw({ ...m, arc: m.arc ? undefined : { mid: null } })
         else if (key === "/") {
           // The bend picked by hand: it stays until the next corner, whichever way the pointer goes.
@@ -1839,6 +1921,9 @@ export function PcbEditor() {
   const fencePreview = useFenceUi((s) => s.preview)
 
   const routeWidth = (mode.kind === "route" ? mode.width : undefined) ?? netTraceWidth(project.rules, mode.kind === "route" ? netName(mode.netId) : null)
+  // #436: a pair's two traces as the route would put them down now, and the skew they leave.
+  const pairShown = mode.kind === "route" && mode.pair ? ((head as PairHead | null)?.pair ?? pairTraces(pairSpecOf(mode.pair, mode.layer, mode.points), mode.points.slice(-1))) : null
+  const skew = mode.kind === "route" && mode.pair && pairShown ? pairSkew(mode.pair, pairShown) : null
   // Drawings on screen, by what they are drawn as: copper in its layer's group, silkscreen with the part silk, the rest muted.
   const vis: ShapeVisibility = useMemo(() => ({ hidden: hiddenShapeLayers, layers }), [hiddenShapeLayers, layers])
   const shown = useMemo(() => visibleShapes(worldShapes(project), vis), [project, vis])
@@ -2478,15 +2563,32 @@ export function PcbEditor() {
                     </>
                   ) : (
                     <>
-                      <polyline
-                        points={[...mode.points, ...(head ? head.path : routePreview(mode, cursor)).slice(1)].map((p) => `${p.x},${p.y}`).join(" ")}
-                        fill="none"
-                        stroke={copperColor(mode.layer)}
-                        strokeOpacity={0.85}
-                        strokeWidth={routeWidth}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
+                      {pairShown ? (
+                        // #436: the pair's two traces, and its centreline faintly between them.
+                        <g data-pair-preview={mode.pair?.name}>
+                          {[pairShown.p, pairShown.n].map((pts, i) => (
+                            <polyline key={i} points={pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={copperColor(mode.layer)} strokeOpacity={0.85} strokeWidth={routeWidth} strokeLinecap="round" strokeLinejoin="round" />
+                          ))}
+                          <polyline
+                            points={[...mode.points, ...(head ? head.path : [mode.points[mode.points.length - 1]]).slice(1)].map((p) => `${p.x},${p.y}`).join(" ")}
+                            fill="none"
+                            stroke="#fff"
+                            strokeOpacity={0.35}
+                            strokeWidth={px}
+                            strokeDasharray={`${3 * px} ${3 * px}`}
+                          />
+                        </g>
+                      ) : (
+                        <polyline
+                          points={[...mode.points, ...(head ? head.path : routePreview(mode, cursor)).slice(1)].map((p) => `${p.x},${p.y}`).join(" ")}
+                          fill="none"
+                          stroke={copperColor(mode.layer)}
+                          strokeOpacity={0.85}
+                          strokeWidth={routeWidth}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
                       {/* Where the piece stopped short of the pointer: what is in the way could not be pushed (or gone round) further. */}
                       {head && !head.reached && (
                         <line
@@ -2592,7 +2694,25 @@ export function PcbEditor() {
           Refilling copper pours. What is drawn and checked is the last fill until it is done.
         </div>
       ) : null}
-      {mode.kind === "route" ? (
+      {mode.kind === "route" && note ? (
+        // A route's note on its own line over the keys, wrapped: at the end of their row it ran under the canvas's corners, out of sight.
+        <div role="status" className={`pointer-events-none absolute bottom-12 ${AT_MIDDLE} w-max max-w-[min(560px,80%)] -translate-x-1/2 rounded-[8px] bg-[#2c2140] px-3 py-1.5 text-center text-[12px] text-silk shadow-float`}>
+          {note}
+        </div>
+      ) : null}
+      {mode.kind === "route" && mode.pair && skew ? (
+        <CanvasHint
+          dark
+          items={[
+            ["Click", "add a corner"],
+            ["Pair", `${mode.pair.name} ${formatLength(mode.pair.width, unit)} / ${formatLength(mode.pair.gap, unit, true)}`],
+            ["Skew", `${formatLength(skew.skew, unit, true)} (${formatLength(skew.p, unit)} / ${formatLength(skew.n, unit)})`],
+            ["D", "one trace"],
+            ["/", "flip bend"],
+            ["Esc", "finish and exit"],
+          ]}
+        />
+      ) : mode.kind === "route" ? (
         <CanvasHint
           dark
           items={[
@@ -2602,7 +2722,6 @@ export function PcbEditor() {
             ["W", `width ${formatLength(routeWidth, unit, true)}`],
             ["/", "flip bend"],
             ["Esc", "finish and exit"],
-            ...(note ? [["Note", note] as [string, string]] : []),
           ]}
         />
       ) : tool === "route" ? (

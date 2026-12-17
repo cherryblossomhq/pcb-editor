@@ -101,7 +101,7 @@ function clearOfBoard(state: ShoveState, spec: RouteSpec, path: readonly Vec2[])
  * is tried first, and the search goes on from there: what can be pushed is not always shorter the shorter the piece (halving from scratch made
  * the piece jump between two lengths), and each try is a whole push.
  */
-function longestStart(path: readonly Vec2[], ok: (p: Vec2[]) => boolean, prefer?: number): Vec2[] {
+export function longestStart(path: readonly Vec2[], ok: (p: Vec2[]) => boolean, prefer?: number): Vec2[] {
   const total = pathLength(path)
   let lo = 0
   let hi = total
