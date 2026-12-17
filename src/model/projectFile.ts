@@ -628,6 +628,14 @@ function normalizeSource(raw: unknown): PartSource | null {
       findings: strings(check.findings),
     }
   }
+  const verified = raw.verified
+  if (isObject(verified) && typeof verified.at === "string") {
+    out.verified = {
+      at: verified.at,
+      ...(typeof verified.by === "string" && verified.by && { by: verified.by }),
+      ...(typeof verified.userId === "string" && verified.userId && { userId: verified.userId }),
+    }
+  }
   return out
 }
 

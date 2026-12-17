@@ -868,6 +868,12 @@ export interface PartSource {
     /** What disagrees, each with its pin numbers or millimetres. */
     findings: string[]
   }
+  /**
+   * The user checked the part's pins and land against its datasheet and said so ("I checked this", issue #230): their word
+   * for the part, so Checks and Sakura report nothing more about where its pinout came from. `by` is the host's name for
+   * them (absent where the editor has no account) and `userId` its id; cleared when its pins or land change.
+   */
+  verified?: { at: string; by?: string; userId?: string }
 }
 
 // ---------- 3D models ----------

@@ -64,7 +64,7 @@ import { bodyStyleCount, fieldPlaceOf, fieldValue, symbolOf, unitCount } from ".
 import { SCH_GRID } from "../model/symbols"
 import { outlineGeometry, outlineState } from "../model/outline"
 import { outlineCrossingProblem } from "../model/outlineCrossing"
-import { addOutlinePaths, explicitPaths, joinPaths, resetOutline, setOutlinePaths } from "../model/outlineOps"
+import { addOutlinePaths, explicitPaths, joinPaths, resetOutline, scaleOutline, setOutlinePaths } from "../model/outlineOps"
 import { cutoutTexts, edgeText, parseOutlineText } from "../model/outlineText"
 import { flattenPath } from "../model/shapes"
 import { holesClearOfEdge, MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
@@ -1671,6 +1671,8 @@ const runChecksTool: ToolSpec = {
     if (parts.length) {
       lines.push(`Parts (${parts.length}):`)
       for (const f of parts.slice(0, 12)) lines.push(`- ${f.severity}: ${f.message}`)
+      // What the user can do about a part nobody verified (issue #230), for the reply.
+      if (parts.some((f) => f.trust)) lines.push("The user can set each pin's pad in Edit part > Pins (Fix pinout on the finding) and clear a finding with I checked this once they compared the part with its datasheet.")
     }
     if (!lines.length) return ok(project, ["All checks pass.", ignoredNote].filter(Boolean).join(" "), "Checks pass")
     if (ignoredNote) lines.push(ignoredNote)
@@ -1902,7 +1904,7 @@ function layersReport(project: Project) {
 const setBoardTool: ToolSpec = {
   name: "set_board",
   description:
-    "Set the board: size in mm (width and height together), thickness, corner radius, copper weight, surface finish, mask and silkscreen colours, corner mounting holes, and the fab it is made for (its stackup, and its limits in the design rules). Only the fields given change. Any shape: outline and add_cutouts are text of shapes in mm, y up: M x y (start), L x y, A mx my x y (arc through mx my to the end), O cx cy r (circle), S x1 y1 x2 y2 width (slot), Z (close); a shape inside another is a cutout. outline \"rect\" restores the rectangle; remove_cutouts counts from 0 as get_design lists them.",
+    "Set the board: size in mm (one side keeps the other; on a board of its own shape, scales its outline and cutouts, one side keeping its proportions), thickness, corner radius, copper weight, surface finish, mask and silkscreen colours, corner mounting holes, and the fab it is made for (its stackup, and its limits in the design rules). Only the fields given change. Any shape: outline and add_cutouts are text of shapes in mm, y up: M x y (start), L x y, A mx my x y (arc through mx my to the end), O cx cy r (circle), S x1 y1 x2 y2 width (slot), Z (close); a shape inside another is a cutout. outline \"rect\" restores the rectangle; remove_cutouts counts from 0 as get_design lists them.",
   input_schema: {
     type: "object",
     properties: {
@@ -1930,10 +1932,17 @@ const setBoardTool: ToolSpec = {
     const changed: string[] = []
     const shaped = input.outline !== undefined || input.add_cutouts !== undefined || input.remove_cutouts !== undefined
     const ownOutline = !!project.board.outline?.paths.length
-    if (ownOutline && input.outline !== "rect" && (input.width !== undefined || input.height !== undefined || input.corner_radius !== undefined || (input.mounting_holes !== undefined && !project.board.outline?.seed))) {
-      return fail(project, "The board has an outline of its own, so its size follows it and it has no corner radius or corner holes: pass outline \"rect\" to go back to a rectangle first")
+    const toRect = typeof input.outline === "string" && input.outline.trim().toLowerCase() === "rect"
+    // A board of its own shape has no corners to round or to put holes in; its size is its outline's, which width and height scale (#298).
+    const cornered = [input.corner_radius !== undefined && "corner_radius", input.mounting_holes !== undefined && input.mounting_holes !== "none" && !project.board.outline?.seed && "mounting_holes"].filter(Boolean)
+    if (ownOutline && !toRect && cornered.length) {
+      return fail(project, `The board has an outline of its own, so it has no rectangle corners for ${cornered.join(" or ")}: round its corners with arcs in outline (A), put holes in as cutouts (add_cutouts O x y r) or mounting hole parts, or pass outline "rect" first. width and height alone scale the outline.`)
     }
-    if (input.width !== undefined || input.height !== undefined) {
+    // Width and height on a board of its own shape (or one given an outline here) scale that outline once it is set, below.
+    const scaling = (input.width !== undefined || input.height !== undefined) && !toRect && (ownOutline || input.outline !== undefined)
+    if (scaling) {
+      for (const v of [input.width, input.height]) if (v !== undefined && !(Number(v) >= 5 && Number(v) <= 500)) return fail(project, "Board width and height must be between 5 and 500 mm")
+    } else if (input.width !== undefined || input.height !== undefined) {
       // One side given keeps the other: "make it 60 mm wide" was refused for want of a height (14 times).
       const width = input.width === undefined ? b.width : Number(input.width)
       const height = input.height === undefined ? b.height : Number(input.height)
@@ -2029,6 +2038,21 @@ const setBoardTool: ToolSpec = {
       if (typeof shapedTo === "string") return fail(project, shapedTo)
       next = shapedTo.project
       changed.push(...shapedTo.changed)
+    }
+    if (scaling) {
+      const size = { ...(input.width !== undefined && { width: Number(input.width) }), ...(input.height !== undefined && { height: Number(input.height) }) }
+      const scaled = scaleOutline(next, size)
+      if (scaled) {
+        const w = round(next.board.width * scaled.sx, 2)
+        const h = round(next.board.height * scaled.sy, 2)
+        if (!(w >= 5 && w <= 500 && h >= 5 && h <= 500)) return fail(project, `Scaled to keep its proportions the board would be ${w}x${h} mm: width and height must be between 5 and 500 mm. Give both.`)
+        next = scaled.project
+        const cuts = cutoutTexts(next.board).length
+        const by = Math.abs(scaled.sx - scaled.sy) < 1e-9 ? `x${round(scaled.sx, 4)}` : `x${round(scaled.sx, 4)} across, x${round(scaled.sy, 4)} up`
+        changed.push(
+          `outline scaled to ${next.board.width}x${next.board.height} mm (${by}, about its centre${cuts ? `, its ${cuts} cutout${cuts === 1 ? "" : "s"} with it` : ""}${scaled.curved ? `; ${scaled.curved} arc${scaled.curved === 1 ? "" : "s"} stretched into curves` : ""}; parts and copper stay where they are)`,
+        )
+      }
     }
     if (!changed.length) return fail(project, "Give at least one board property to change")
     // A board of another size or shape, or with its holes elsewhere, under the old stitching grid left vias beside the new holes and
@@ -2855,7 +2879,7 @@ function runBatch(spec: ToolSpec, batch: Batch, project: Project, input: ToolInp
 function runOne(spec: ToolSpec, project: Project, input: ToolInput, prepared: unknown, ctx: ToolContext): ToolOutcome {
   if (spec.name === "connect") return onSheet(spec, project, input, prepared, ctx, (p) => sheetOfPins(p, input))
   // The blocks' own sheet when they name one, else the sheet the editor shows: it was refused for want of a sheet seven times in a
-  // week. With no editor (an assistant over MCP) and no blocks to go by, it still asks which sheet rather than tidy the root.
+  // week. With no editor (an assistant over MCP) and no blocks to go by, it tidies the root and says so (#298: it asked which sheet).
   if (spec.name === "tidy_schematic") {
     const out = onSheet(spec, project, input, prepared, ctx, (p) => {
       const named = Array.isArray(input.blocks) ? input.blocks.map(String) : []

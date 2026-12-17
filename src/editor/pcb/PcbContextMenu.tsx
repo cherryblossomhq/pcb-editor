@@ -14,6 +14,7 @@ import {
   Maximize,
   PaintBucket,
   PanelRight,
+  Pencil,
   RotateCw,
   Search,
   Spline,
@@ -23,6 +24,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { findPart } from "../../model/library"
 import { schematicBounds } from "../../model/instances"
+import { partEditorEntry } from "../../panels/partMenu"
 import type { PcbAnalysis } from "../../model/pcb"
 import { copperLayers, layerLabel } from "../../model/stack"
 import type { CopperLayer, Project } from "../../model/types"
@@ -188,6 +190,8 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
           ]),
       inspect,
       ...(c ? [item("Show in schematic", <Spline size={ICON} />, showInSchematic)] : []),
+      // Its project part's editor: on its pins when Checks says its pinout is unverified (issue #230).
+      ...(c && count <= 1 ? partEditorEntry(project, c.partId, (label, run) => item(label, <Pencil size={ICON} />, run), viewer) : []),
       ...(viewer ? [] : [separator, remove(count > 1 ? `Delete ${count} parts` : "Delete part")]),
     ]
   }

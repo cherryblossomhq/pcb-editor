@@ -15,6 +15,7 @@ import { areaNames, areasOfPart, partInAreas, partSheet } from "../model/placeme
 import { isExact } from "../model/sheetItems"
 import { removeItems, updateComponent } from "../model/ops"
 import { partSourceLine } from "../model/partSource"
+import { PinoutTrust } from "./PinoutTrust"
 import { removeDimensions, removeImages } from "../model/boardObjects"
 import { selectedMountingHoles } from "../model/board"
 import { removeGraphics } from "../model/shapeOps"
@@ -575,13 +576,17 @@ const NEW_BLOCK = "__new"
 /** Where a project part's pins and land came from, with the credit its data asks for. */
 function PartSourceLine({ spec }: { spec: Parameters<typeof partSourceLine>[0] }) {
   const line = partSourceLine(spec)
-  if (!line) return null
+  if (!line || !spec) return null
   return (
-    <p className="-mt-0.5 text-[11.5px] leading-snug text-ink-3" title={line.credit}>
-      <span className="font-[600] text-ink-2">{line.label}</span>
-      {line.detail ? `. ${line.detail}` : ""}
-      {line.credit && <span className="mt-0.5 block text-[10.5px]">{line.credit}</span>}
-    </p>
+    <>
+      <p className="-mt-0.5 text-[11.5px] leading-snug text-ink-3" title={line.credit}>
+        <span className="font-[600] text-ink-2">{line.label}</span>
+        {line.detail ? `. ${line.detail}` : ""}
+        {line.credit && <span className="mt-0.5 block text-[10.5px]">{line.credit}</span>}
+      </p>
+      {/* Where its pinout came from, the unverified mark Checks has for it, Fix pinout and I checked this (issue #230). */}
+      <PinoutTrust spec={spec} />
+    </>
   )
 }
 

@@ -54,6 +54,9 @@ import { commitHere, dragHere, dropHere, shownPath, shownProject } from "../../s
 import { projectApi, useProjectStore } from "../../store/projectStore"
 import { PART_MIME, readPreset, selectionIds, uiApi, useUi, type LabelChoice, type SchTool } from "../../store/uiStore"
 import { PeerCursors, PeerSelections } from "../PeerLayer"
+import { PcbContextMenu, type MenuEntry } from "../pcb/PcbContextMenu"
+import { partEditorEntry } from "../../panels/partMenu"
+import { PanelRight, Pencil } from "lucide-react"
 import { useSch } from "../theme"
 import { hasTextSelection, toScreen, Viewport, WorldText, type ViewTransform, type ViewportHandle, type ViewportPointerEvent } from "../viewport"
 import { isTyping } from "../../ui/keys"
@@ -893,6 +896,28 @@ export function SchematicEditor() {
     }
   }
 
+  // A right click on a part: what can be done with it (issue #230: its project part's pins, from where the user is looking).
+  const [menu, setMenu] = useState<{ at: Vec2; entries: MenuEntry[] } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const onContextMenu = (e: ViewportPointerEvent) => {
+    if (modeRef.current.kind !== "idle") return
+    const { tol, pinTol } = tolerances()
+    const h = hitTest(project, e.world, tol, pinTol * 0.5)
+    const id = h?.type === "component" || h?.type === "field" ? h.id : h?.type === "pin" ? h.pin.componentId : null
+    const c = id ? project.components.find((x) => x.id === id) : undefined
+    if (!c) return
+    uiApi().select([`c:${c.id}`])
+    const row = (label: string, run: () => void): MenuEntry => ({ kind: "item", label, icon: <Pencil size={13} />, run })
+    setMenu({
+      at: e.screen,
+      entries: [
+        { kind: "header", label: c.ref },
+        { kind: "item", label: "Inspect", icon: <PanelRight size={13} />, run: () => uiApi().openPanel("inspect") },
+        ...partEditorEntry(whole, c.partId, row, projectApi().role === "viewer"),
+      ],
+    })
+  }
+
   const onDrop = (world: Vec2, data: DataTransfer) => {
     const partId = data.getData(PART_MIME)
     if (!partId || !findPart(partId)) return
@@ -1148,6 +1173,7 @@ export function SchematicEditor() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         onLeave={() => {
           setHover(null)
           setHoverHandle(null)
@@ -1183,6 +1209,7 @@ export function SchematicEditor() {
               />
             )}
             <PeerCursors view="schematic" project={project} t={t} />
+            {menu && <PcbContextMenu at={menu.at} entries={menu.entries} onClose={closeMenu} />}
           </>
         )}
       >

@@ -134,10 +134,11 @@ interface UiState {
   focusRequest: { x: number; y: number; box?: Box; fit?: boolean; view: View; n: number } | null
   settings: Settings
   /**
-   * The project part open in the part editor (`panels/PartEditor.tsx`), by id, or null; `remove` opens it on the question whether to remove it.
-   * Opening one stops placing a part: a save gives the part a new id, and the one in hand would be placed under the old.
+   * The project part open in the part editor (`panels/PartEditor.tsx`), by id, or null; `remove` opens it on the question whether to remove it,
+   * `tab` on one of its tabs (Fix pinout opens it on its pins). Opening one stops placing a part: a save gives the part a new id, and the one
+   * in hand would be placed under the old.
    */
-  partEditor: { id: string; remove?: true } | null
+  partEditor: { id: string; remove?: true; tab?: "pins" | "footprint" } | null
   /** Inspector sections folded away, by id, for the session. */
   folded: Record<string, boolean>
   /** The page of the project's settings shown with nothing selected. */
@@ -191,7 +192,7 @@ interface UiState {
   setCursor: (c: { x: number; y: number } | null) => void
   focus: (view: View, x: number, y: number, box?: Box, fit?: boolean) => void
   updateSettings: (s: Partial<Settings>) => void
-  openPartEditor: (partId: string | null, opts?: { remove?: boolean }) => void
+  openPartEditor: (partId: string | null, opts?: { remove?: boolean; tab?: "pins" | "footprint" }) => void
   toggleFolded: (id: string) => void
   setProjectPage: (page: ProjectPage) => void
   /** Show a page of the project's settings: nothing selected, Inspect open, and the section of that id (if any) unfolded, scrolled to and flashed. */
@@ -303,7 +304,8 @@ export const useUi = create<UiState>((set, get) => ({
     saveSettings(settings)
     set({ settings })
   },
-  openPartEditor: (id, opts) => set(id ? { partEditor: { id, ...(opts?.remove && { remove: true as const }) }, placing: null } : { partEditor: null }),
+  openPartEditor: (id, opts) =>
+    set(id ? { partEditor: { id, ...(opts?.remove && { remove: true as const }), ...(opts?.tab && { tab: opts.tab }) }, placing: null } : { partEditor: null }),
   toggleFolded: (id) => set({ folded: { ...get().folded, [id]: !get().folded[id] } }),
   setProjectPage: (projectPage) => set({ projectPage }),
   openProjectPage: (page, section) => {
