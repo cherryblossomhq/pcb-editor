@@ -69,6 +69,7 @@ import { cutoutTexts, edgeText, parseOutlineText } from "../model/outlineText"
 import { flattenPath } from "../model/shapes"
 import { holesClearOfEdge, MOUNTING_HOLE_PRESETS, mountingHoles, SURFACE_FINISHES } from "../model/board"
 import { applyCapability, BOARD_THICKNESSES, FAB_CAPABILITIES, matchCapability, THERMAL_RELIEF_OPTIONS } from "../model/rules"
+import { addZoneCutout, removeZoneHoles, zoneHoles } from "../model/zoneCutouts"
 import { addZone, makeZone, outlinePoints, removeZones, updateZone } from "../model/zoneOps"
 import { withPartZones } from "../model/partZones"
 import { settleTeardrops, teardropCount, teardropSettings } from "../model/teardrops"
@@ -2367,7 +2368,7 @@ const routePcbTool: ToolSpec = {
       const analysis = getPcbAnalysis(project)
       const want = (net: string | null | undefined) => !ids || (!!net && ids.includes(net))
       const traces = project.traces.filter((t) => !t.locked && want(analysis.traceNet.get(t.id)))
-      const vias = project.vias.filter((v) => !v.locked && !v.net && v.kind === undefined && want(analysis.viaNet.get(v.id)))
+      const vias = project.vias.filter((v) => !v.locked && !v.net && !v.fence && v.kind === undefined && want(analysis.viaNet.get(v.id)))
       if (traces.length || vias.length) {
         start = removeCopper(project, new Set(traces.map((t) => t.id)), new Set(vias.map((v) => v.id)))
         cleared = `Cleared ${traces.length} trace(s) and ${vias.length} via(s) first. `
@@ -2397,7 +2398,7 @@ const routePcbTool: ToolSpec = {
 const pourTool: ToolSpec = {
   name: "set_pour",
   description:
-    "Add or remove a copper pour (filled zone) for a net on a copper layer, usually GND on both layers. Pours connect same-net pads and keep clearance from other nets. With stitch, also tie the top and bottom pours of the net together with a grid of vias; route_pcb lifts them while it routes and lays them again after, so pour and stitch once, before routing. With polygon, the pour covers only that shape; with keepout, the shape keeps those things out and has no net. With places the shape is a placement area: those parts must sit inside it, and layout_pcb and place_parts keep them there. get_design lists zones by id.",
+    "Add or remove a copper pour (filled zone) for a net on a copper layer, usually GND on both layers. Pours connect same-net pads and keep clearance from other nets. With stitch, also tie the top and bottom pours of the net together with a grid of vias; route_pcb lifts them while it routes and lays them again after, so pour and stitch once, before routing. With polygon, the pour covers only that shape; with keepout, the shape keeps those things out and has no net. With places the shape is a placement area: those parts must sit inside it, and layout_pcb and place_parts keep them there. cutout cuts that hole out of the zone with id, or the whole-board pour of net on layer; remove_cutouts takes them out. get_design lists zones by id.",
   input_schema: {
     type: "object",
     properties: {
@@ -2410,10 +2411,13 @@ const pourTool: ToolSpec = {
       priority: { type: "integer", description: "Higher wins where polygons overlap" },
       places: { type: "string", description: "sheet:/Power/, class:NAME or group:NAME; empty removes" },
       id: { type: "string", description: "Change or remove the zone with this id" },
+      cutout: { type: "array", items: { type: "number" }, description: "x1, y1, x2, y2, ... mm" },
+      remove_cutouts: { type: "boolean" },
     },
     required: ["layer"],
   },
   run: (project, input) => {
+    if (input.cutout !== undefined || input.remove_cutouts === true) return pourCutout(project, input)
     if (input.polygon !== undefined || input.id !== undefined || input.keepout !== undefined || input.places !== undefined) return polygonZone(project, input)
     if (typeof input.net !== "string" || !input.net.trim()) return fail(project, "Say which net to pour")
     const net = String(input.net).trim()
@@ -2443,6 +2447,29 @@ const pourTool: ToolSpec = {
     }
     return ok(next, `${poured}.${pourMissNote(next, getPcbAnalysis(next), net)}`, poured)
   },
+}
+
+/** set_pour with cutout or remove_cutouts (#428): a hole cut out of a zone, by its id or as the whole-board pour of a net on a layer, or every hole taken out. */
+function pourCutout(project: Project, input: Record<string, unknown>): ToolOutcome {
+  const net = typeof input.net === "string" ? input.net.trim() : ""
+  const z =
+    typeof input.id === "string"
+      ? project.zones.find((x) => x.id === input.id)
+      : project.zones.find((x) => isWholeBoardPour(x) && !x.keepout && x.net === net && x.layer === input.layer)
+  if (!z) return fail(project, typeof input.id === "string" ? `There is no zone with id ${input.id}` : net ? `There is no whole-board ${net} pour on ${String(input.layer)}: give the zone's id` : "Give the zone's id, or net and layer for a whole-board pour")
+  const holes = zoneHoles(z).length
+  if (input.remove_cutouts === true) {
+    if (!holes) return fail(project, `Zone ${z.id} has no cutouts`)
+    return ok(removeZoneHoles(project, z.id, Array.from({ length: holes }, (_, i) => i + 1)), `Removed ${holes} cutout(s) from zone ${z.id}.`, "Removed cutouts")
+  }
+  const nums = Array.isArray(input.cutout) ? (input.cutout as unknown[]) : []
+  if (nums.length < 6 || nums.length % 2 || !nums.every((n) => typeof n === "number" && Number.isFinite(n))) return fail(project, "cutout needs x, y pairs: at least three corners")
+  const points = Array.from({ length: nums.length / 2 }, (_, i) => ({ x: nums[2 * i] as number, y: nums[2 * i + 1] as number }))
+  const r = addZoneCutout(project, z.id, points)
+  if ("error" in r) return fail(project, r.error)
+  const now = zoneHoles(r.zone).length
+  const how = r.ring === null ? "took a bite out of its edge" : `is cutout ${r.ring} of ${now}`
+  return ok(r.project, `Cut ${points.length} corners out of zone ${z.id}${z.net ? ` (${z.net})` : ""}: the hole ${how}.`, "Cut a hole in a zone")
 }
 
 /** set_pour with a polygon, a keepout or an id: a zone of its own shape, added, changed or removed. */
@@ -2539,7 +2566,7 @@ function variantsReport(project: Project) {
 /** What get_design says of the zones, only for a project that has a polygon or a keepout: nothing for the editor's own pours alone. */
 function zonesReport(project: Project) {
   // Teardrops are the tracks' copper, hundreds on a routed board: the rules say they are on and how many there are, and no zone lists them.
-  if (!project.zones.some((z) => z.outline && !z.teardrop) && !hasPartZones(project)) return undefined
+  if (!project.zones.some((z) => (z.outline && !z.teardrop) || z.cutouts?.length) && !hasPartZones(project)) return undefined
   const refOf = new Map(project.components.map((c) => [c.id, c.ref]))
   // The zones inside parts come last, each with the part it belongs to.
   return withPartZones(project).zones.filter((z) => !z.teardrop).map((z) => {
@@ -2554,6 +2581,7 @@ function zonesReport(project: Project) {
       ...(z.placement ? { places: `${z.placement.by}:${z.placement.name}${z.placement.off ? " (off)" : ""}`, ...(area!.outside.length ? { parts_outside: area!.outside } : {}) } : {}),
       ...(z.priority ? { priority: z.priority } : {}),
       ...(z.outline ? { polygon: outlinePoints(z).slice(0, 40).flatMap((p) => [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]) } : { whole_board: true }),
+      ...(zoneHoles(z).length ? { cutouts: zoneHoles(z).length } : {}),
     }
   })
 }

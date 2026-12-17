@@ -34,6 +34,7 @@ import { Tooltip } from "../ui/Tooltip"
 import { CleanupButton } from "./CleanupButton"
 import { groundNetName, pourGroundEverywhere, removeWholeBoardPours, startSplitPlane, stitchNet } from "./copperActions"
 import { CopperLayerList } from "./CopperLayerList"
+import { zoneWords } from "./cutoutActions"
 import { AT_LEFT, AT_RIGHT } from "../ui/canvasInset"
 import { ROUTE_MODE_HINT, ROUTE_MODE_LABEL, ROUTE_MODES, type RouteMode } from "../model/shove/modes"
 
@@ -367,6 +368,22 @@ function SplitOptions() {
       <span className="text-[12px] text-ink-2">
         Splitting {layerLabel(project.board, layer)} with <span className="mono text-ink">{draft.net}</span>: click the corners, Enter to finish
       </span>
+      <button type="button" className="h-7 rounded-[6px] px-2 text-[12px] font-medium text-ink-2 hover:bg-chrome hover:text-ink" onClick={() => uiApi().setPcbTool("select")}>
+        Cancel
+      </button>
+    </div>
+  )
+}
+
+/** The bar under the toolbar while the zone tool draws a cutout (#428): which zone it cuts, and a way out. */
+function CutoutOptions() {
+  const zoneId = useUi((s) => s.cutoutOf)
+  const project = useProjectStore((s) => s.project)
+  const z = zoneId ? project?.zones.find((x) => x.id === zoneId) : undefined
+  if (!z || !project) return null
+  return (
+    <div className={`${shell} gap-1.5 pl-2.5`} role="status" data-cutout-bar>
+      <span className="text-[12px] text-ink-2">Cutting a hole in {zoneWords(project, z)}: click the corners, Enter to finish</span>
       <button type="button" className="h-7 rounded-[6px] px-2 text-[12px] font-medium text-ink-2 hover:bg-chrome hover:text-ink" onClick={() => uiApi().setPcbTool("select")}>
         Cancel
       </button>
@@ -828,6 +845,7 @@ export function PcbToolbar() {
         {tool === "slot" && <SlotOptions />}
         {tool === "dimension" && <DimensionOptions />}
         {tool === "zone" && <SplitOptions />}
+        {tool === "zone" && <CutoutOptions />}
       </div>
       <BoardHeldNote note={held} />
       <UnplacedNote refs={unplaced} viewer={viewer} held={held} onPlace={runPlace} />

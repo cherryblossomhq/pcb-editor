@@ -31,6 +31,9 @@ import type { OtherLayers, PourLook } from "../store/settings"
 import { selectionIds, uiApi, type LayerVisibility, type PcbTool, type SchTool, type View } from "../store/uiStore"
 import { boardTeardropsOn } from "../model/teardrops"
 import { applyLayerTemplateAction, groundNetName, pourGroundEverywhere, pourNetOnLayer, removeWholeBoardPours, startSplitPlane, stitchNet, switchTeardrops } from "./copperActions"
+import { cutoutZoneFor, startZoneCutout, zoneWords } from "./cutoutActions"
+import { fenceAlongSelection, removeFence, selectedFence } from "./fenceActions"
+import { openFenceDialog } from "../store/fenceUi"
 import { PROJECT_SETTINGS } from "./projectSettingsIndex"
 import { ROUTE_MODE_LABEL, ROUTE_MODES } from "../model/shove/modes"
 
@@ -253,6 +256,15 @@ export function buildCommands(ctx: CommandContext): Command[] {
       when: editingPcb,
       run: () => say(switchTeardrops(!drops)),
     })
+  }
+  if (p) {
+    // A cutout in the selected zone, or in the pour on the layer shown (#428); a via fence along the selection, or the board's edge (#437).
+    const cut = cutoutZoneFor(p, ui.selection, clampLayer(p.board, ui.activeLayer))
+    if (cut) out.push({ id: "copper-cutout", label: `Add cutout to ${zoneWords(p, cut).replace(/^the /, "")}`, group: "Copper", keywords: ["cutout", "hole", "void", "zone", "pour", "keep copper out"], when: editingPcb, run: () => startZoneCutout(cut.id) })
+    const along = fenceAlongSelection(p, ui.selection)
+    out.push({ id: "copper-fence", label: along ? "Add via fence along the selection…" : "Add via fence along the board edge…", group: "Copper", keywords: ["via fence", "shielding", "rf", "guard vias", "edge stitching"], when: editingPcb, run: () => openFenceDialog(along ?? { kind: "edge" }) })
+    const fence = selectedFence(p, ui.selection)
+    if (fence) out.push({ id: "copper-fence-remove", label: "Remove via fence", group: "Copper", keywords: ["via fence", "delete fence"], when: editingPcb, run: () => say(removeFence(fence)) })
   }
   if (p) {
     // A split is offered on each plane, with the main supply (or ground) when that isn't the plane's own net.

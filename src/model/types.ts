@@ -1258,6 +1258,11 @@ export interface Via {
   tertiary?: Backdrill
   /** X22: a counterbore or countersink at the via's front and back (KiCad's `front_post_machining` and `back_post_machining`). */
   post?: { front?: PostMachining; back?: PostMachining }
+  /**
+   * The via fence it belongs to (`model/viaFence.ts`): the vias laid along a trace or an edge at once share this id, are removed together, and stay where they are when
+   * the board is routed again. Absent for any other via.
+   */
+  fence?: string
 }
 
 /**
@@ -1471,7 +1476,7 @@ export interface ZoneHatch {
  *
  * A zone with none of the fields below `clearance` is the editor's own whole-board pour, as it always was: its fill, its thermal
  * reliefs and everything else about it come from the board's design rules and are unchanged. Each optional field's absence is that
- * default.
+ * default. `cutouts` is the one such field a whole-board pour may have: it stays the board's pour, with holes in it.
  */
 export interface Zone {
   id: string
@@ -1488,6 +1493,11 @@ export interface Zone {
    * stores a zone. Absent is the whole board (inset by the edge clearance), which is what a pour drawn by the editor is.
    */
   outline?: ShapePath[]
+  /**
+   * The holes cut into a zone with no polygon (a whole-board pour), each a closed path: no copper is poured inside them. A zone with a polygon keeps its holes in
+   * `outline`, after its first path. Absent is none.
+   */
+  cutouts?: ShapePath[]
   /** Every layer it is on, `layer` first: a zone on both copper layers. Absent is the one layer. `[]` with `other` is a zone on no copper layer (see `other`). */
   layers?: CopperLayer[]
   /**

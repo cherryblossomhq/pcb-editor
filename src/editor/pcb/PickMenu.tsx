@@ -92,6 +92,10 @@ export function pickRows(p: Project, hits: { hit: Hit; id: string }[], names: Pi
         const kind = z.placement ? "Placement" : z.keepout ? "Keepout" : "Zone"
         return { kind, name: z.name || z.net || (z.keepout ? "Rule area" : "No net"), detail: zoneLayers(z).map((l) => layerLabel(p.board, l)).join(", ") }
       }
+      case "zoneHole": {
+        const z = p.zones.find((x) => x.id === h.zone)
+        return z ? { kind: "Cutout", name: z.name || z.net || (z.keepout ? "Rule area" : "No net"), detail: zoneLayers(z).map((l) => layerLabel(p.board, l)).join(", ") } : null
+      }
       case "outline": {
         const path = p.board.outline?.paths[h.path]
         if (!path) return null

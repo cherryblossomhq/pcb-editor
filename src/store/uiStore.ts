@@ -109,6 +109,8 @@ interface UiState {
   dimensionKind: DimensionKind
   /** A split plane armed from the Copper menu or the planes manager: the next zone the zone tool draws gets this net and priority. Cleared when the zone tool is left. */
   zoneDraft: { net: string; priority: number } | null
+  /** A cutout armed for a zone (#428), by its id: the next polygon the zone tool draws is cut out of that zone. Cleared when the zone tool is left. */
+  cutoutOf: string | null
   /**
    * The tool panels open in the right panel (parts library, Inspect, Checks, version history), shown or behind
    * another tab: a mirror of `store/dock.ts`, which holds where each is. A double click on an object opens Inspect.
@@ -178,6 +180,7 @@ interface UiState {
   setSlotWidth: (width: number) => void
   setDimensionKind: (k: DimensionKind) => void
   setZoneDraft: (draft: { net: string; priority: number } | null) => void
+  setCutoutOf: (zone: string | null) => void
   /** Open a tool panel in the dock, or bring it in front of the tabs of its group. */
   openPanel: (p: ToolPanel) => void
   closePanel: (p: ToolPanel) => void
@@ -220,6 +223,7 @@ export const useUi = create<UiState>((set, get) => ({
   slotWidth: 2,
   dimensionKind: "aligned",
   zoneDraft: null,
+  cutoutOf: null,
   panels: openPanels(useDock.getState().root),
   copilotOpen: false,
   sheetMenuOpen: false,
@@ -251,7 +255,7 @@ export const useUi = create<UiState>((set, get) => ({
     set({ labelKind: choices[(Math.max(at, 0) + (back ? choices.length - 1 : 1)) % choices.length] })
   },
   // Leaving the zone tool drops a split plane armed for it.
-  setPcbTool: (pcbTool) => set(pcbTool === "zone" ? { pcbTool } : { pcbTool, zoneDraft: null }),
+  setPcbTool: (pcbTool) => set(pcbTool === "zone" ? { pcbTool } : { pcbTool, zoneDraft: null, cutoutOf: null }),
   startPlacing: (partId, preset) => set({ placing: { partId, rot: 0, ...preset }, schTool: "select", view: "schematic", ...(get().view !== "schematic" && { selection: [] }) }),
   rotatePlacing: () => {
     const p = get().placing
@@ -284,7 +288,8 @@ export const useUi = create<UiState>((set, get) => ({
   setDrawWidth: (drawWidth) => set({ drawWidth }),
   setSlotWidth: (slotWidth) => set({ slotWidth }),
   setDimensionKind: (dimensionKind) => set({ dimensionKind }),
-  setZoneDraft: (zoneDraft) => set({ zoneDraft }),
+  setZoneDraft: (zoneDraft) => set(zoneDraft ? { zoneDraft, cutoutOf: null } : { zoneDraft }),
+  setCutoutOf: (cutoutOf) => set({ cutoutOf }),
   openPanel: (p) => dockApi().reveal(p),
   closePanel: (p) => dockApi().close(p),
   // Shown, it closes; open behind another tab, it comes to the front.

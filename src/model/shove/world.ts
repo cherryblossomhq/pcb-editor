@@ -273,7 +273,7 @@ export class ShoveWorld {
     }
     for (const v of project.vias) {
       this.vias.set(v.id, v)
-      if (v.locked || grouped.has(v.id)) this.fixed.add(`v:${v.id}`)
+      if (v.locked || v.fence || grouped.has(v.id)) this.fixed.add(`v:${v.id}`)
       this.base.push(viaSolid(project, v, input.viaNet.get(v.id) ?? null))
     }
     let padLocal = 0

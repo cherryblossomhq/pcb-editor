@@ -37,8 +37,11 @@ import { parseOutlineSelectionId } from "../model/outlineOps"
 import { OutlineInspector } from "./OutlineInspector"
 import { PadInspector } from "./PadInspector"
 import { parsePadSelectionId, selectedPad } from "../model/padSelection"
-import { ZoneInspector } from "./ZonePanels"
-import { removeZones } from "../model/zoneOps"
+import { ZoneHoleInspector, ZoneInspector } from "./ZonePanels"
+import { removeFence, selectFence } from "./fenceActions"
+import { parseZoneHoleSelectionId, selectedZoneHoles } from "../editor/pcb/zoneEditing"
+import { removeZoneHoles } from "../model/zoneCutouts"
+import { removeZones, zoneRingPath } from "../model/zoneOps"
 import { Button, Field } from "../ui/controls"
 import { Tooltip } from "../ui/Tooltip"
 import { CommitInput, LengthInput, Row, Section, Switch, useLengthUnit } from "../ui/form"
@@ -69,6 +72,13 @@ const zoneKinds = (c: ComponentInstance): string => {
   const zones = componentFootprint(c)?.zones ?? []
   const keepouts = zones.filter((z) => z.keepout).length
   return [keepouts ? `${keepouts} keepout${keepouts === 1 ? "" : "s"}` : "", zones.length - keepouts ? `${zones.length - keepouts} pour${zones.length - keepouts === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ")
+}
+
+/** The holes of a selection by zone, leaving out those of zones selected whole. */
+function zoneHolesByZone(selection: string[], zoneIds: string[]): Map<string, number[]> {
+  const out = new Map<string, number[]>()
+  for (const h of selectedZoneHoles(selection)) if (!zoneIds.includes(h.zone)) out.set(h.zone, [...(out.get(h.zone) ?? []), h.ring])
+  return out
 }
 
 export function Inspector() {
@@ -106,6 +116,10 @@ export function Inspector() {
     const sym = project.sheetSymbols?.find((x) => x.id === sheetIds[0])
     if (sym) return <SheetSymbolInspector sym={sym} project={project} />
   }
+  const hole = selection.length === 1 ? parseZoneHoleSelectionId(selection[0]) : null
+  const holeZone = hole ? project.zones.find((x) => x.id === hole.zone) : undefined
+  // A hole an undo took away is no hole to inspect.
+  if (hole && holeZone && zoneRingPath(holeZone, hole.ring)) return <ZoneHoleInspector project={project} zone={holeZone} ring={hole.ring} />
   const zoneIds = selectionIds(selection, "z")
   if (selection.length === 1 && zoneIds.length === 1) {
     const z = project.zones.find((x) => x.id === zoneIds[0])
@@ -180,6 +194,7 @@ export function Inspector() {
       [dimensions.length, "dimension"],
       [images.length, "image"],
       [zoneIds.length, "zone"],
+      [selectedZoneHoles(selection).length, "cutout"],
       [holes.length, "mounting hole"],
       [pads.length, "pad"],
       [sheetIds.length, "sheet"],
@@ -213,6 +228,8 @@ export function Inspector() {
               projectApi().commit((p) => {
                 let out = removeGraphics(removeItems(p, { components: comps, traces, vias }), drawings)
                 if (zoneIds.length) out = removeZones(out, zoneIds)
+                // Holes cut in zones (#428) go from zones that stay.
+                for (const [zone, rings] of zoneHolesByZone(selection, zoneIds)) out = removeZoneHoles(out, zone, rings)
                 out = removeBoardTexts(out, texts.flatMap((t) => (t.kind === "board" ? [(t.source as { id: string }).id] : [])))
                 for (const t of texts.filter((x) => x.kind === "user").sort((a, b) => b.index - a.index)) out = removePartText(out, t.owner, t.index)
                 if (dimSel.length) out = removeDimensions(out, dimSel)
@@ -377,6 +394,24 @@ const MOUNTINGS = [
   { value: "through_hole", label: "Through-hole" },
 ]
 
+/** A via of a via fence (#437): how many it has, and its vias selected or removed together. */
+function FenceRow({ project, fence }: { project: Project; fence: string }) {
+  const count = project.vias.filter((x) => x.fence === fence).length
+  return (
+    <div className="flex items-center justify-between gap-2 text-[12.5px] text-ink-2">
+      <span>Part of a via fence of {count}</span>
+      <span className="flex gap-1">
+        <Button variant="ghost" className="h-7 px-2" onClick={() => selectFence(fence)}>
+          Select all
+        </Button>
+        <Button variant="danger" className="h-7 px-2" onClick={() => uiApi().showNotice(removeFence(fence), "info")}>
+          Remove fence
+        </Button>
+      </span>
+    </div>
+  )
+}
+
 function ViaInspector({ via: v, net, project }: { via: Via; net: string; project: Project }) {
   const { minAnnularRing } = project.rules
   const micro = v.kind === "micro"
@@ -404,6 +439,7 @@ function ViaInspector({ via: v, net, project }: { via: Via; net: string; project
     <Section title="Via">
       <Row label="Kind" value={spanName} />
       <Row label="Net" value={v.net ? `${v.net} (stitching)` : net} mono />
+      {v.fence && <FenceRow project={project} fence={v.fence} />}
       {v.routedNet && net === "Short circuit" && <p className="text-[12px] text-danger">This via is on {v.routedNet}, but it touches copper of another net. Checks lists the short.</p>}
       {v.routedNet && net !== "Short circuit" && net !== v.routedNet && <p className="text-[12px] text-ink-2">The board it came from puts this via on {v.routedNet}.</p>}
       {stack.length > 2 && (

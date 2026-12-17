@@ -13,13 +13,14 @@ import { clampLayer } from "../../model/stack"
 import { removeBoardTexts, removePartText, updateBoardTexts, updatePartText } from "../../model/textOps"
 import { parseTextId, worldTexts } from "../../model/texts"
 import type { Project } from "../../model/types"
+import { removeZoneHoles } from "../../model/zoneCutouts"
 import { removeZones } from "../../model/zoneOps"
 import { projectApi } from "../../store/projectStore"
 import { commitFor } from "../../store/sheetScope"
 import { selectionIds, uiApi } from "../../store/uiStore"
 import { graphicIds } from "./shapeEditing"
 import { textIds } from "./textEditing"
-import { selectedZoneIds } from "./zoneEditing"
+import { selectedZoneHoles, selectedZoneIds } from "./zoneEditing"
 
 // What the PCB view does to its selection, one function each, so a key, the right-click menu and the command palette do the same thing.
 
@@ -104,14 +105,17 @@ export function deleteSelected({ parts = false } = {}): { done: boolean; note?: 
   const images = selectionIds(sel, "i")
   const outlinePieces = sel.map(parseOutlineSelectionId).filter((x): x is { path: number; seg: number } => x !== null)
   const zoneIds = selectedZoneIds(sel)
+  // Holes cut in zones (#428) go from their zones; a zone that goes takes its holes with it.
+  const zoneHoles = selectedZoneHoles(sel).filter((h) => !zoneIds.includes(h.zone))
   // The corner holes go together: they are one setting of the board (the Board section's Mounting holes brings them back).
   const holes = selectedMountingHoles(sel).length > 0
-  if (!comps.length && !traces.length && !vias.length && !drawings.length && !texts.length && !dims.length && !images.length && !outlinePieces.length && !zoneIds.length && !holes) {
+  if (!comps.length && !traces.length && !vias.length && !drawings.length && !texts.length && !dims.length && !images.length && !outlinePieces.length && !zoneIds.length && !zoneHoles.length && !holes) {
     return sel.some((id) => parsePadSelectionId(id)) ? { done: false, note: "A pad is part of its part's land pattern: select the part to delete it" } : { done: false }
   }
   const rest = (current: Project): Project => {
     const p0 = holes ? { ...current, board: { ...current.board, mountingHoles: null } } : current
-    const p = zoneIds.length ? removeZones(p0, zoneIds) : p0
+    const p1 = zoneIds.length ? removeZones(p0, zoneIds) : p0
+    const p = [...new Set(zoneHoles.map((h) => h.zone))].reduce((acc, z) => removeZoneHoles(acc, z, zoneHoles.filter((h) => h.zone === z).map((h) => h.ring)), p1)
     // Shapes of the outline go last index first, so the others keep their numbers.
     const shapesOut = [...new Set(outlinePieces.map((x) => x.path))].sort((a, b) => b - a).reduce((acc, idx) => removeOutlinePath(acc, idx), p)
     const copper = traces.length || vias.length ? removeItems(shapesOut, { traces, vias }) : shapesOut
@@ -125,7 +129,7 @@ export function deleteSelected({ parts = false } = {}): { done: boolean; note?: 
     for (const q of parsed.filter((x): x is Extract<typeof x, { kind: "part" }> => x?.kind === "part").sort((a, b) => b.index - a.index)) out = removePartText(out, q.component, q.index)
     return out
   }
-  const others = traces.length + vias.length + drawings.length + texts.length + dims.length + images.length + outlinePieces.length + zoneIds.length + (holes ? 1 : 0)
+  const others = traces.length + vias.length + drawings.length + texts.length + dims.length + images.length + outlinePieces.length + zoneIds.length + zoneHoles.length + (holes ? 1 : 0)
   // One part alone goes from the use of its sheet, as the Inspector's Delete part takes it; with more, as its Delete selection does, in one step.
   if (comps.length === 1 && !others) commitFor(comps[0], (p) => removeItems(p, { components: comps }))
   else projectApi().commit((p) => rest(comps.length ? removeItems(p, { components: comps }) : p))

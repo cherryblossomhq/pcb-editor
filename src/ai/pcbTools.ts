@@ -44,6 +44,7 @@ import type { ClearanceRule, ComponentInstance, CopperLayer, PcbSide, Project, V
 import { getConnectivity, getPcbAnalysis } from "../store/analysis"
 import type { JsonSchema, ToolOutcome } from "./tools"
 import { onBoard } from "../model/partFlags"
+import { addViaFence, fenceDefaults, fencesInTheWay, planViaFence, removeViaFence, skippedSentence, type FenceAlong, type FenceSides } from "../model/viaFence"
 
 // The copilot's PCB hands: put, turn, flip and lock parts, set a net's trace width, clear copper.
 // Kept apart from tools.ts, which wires these in with `...pcbToolSpecs`; this file imports only
@@ -787,9 +788,9 @@ const clearRoutingTool: PcbToolSpec = {
       return (nets.length > 0 && ids.has(netOf.get(item.id) ?? "")) || (touching?.some((t) => t.id === item.id) ?? false)
     }
     const includeLocked = input.include_locked === true
-    // The router remakes traces on every layer and through vias; a blind, buried or micro via is the user's.
+    // The router remakes traces on every layer and through vias; a blind, buried or micro via is the user's, and so is a via fence's.
     const traces = project.traces.filter((t) => wanted(t, analysis.traceNet, onParts?.traces) && (includeLocked || !t.locked))
-    const vias = project.vias.filter((v) => !v.net && v.kind === undefined && wanted(v, analysis.viaNet, onParts?.vias) && (includeLocked || !v.locked))
+    const vias = project.vias.filter((v) => !v.net && !v.fence && v.kind === undefined && wanted(v, analysis.viaNet, onParts?.vias) && (includeLocked || !v.locked))
     const lockedKept = includeLocked ? 0 : project.traces.filter((t) => t.locked && wanted(t, analysis.traceNet, onParts?.traces)).length
     if (!traces.length && !vias.length) {
       return ok(project, `There is no ${includeLocked ? "" : "unlocked "}copper to clear${nets.length || refs.length ? " there" : ""}.`, "No copper to clear")
@@ -835,7 +836,7 @@ function pruneLeftDangling(before: Project, traceIds: Set<string>, viaIds: Set<s
       return !!t && !t.locked && nets.has(was.traceNet.get(id) ?? null)
     }
     const v = viaOf.get(id)
-    return !!v && !v.locked && !v.net && nets.has(was.viaNet.get(id) ?? null)
+    return !!v && !v.locked && !v.net && !v.fence && nets.has(was.viaNet.get(id) ?? null)
   }
   // The pours as they were: what the removal changes of them does not change what leads nowhere, and filling them again is the slow part.
   const pruned = pruneDangling(after, analyzePcb(after, getConnectivity(after), { fills: was.zoneFills }), may, from)
@@ -1529,6 +1530,54 @@ const inFill = (poly: FillPolygon, p: Vec2) => {
   return t(p)
 }
 
+/** place_vias with fence: a via fence along traces or the board's edge (`model/viaFence.ts`). */
+function viaFenceTool(project: Project, input: Record<string, unknown>): ToolOutcome {
+  const f = (input.fence ?? {}) as { along?: unknown; pitch?: unknown; gap?: unknown; sides?: unknown }
+  const asked = (Array.isArray(f.along) ? f.along : []).map((x) => String(x).trim()).filter(Boolean)
+  if (!asked.length) return fail(project, "fence.along is a list: trace ids, net names, or \"edge\"")
+  const analysis = getPcbAnalysis(project)
+  const nameOf = copperNetNames(project)
+  let along: FenceAlong
+  if (asked.includes("edge")) along = { kind: "edge" }
+  else {
+    const ids = new Set<string>()
+    const unknown: string[] = []
+    for (const a of asked) {
+      if (project.traces.some((t) => t.id === a)) ids.add(a)
+      else {
+        const of = project.traces.filter((t) => nameOf(analysis.traceNet.get(t.id)) === a || t.net === a)
+        if (of.length) for (const t of of) ids.add(t.id)
+        else unknown.push(a)
+      }
+    }
+    if (unknown.length) return fail(project, `No trace or routed net is ${unknown.join(", ")}: give trace ids (get_wiring lists them), net names with traces, or "edge"`)
+    along = { kind: "traces", ids: [...ids] }
+  }
+  const start = fenceDefaults(project, along, analysis)
+  const net = typeof input.net === "string" && input.net.trim() ? input.net.trim() : start.net
+  const { has, hint } = netNames(project)
+  if (!net) return fail(project, "Give net: the board has no ground net")
+  if (!has(net)) return fail(project, `No net named ${net}.${hint(net)}`)
+  const num = (v: unknown, min: number) => (typeof v === "number" && Number.isFinite(v) && v >= min ? round(v, 4) : undefined)
+  const sides = (["both", "left", "right"] as const).includes(f.sides as FenceSides) ? (f.sides as FenceSides) : "both"
+  const size = classValues(project.rules, net)
+  const settings = { net, pitch: num(f.pitch, 0.1) ?? start.pitch, gap: num(f.gap, 0) ?? start.gap, diameter: num(input.diameter, 0.1) ?? size.viaDiameter, drill: num(input.drill, 0.05) ?? size.viaDrill, sides }
+  if (!(settings.drill < settings.diameter)) return fail(project, `The drill (${len(settings.drill)} mm) must be smaller than the diameter (${len(settings.diameter)} mm)`)
+  const plan = planViaFence(project, analysis, along, settings)
+  const left = skippedSentence(plan.skipped)
+  // A fence laid again where one is: the old one's vias keep the new one's spots out, so say which fence to take out first.
+  const fences = new Set(project.vias.flatMap((v) => (v.fence ? [v.fence] : [])))
+  const there = !plan.vias.length && fences.size ? [...fencesInTheWay(project, planViaFence(project, analysis, along, settings, fences).vias)] : []
+  const again = there.length ? ` The via fence ${there.join(", ")} is there already: remove_fence it first to lay it again.` : ""
+  if (!plan.vias.length) return fail(project, plan.skipped.length ? `No via of the fence fits: ${left}.${analysis.zoneFills.some((z) => z.netName === net) ? "" : ` ${net} has no pour: set_pour it first.`}${again}` : "There is nothing to fence along")
+  const what = along.kind === "edge" ? "inside the board's edge" : `along ${along.ids.length} trace(s)`
+  return ok(
+    addViaFence(project, plan),
+    `Laid a via fence of ${plan.vias.length} ${net} vias ${what} (fence id ${plan.fence}): pitch ${len(settings.pitch)} mm, ${len(settings.gap)} mm gap, ${len(settings.diameter)}/${len(settings.drill)} mm vias${along.kind === "traces" ? `, ${sides === "both" ? "both sides" : `${sides} side`}` : ""}.${left ? ` Left out: ${left}.` : ""}`,
+    `Via fence of ${plan.vias.length} vias`,
+  )
+}
+
 /** Net names by the analysis' ids: "short" stays "short". */
 function copperNetNames(project: Project) {
   const names = new Map(getConnectivity(project).nets.map((n) => [n.id, n.name]))
@@ -1613,7 +1662,7 @@ const SNAP_STEP = 0.05
 const placeViasTool: PcbToolSpec = {
   name: "place_vias",
   description:
-    "Put vias on the board by themselves, one or many: a pin, trace or pour taken to another layer, or stitching. Each at a point (at: x, y in mm) or at a pin's pad centre (pin; via-in-pad only if the rules allow it). It takes the net of the pad, trace or pour it sits on and joins it with no trace; on no copper, give net. Size: its net class's, or diameter and drill; layers [from, to] for a blind or buried via. Checked like draw_trace's copper: a refused via is not placed and the reply names what is in the way; the others are. snap_mm (up to 1) moves a refused one to the nearest clear spot on the same copper. lock keeps them through route_pcb clear.",
+    "Put vias on the board by themselves, one or many: a pin, trace or pour taken to another layer, or stitching. Each at a point (at: x, y in mm) or at a pin's pad centre (pin; via-in-pad only if the rules allow it). It takes the net of the pad, trace or pour it sits on and joins it with no trace; on no copper, give net. Size: its net class's, or diameter and drill; layers [from, to] for a blind or buried via. Checked like draw_trace's copper: a refused via is not placed and the reply names what is in the way; the others are. snap_mm (up to 1) moves a refused one to the nearest clear spot on the same copper. lock keeps them through route_pcb clear. fence instead of vias lays a via fence: vias of net (default ground) each side of traces (along: trace ids or net names; sides) or inside the board edge (along: [\"edge\"]), every pitch mm, gap mm from the copper or edge, skipping spots that break clearance or miss a pour of the net. They share a fence id, kept by route_pcb clear; remove_fence takes it.",
   input_schema: {
     type: "object",
     properties: {
@@ -1634,9 +1683,24 @@ const placeViasTool: PcbToolSpec = {
       drill: { type: "number" },
       snap_mm: { type: "number" },
       lock: { type: "boolean" },
+      fence: {
+        type: "object",
+        properties: {
+          along: { type: "array", items: { type: "string" } },
+          pitch: { type: "number" },
+          gap: { type: "number" },
+          sides: { type: "string", enum: ["both", "left", "right"] },
+        },
+      },
+      remove_fence: { type: "string" },
     },
   },
   run: (project, input) => {
+    if (typeof input.remove_fence === "string") {
+      const r = removeViaFence(project, input.remove_fence.trim())
+      return r.removed ? ok(r.project, `Removed the via fence ${input.remove_fence}: ${r.removed} vias.`, "Removed a via fence") : fail(project, `No via fence has id ${input.remove_fence}`)
+    }
+    if (input.fence !== undefined) return viaFenceTool(project, input)
     // One via given without the list, as agents give it.
     const asks = (Array.isArray(input.vias) ? input.vias : input.at !== undefined || input.pin !== undefined ? [{ at: input.at, pin: input.pin }] : []) as { at?: unknown; pin?: unknown }[]
     if (!asks.length) return fail(project, "Give vias, a list of {at: [x, y]} or {pin: \"C1.2\"}")
@@ -1794,7 +1858,7 @@ export function copperRows(project: Project, scope: { nets?: ReadonlySet<string>
     const net = nameOf(analysis.viaNet.get(v.id)) ?? v.net ?? v.routedNet ?? null
     if (nets && !nets.has(net ?? "")) return []
     if (box && !pointInBox(v, box, v.diameter / 2)) return []
-    return [{ id: v.id, net, x: r3(v.x), y: r3(v.y), diameter: v.diameter, drill: v.drill, ...(v.kind && { layers: [v.from, v.to] }), ...(v.net && { stitching: true }), ...(v.locked && { locked: true }) }]
+    return [{ id: v.id, net, x: r3(v.x), y: r3(v.y), diameter: v.diameter, drill: v.drill, ...(v.kind && { layers: [v.from, v.to] }), ...(v.net && { stitching: true }), ...(v.locked && { locked: true }), ...(v.fence && { fence: v.fence }) }]
   })
   return { traces, vias }
 }

@@ -330,7 +330,7 @@ function storedValue(key: string, value: unknown): unknown {
   }
   if (key === "zones") {
     const zones = value as Project["zones"]
-    return zones.some((z) => z.outline || z.kept) ? packZones(zones) : zones
+    return zones.some((z) => z.outline || z.kept || z.cutouts) ? packZones(zones) : zones
   }
   if (key === "footprints") {
     const footprints = value as Project["footprints"]

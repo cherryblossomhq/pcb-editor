@@ -44,6 +44,10 @@ import { DRAG_FOLLOW_ITEMS, getConnectivity, getLiveAnalysis, useFillTick } from
 import { reportPointer, reportViewport, stopFollowing } from "../../store/presence"
 import { isCreatedHere, projectApi, useProjectStore } from "../../store/projectStore"
 import { copperShown, cycleOtherLayers, selectionIds, uiApi, useUi } from "../../store/uiStore"
+import { openFenceDialog, useFenceUi, type FencePreview } from "../../store/fenceUi"
+import { deleteZoneHoles, startZoneCutout } from "../../panels/cutoutActions"
+import { takesCutout } from "../../model/zoneCutouts"
+import { zoneBox } from "../../model/zones"
 import { PeerCursors, PeerSelections } from "../PeerLayer"
 import { clampLayer, copperLayers, layerLabel, layerOfKicadName, viaLayers } from "../../model/stack"
 import { arcOf, closestPointOnArc, isArcTrace, pointArcDistance } from "../../model/arcTracks"
@@ -77,10 +81,11 @@ import {
   type ShapeVisibility,
 } from "./shapeEditing"
 import { copperColor, copperLook, otherSideOpacity, PCB } from "../theme"
-import { addZone, deleteZoneCorner, insertZoneCorner, makeZone, moveZone, setZoneCorner } from "../../model/zoneOps"
+import { addZoneCutout } from "../../model/zoneCutouts"
+import { addZone, deleteZoneCorner, insertZoneCorner, makeZone, moveZone, moveZoneHole, setZoneCorner } from "../../model/zoneOps"
 import { OtherZoneFills, ZoneOutlines, ZonePreview } from "./ZoneDraw"
 import { nonCopperFills } from "../../model/nonCopperFill"
-import { closesPolygon, cornerAt, KEEPOUT_TOOL_KEY, midpointAt, PLACEMENT_TOOL_KEY, selectedZoneIds, zonesAt, zoneSelectionId, ZONE_TOOL_KEY } from "./zoneEditing"
+import { closesPolygon, cornerAt, holesAt, KEEPOUT_TOOL_KEY, midpointAt, parseZoneHoleSelectionId, PLACEMENT_TOOL_KEY, selectedZoneHoles, selectedZoneIds, zoneHoleRings, zoneHoleSelectionId, zonesAt, zoneSelectionId, ZONE_TOOL_KEY } from "./zoneEditing"
 import { defaultPlacement } from "../../model/placementAreas"
 import { Tooltip } from "../../ui/Tooltip"
 import { Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
@@ -113,6 +118,8 @@ export type Hit =
   | { type: "boardHandle" }
   /** A zone with a polygon, by its outline or its copper (`z:<id>`). */
   | { type: "zone"; id: string }
+  /** A hole cut in a zone (#428), by its edge or anywhere inside it (`zh:<zone>:<ring>`). */
+  | { type: "zoneHole"; zone: string; ring: number }
   /** A piece of the board's own outline (`o:<path>:<piece>`). */
   | { type: "outline"; path: number; seg: number }
 
@@ -129,8 +136,11 @@ type Mode =
   | { kind: "outline"; what: "vertex" | "mid" | "move"; path: number; index: number; start: Vec2; moved: boolean }
   /** The zone or keepout tool part way through: the corners so far. */
   | { kind: "zone"; keepout: boolean; /** X20: a placement area: a rule area that keeps no one out and holds the parts of a sheet. */ placing?: boolean; points: Vec2[] }
-  /** Dragging a corner of a zone (`vertex`), or the whole zone (`move`). */
-  | { kind: "zoneEdit"; what: "vertex" | "move"; id: string; ring: number; index: number; start: Vec2; moved: boolean }
+  /**
+   * Dragging a corner of a zone (`vertex`), or the whole zone (`move`); a hole of it alone when `ring` is 1 or more. `insert` is the corner added
+   * from an edge's dot: each move remakes it on the drag's base before moving it, as the base has no such corner.
+   */
+  | { kind: "zoneEdit"; what: "vertex" | "move"; id: string; ring: number; index: number; start: Vec2; moved: boolean; insert?: { index: number; at: Vec2 } }
   /** The slot tool, one end placed. */
   | { kind: "slot"; a: Vec2 }
   /** `width` is set once W has picked a preferred width; until then the net's width applies. */
@@ -323,8 +333,12 @@ function* hitsAt(p: Project, at: Vec2, tol: number, layer: CopperLayer, items: C
     if (alone && c.pcb.side !== alone) continue
     if (pointInBox(at, courtyard)) yield { type: "component", id: c.id }
   }
-  // A zone with a polygon, by its edge or its copper, where nothing above it is.
+  // A hole cut in a zone by its edge, then a zone with a polygon by its edge or its copper, where nothing above it is, then a hole anywhere inside
+  // it: there is nothing else in a hole to click.
+  const holed = p.zones.some((z) => (z.outline?.length ?? 0) > 1 || !!z.cutouts?.length)
+  if (holed) for (const h of holesAt(p, at, tol, layer, false)) yield { type: "zoneHole", ...h }
   if (p.zones.some((z) => z.outline)) for (const id of zonesAt(p, at, tol, layer, fills)) yield { type: "zone", id }
+  if (holed) for (const h of holesAt(p, at, tol, layer)) yield { type: "zoneHole", ...h }
   // The board's own outline, last: a part or copper on the edge is picked before it.
   if (p.board.outline?.paths.length) {
     const paths = p.board.outline.paths
@@ -360,6 +374,7 @@ function hitSelectionId(h: Hit | null): string | null {
   if (h.type === "outline") return outlineSelectionId(h.path, h.seg)
   if (h.type === "image") return h.id
   if (h.type === "zone") return zoneSelectionId(h.id)
+  if (h.type === "zoneHole") return zoneHoleSelectionId(h.zone, h.ring)
   return null
 }
 
@@ -723,6 +738,22 @@ export function PcbEditor() {
   /** Make the zone the clicks so far describe, on the layer shown, and select it so its properties are at hand. */
   const commitZone = useCallback((m: Extract<Mode, { kind: "zone" }>) => {
     const p = projectApi().project!
+    // A cutout armed for a zone (`startZoneCutout`): the polygon is cut out of it, and the hole it makes is selected to edit.
+    const cutInto = m.keepout || m.placing ? null : uiApi().cutoutOf
+    if (cutInto) {
+      const res = addZoneCutout(p, cutInto, m.points)
+      if ("error" in res) {
+        setNote(res.error)
+        return
+      }
+      projectApi().commit((x) => {
+        const again = addZoneCutout(x, cutInto, m.points)
+        return "error" in again ? x : again.project
+      })
+      uiApi().select([res.ring !== null ? zoneHoleSelectionId(cutInto, res.ring) : zoneSelectionId(cutInto)])
+      uiApi().setPcbTool("select")
+      return
+    }
     const nets = getConnectivity(p).nets.filter((n) => n.pins.length > 0 && !n.name.startsWith("Net-"))
     // A split plane armed from the Copper menu (`startSplitPlane`) gives the copper zone its net and a priority above the plane.
     const draft = m.keepout || m.placing ? null : uiApi().zoneDraft
@@ -998,11 +1029,37 @@ export function PcbEditor() {
       if (mid) {
         projectApi().beginTransient()
         projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id === zone0.id ? insertZoneCorner(z, mid.ring, mid.index, mid.at) : z)) }))
-        setMode({ kind: "zoneEdit", what: "vertex", id: zone0.id, ring: mid.ring, index: mid.index + 1, start: e.world, moved: true })
+        setMode({ kind: "zoneEdit", what: "vertex", id: zone0.id, ring: mid.ring, index: mid.index + 1, start: e.world, moved: true, insert: { index: mid.index, at: mid.at } })
+        return
+      }
+    }
+    // The corners and edge middles of a selected hole (#428) likewise, a whole-board pour's too.
+    const hsel = selectedZoneHoles(uiApi().selection)
+    const hole0 = hsel.length === 1 ? hsel[0] : null
+    const holeZone = hole0 ? p.zones.find((z) => z.id === hole0.zone) : undefined
+    if (hole0 && holeZone && !native.shiftKey) {
+      const reach = tol() * 1.3
+      const c = cornerAt(holeZone, e.world, reach, hole0.ring)
+      if (c) {
+        projectApi().beginTransient()
+        setMode({ kind: "zoneEdit", what: "vertex", id: holeZone.id, ring: c.ring, index: c.index, start: e.world, moved: false })
+        return
+      }
+      const mid = midpointAt(holeZone, e.world, reach, hole0.ring)
+      if (mid) {
+        projectApi().beginTransient()
+        projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id === holeZone.id ? insertZoneCorner(z, mid.ring, mid.index, mid.at) : z)) }))
+        setMode({ kind: "zoneEdit", what: "vertex", id: holeZone.id, ring: mid.ring, index: mid.index + 1, start: e.world, moved: true, insert: { index: mid.index, at: mid.at } })
         return
       }
     }
     const h = hitTest(p, e.world, tol(), activeLayerNow(), pcb.items, pcb.zoneFills)
+    if (h?.type === "zoneHole" && !native.shiftKey) {
+      uiApi().select([zoneHoleSelectionId(h.zone, h.ring)])
+      projectApi().beginTransient()
+      setMode({ kind: "zoneEdit", what: "move", id: h.zone, ring: h.ring, index: 0, start: e.world, moved: false })
+      return
+    }
     if (h?.type === "zone" && !native.shiftKey) {
       uiApi().select([zoneSelectionId(h.id)])
       projectApi().beginTransient()
@@ -1201,10 +1258,11 @@ export function PcbEditor() {
         const raw = { x: e.world.x - m.start.x, y: e.world.y - m.start.y }
         const delta = free ? { x: round(raw.x, 3), y: round(raw.y, 3) } : snapPoint(raw, pcbGrid())
         if (!m.moved && delta.x === 0 && delta.y === 0) return
-        projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id === m.id ? moveZone(z, delta.x, delta.y) : z)) }))
+        projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id !== m.id ? z : m.ring >= 1 ? moveZoneHole(z, m.ring, delta.x, delta.y) : moveZone(z, delta.x, delta.y))) }))
       } else {
         const to = free ? { x: round(e.world.x, 3), y: round(e.world.y, 3) } : snapPoint(e.world, pcbGrid())
-        projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id === m.id ? setZoneCorner(z, m.ring, m.index, to) : z)) }))
+        const ins = m.insert
+        projectApi().setTransient((base) => ({ ...base, zones: base.zones.map((z) => (z.id === m.id ? setZoneCorner(ins ? insertZoneCorner(z, m.ring, ins.index, ins.at) : z, m.ring, m.index, to) : z)) }))
       }
       if (!m.moved) setMode({ ...m, moved: true })
       return
@@ -1331,12 +1389,14 @@ export function PcbEditor() {
         : h.type === "pad" || h.type === "component"
           ? { kind: "parts", clicked: h.type === "pad" ? h.pad.componentId : h.id }
           : h.type === "trace"
-            ? { kind: "copper", what: "track", netId: pcb.traceNet.get(h.id) ?? null }
+            ? { kind: "copper", what: "track", netId: pcb.traceNet.get(h.id) ?? null, id: h.id }
             : h.type === "via"
-              ? { kind: "copper", what: "via", netId: pcb.viaNet.get(h.id) ?? null }
+              ? { kind: "copper", what: "via", netId: pcb.viaNet.get(h.id) ?? null, id: h.id }
               : h.type === "zone"
                 ? { kind: "zone", id: h.id }
-                : { kind: "other", id }
+                : h.type === "zoneHole"
+                  ? { kind: "zoneHole", zone: h.zone, ring: h.ring }
+                  : { kind: "other", id }
     setPicker(null)
     setMenu({
       at: e.screen,
@@ -1365,10 +1425,13 @@ export function PcbEditor() {
       commitZone(m)
       setMode({ kind: "idle" })
     } else if (m.kind === "idle") {
-      // A right click on a corner of the selected zone takes the corner away (the polygon keeps three); anywhere else it opens the menu.
+      // A right click on a corner of the selected zone or hole takes the corner away (the polygon keeps three); anywhere else it opens the menu.
       const zsel = selectedZoneIds(uiApi().selection)
-      const z = zsel.length === 1 ? projectApi().project!.zones.find((x) => x.id === zsel[0]) : undefined
-      const c = z ? cornerAt(z, e.world, tol() * 1.3) : null
+      const hsel = selectedZoneHoles(uiApi().selection)
+      const holeOf = hsel.length === 1 && !zsel.length ? hsel[0] : null
+      const zid = zsel.length === 1 ? zsel[0] : holeOf?.zone
+      const z = zid ? projectApi().project!.zones.find((x) => x.id === zid) : undefined
+      const c = z ? cornerAt(z, e.world, tol() * 1.3, holeOf?.ring) : null
       if (z && c) projectApi().commit((x) => ({ ...x, zones: x.zones.map((q) => (q.id === z.id ? deleteZoneCorner(q, c.ring, c.index) : q)) }))
       else openMenu(e)
     }
@@ -1623,6 +1686,16 @@ export function PcbEditor() {
   const dimOthers = !!highlightNet
   const selectedComps = selectionIds(selection, "c")
   const barComponent = selectedComps.length === 1 && mode.kind === "idle" ? project.components.find((c) => c.id === selectedComps[0]) : undefined
+  // A selected zone with a polygon, or a selected hole of one (#428), has a bar of its own over it: add a cutout, fence a hole, delete it.
+  const barZone = (() => {
+    if (selection.length !== 1 || mode.kind !== "idle" || tool !== "select" || projectApi().role === "viewer") return null
+    const hole = parseZoneHoleSelectionId(selection[0])
+    const z = project.zones.find((x) => x.id === (hole ? hole.zone : selection[0].startsWith("z:") ? selection[0].slice(2) : ""))
+    if (!z || !takesCutout(z)) return null
+    const box = hole ? (zoneHoleRings(z).find((r) => r.ring === hole.ring)?.box ?? null) : zoneBox(z)
+    return box ? { zone: z, ring: hole?.ring ?? 0, box } : null
+  })()
+  const fencePreview = useFenceUi((s) => s.preview)
 
   const routeWidth = (mode.kind === "route" ? mode.width : undefined) ?? netTraceWidth(project.rules, mode.kind === "route" ? netName(mode.netId) : null)
   // Drawings on screen, by what they are drawn as: copper in its layer's group, silkscreen with the part silk, the rest muted.
@@ -2147,6 +2220,7 @@ export function PcbEditor() {
               />
             )}
             {barComponent && !picker && !menu && <SelectionBar c={barComponent} t={t} />}
+            {barZone && !picker && !menu && <ZoneBar zone={barZone.zone} ring={barZone.ring} box={barZone.box} t={t} />}
             <PeerCursors view="pcb" project={project} t={t} />
             {selectedOutline && outlinePaths?.[selectedOutline.path]?.segs[selectedOutline.seg] && mode.kind === "idle" && tool === "select" && !picker && (
               <OutlineBar
@@ -2199,6 +2273,8 @@ export function PcbEditor() {
                   closes={mode.kind === "zone" && !!cursor && closesPolygon(mode.points, cursor, 1.3 * tol())}
                 />
               )}
+              {/* The vias the via fence dialog would place */}
+              {fencePreview && <FencePreviewDraw preview={fencePreview} px={px} />}
               {/* The corners and arc middles of the selected piece of the outline */}
               {tool === "select" && selectedOutline && outlinePaths?.[selectedOutline.path] && (
                 <OutlineHandles path={outlinePaths[selectedOutline.path]} px={px} />
@@ -2719,6 +2795,57 @@ function OutlineBar({ path, index, seg, cutout, t }: { path: ShapePath; index: n
         Delete
       </button>
     </div>
+  )
+}
+
+/** The bar over a selected zone or hole (#428): a cutout drawn into the zone, a via fence round the hole, the hole deleted. */
+function ZoneBar({ zone, ring, box, t }: { zone: Zone; ring: number; box: Box; t: ViewTransform }) {
+  const left = ((box.minX + box.maxX) / 2) * t.scale + t.tx
+  const top = Math.max(8, -box.maxY * t.scale + t.ty - 38)
+  const btn = "flex h-6 items-center gap-1 rounded-[5px] px-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+  return (
+    <div
+      data-zone-bar
+      className="pointer-events-auto absolute flex items-center gap-1 rounded-[8px] border border-white/10 bg-[#1f1d25]/95 py-0.5 pl-2 pr-0.5 text-[12px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      style={{ left: Math.max(8, left - 90), top }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <span className="text-white/60">{ring ? "Cutout" : zone.keepout ? "Keepout" : `Zone · ${zone.net || "no net"}`}</span>
+      <button type="button" className={btn} title="Draw a hole into this zone: click its corners, Enter to finish" onClick={() => startZoneCutout(zone.id)}>
+        {ring ? "Add another" : "Add cutout"}
+      </button>
+      {ring > 0 && !zone.keepout && (
+        <button type="button" className={btn} title="Lay a row of vias round this hole" onClick={() => openFenceDialog({ kind: "hole", zone: zone.id, ring })}>
+          Via fence…
+        </button>
+      )}
+      {ring > 0 && (
+        <button type="button" className={btn} title="Delete this cutout (Delete)" onClick={() => uiApi().showNotice(deleteZoneHoles([{ zone: zone.id, ring }]), "info")}>
+          Delete
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The vias a via fence would place, as rings, the spots it leaves out, as crosses, and the vias of the fence it replaces, struck through. */
+function FencePreviewDraw({ preview, px }: { preview: FencePreview; px: number }) {
+  const r = preview.diameter / 2
+  const x = 3 * px
+  return (
+    <g pointerEvents="none" data-fence-preview={preview.at.length}>
+      {preview.gone?.map((v, i) => {
+        const k = v.diameter / 2 / Math.SQRT2
+        return <path key={`g${i}`} d={`M${v.x} ${v.y}m${-v.diameter / 2} 0a${v.diameter / 2} ${v.diameter / 2} 0 1 0 ${v.diameter} 0a${v.diameter / 2} ${v.diameter / 2} 0 1 0 ${-v.diameter} 0M${v.x - k} ${v.y - k}L${v.x + k} ${v.y + k}`} fill="none" stroke="#ff5470" strokeWidth={1.2 * px} />
+      })}
+      {preview.at.map((q, i) => (
+        <circle key={i} cx={q.x} cy={q.y} r={r} fill={PCB.select} fillOpacity={0.35} stroke={PCB.select} strokeWidth={1.2 * px} />
+      ))}
+      {preview.skipped.map((q, i) => (
+        <path key={`s${i}`} d={`M${q.x - x} ${q.y - x}L${q.x + x} ${q.y + x}M${q.x - x} ${q.y + x}L${q.x + x} ${q.y - x}`} stroke="#ff5470" strokeWidth={1.2 * px} />
+      ))}
+    </g>
   )
 }
 

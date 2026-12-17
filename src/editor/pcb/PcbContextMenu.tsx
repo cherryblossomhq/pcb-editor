@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   CircleDot,
+  Fence,
   FlipHorizontal2,
   Grid3x3,
   Hexagon,
@@ -16,6 +17,7 @@ import {
   PanelRight,
   Pencil,
   RotateCw,
+  Scissors,
   Search,
   Spline,
   Trash2,
@@ -28,9 +30,14 @@ import { partEditorEntry } from "../../panels/partMenu"
 import type { PcbAnalysis } from "../../model/pcb"
 import { copperLayers, layerLabel } from "../../model/stack"
 import type { CopperLayer, Project } from "../../model/types"
+import type { FenceAlong } from "../../model/viaFence"
+import { takesCutout } from "../../model/zoneCutouts"
 import { updateZone } from "../../model/zoneOps"
 import { isWholeBoardPour } from "../../model/zones"
 import { groundNetName, pourNetOnLayer } from "../../panels/copperActions"
+import { deleteZoneHoles, startZoneCutout, zoneWords } from "../../panels/cutoutActions"
+import { fenceAlongSelection, removeFence, selectFence } from "../../panels/fenceActions"
+import { openFenceDialog } from "../../store/fenceUi"
 import { projectApi } from "../../store/projectStore"
 import type { PourLook } from "../../store/settings"
 import { uiApi, useUi } from "../../store/uiStore"
@@ -69,8 +76,11 @@ export type MenuEntry =
 export type MenuTarget =
   | { kind: "board" }
   | { kind: "parts"; clicked: string }
-  | { kind: "copper"; what: "track" | "via"; netId: string | null }
+  /** `id` is the track's or the via's own. */
+  | { kind: "copper"; what: "track" | "via"; netId: string | null; id?: string }
   | { kind: "zone"; id: string }
+  /** A hole cut in a zone (#428): its zone and ring. */
+  | { kind: "zoneHole"; zone: string; ring: number }
   | { kind: "other"; id: string }
 
 /** What the menu needs of the PCB view it is open on. */
@@ -90,6 +100,7 @@ const ICON = 13
 const item = (label: string, icon: ReactNode, run: () => void, more: Partial<Extract<MenuEntry, { kind: "item" }>> = {}): MenuEntry => ({ kind: "item", label, icon, run, ...more })
 const separator: MenuEntry = { kind: "separator" }
 const say = (text: string) => text && uiApi().showNotice(text, "info")
+const fenceItem = (label: string, along: FenceAlong) => item(label, <Fence size={ICON} />, () => openFenceDialog(along))
 
 /** The copper layers, the one drawn on checked: a pick makes it the active layer. */
 function layerItems(project: Project, active: CopperLayer): MenuEntry[] {
@@ -143,6 +154,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
   if (target.kind === "board") {
     const ground = groundNetName(project)
     const layer = env.layer
+    const pour = project.zones.find((z) => isWholeBoardPour(z) && !z.keepout && z.layer === layer)
     return [
       ...(viewer
         ? []
@@ -150,7 +162,9 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
             item("Draw copper zone", <Hexagon size={ICON} />, () => uiApi().setPcbTool("zone"), { shortcut: ZONE_TOOL_KEY }),
             item("Draw keepout", <Ban size={ICON} />, () => uiApi().setPcbTool("keepout"), { shortcut: KEEPOUT_TOOL_KEY }),
             ...(ground && !project.zones.some((z) => isWholeBoardPour(z) && z.net === ground && z.layer === layer) ? [item(`Pour ${ground} on ${layerLabel(project.board, layer)}`, <PaintBucket size={ICON} />, () => say(pourNetOnLayer(ground, layer)))] : []),
+            ...(pour ? [item(`Add cutout to ${zoneWords(project, pour).replace(/^the /, "")}`, <Scissors size={ICON} />, () => startZoneCutout(pour.id))] : []),
             item("Place via", <CircleDot size={ICON} />, () => uiApi().setPcbTool("via"), { shortcut: "V" }),
+            ...(project.zones.some((z) => !z.keepout && z.net) ? [fenceItem("Via fence along board edge…", { kind: "edge" })] : []),
             ...(selectedParts().length >= 2 ? [separator, ...arrangeItems(selectedParts().length)] : []),
             separator,
           ]),
@@ -200,6 +214,15 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
     const name = env.netName(target.netId)
     const net = target.netId
     const lit = !!net && useUi.getState().highlightNet === net
+    const fence = target.what === "via" ? project.vias.find((v) => v.id === target.id)?.fence : undefined
+    const along = target.what === "track" ? (fenceAlongSelection(project, uiApi().selection) ?? (target.id ? { kind: "traces" as const, ids: [target.id] } : null)) : null
+    const fenceRows: MenuEntry[] = viewer
+      ? []
+      : fence
+        ? [separator, item("Select via fence", <Fence size={ICON} />, () => selectFence(fence)), item("Remove via fence", <Trash2 size={ICON} />, () => say(removeFence(fence)), { danger: true })]
+        : along
+          ? [separator, fenceItem("Add via fence…", along)]
+          : []
     return [
       { kind: "header", label: `${target.what === "track" ? "Track" : "Via"}${name ? ` · ${name}` : ""}` },
       ...(net
@@ -212,7 +235,24 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
           ]
         : []),
       inspect,
+      ...fenceRows,
       ...(viewer ? [] : [separator, remove()]),
+    ]
+  }
+
+  if (target.kind === "zoneHole") {
+    const z = project.zones.find((x) => x.id === target.zone)
+    return [
+      { kind: "header", label: `Cutout${z ? ` · ${z.keepout ? "keepout" : z.net || "zone"}` : ""}` },
+      inspect,
+      ...(viewer || !z
+        ? []
+        : [
+            ...(z.keepout ? [] : [fenceItem("Add via fence around it…", { kind: "hole", zone: target.zone, ring: target.ring })]),
+            item("Add another cutout", <Scissors size={ICON} />, () => startZoneCutout(target.zone)),
+            separator,
+            item("Delete cutout", <Trash2 size={ICON} />, () => say(deleteZoneHoles([{ zone: target.zone, ring: target.ring }])), { danger: true, shortcut: "Del" }),
+          ]),
     ]
   }
 
@@ -230,11 +270,14 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
             item("Lower priority", <ArrowDownToLine size={ICON} />, () => setPriority(priority - 1), { disabled: priority <= 0, ...(priority > 0 && { shortcut: String(priority - 1) }) }),
           ]
         : []),
+      ...(z && takesCutout(z) && !viewer ? [item("Add cutout", <Scissors size={ICON} />, () => startZoneCutout(z.id))] : []),
       ...(viewer ? [] : [separator, remove()]),
     ]
   }
 
-  return [inspect, ...(viewer ? [] : [separator, remove()])]
+  // A piece of the board's outline: a fence can follow it.
+  const edge = target.id.startsWith("o:") && !viewer ? fenceAlongSelection(project, uiApi().selection) : null
+  return [inspect, ...(edge ? [fenceItem("Add via fence along edge…", edge)] : []), ...(viewer ? [] : [separator, remove()])]
 }
 
 /**
