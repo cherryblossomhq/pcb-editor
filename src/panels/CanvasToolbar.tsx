@@ -758,7 +758,7 @@ export function PcbToolbar() {
             </label>
           )}
           {tool === "route" && !viewer && (
-            <label className="flex items-center gap-1 text-[12px] text-ink-2" title={`What a track drawn or dragged does to other copper in its way (⇧R cycles). ${ROUTE_MODE_HINT[routeMode]}`}>
+            <label className="flex items-center gap-1 text-[12px] text-ink-2" title={`What a track drawn or dragged does to other copper in its way. ${ROUTE_MODE_HINT[routeMode]}`}>
               Routing
               <Select
                 fit

@@ -73,7 +73,7 @@ export interface Settings {
   pours: PourLook
   /** The PCB view's snap grid in millimetres (0.25; 0.127 is 5 mil). */
   pcbGrid: number
-  /** What a track drawn or dragged by hand does to other nets' copper in its way: pushes it aside, walks round it, or ignores it (⇧R). */
+  /** What a track drawn or dragged by hand does to other nets' copper in its way: pushes it aside, walks round it, or ignores it. */
   routeMode: RouteMode
   /** The format the Export dialog opens on: the last one exported. */
   exportFormat: ExportFormat

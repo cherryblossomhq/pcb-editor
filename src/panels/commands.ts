@@ -218,7 +218,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
 
   // ---------- how a track drawn or dragged meets other copper ----------
   for (const m of ROUTE_MODES) {
-    out.push({ id: `pcb-route-${m}`, label: `Routing: ${ROUTE_MODE_LABEL[m]}`, group: "Routing", shortcut: "⇧R", keywords: ["push and shove", "shove", "walkaround", "walk around", "hug", "interactive router", "conflict", "drc"], checked: ui.settings.routeMode === m, when: editingPcb, run: () => uiApi().updateSettings({ routeMode: m }) })
+    out.push({ id: `pcb-route-${m}`, label: `Routing: ${ROUTE_MODE_LABEL[m]}`, group: "Routing", keywords: ["push and shove", "shove", "walkaround", "walk around", "hug", "interactive router", "conflict", "drc"], checked: ui.settings.routeMode === m, when: editingPcb, run: () => uiApi().updateSettings({ routeMode: m }) })
   }
 
   // ---------- the whole board ----------

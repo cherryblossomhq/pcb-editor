@@ -50,7 +50,7 @@ import { arcOf, closestPointOnArc, isArcTrace, pointArcDistance } from "../../mo
 import { makeArcTrace, makeVia, moveArcPoint, moveVias, nextCopperLayer } from "../../model/layerOps"
 import { litTrack, selectedTrack, traceD } from "./traceGraphics"
 import { dragSegment, dragVertex, planSegmentDrag, planVertexDrag, snapSegmentMove, type SegmentDrag, type VertexDrag } from "../../model/traceDrag"
-import { applyShove, nextRouteMode, placeVia, ROUTE_MODE_LABEL, samePush, type Head, type RouteSpec, type ShoveState, type ShoveWorld } from "../../model/shove"
+import { applyShove, placeVia, samePush, type Head, type RouteSpec, type ShoveState, type ShoveWorld } from "../../model/shove"
 import { withPartZones } from "../../model/partZones"
 import { dropCorners, fixHead, headTo, newRun, openRoute, piecesOn, pushedDrag, stageOf, worldOf, type RouteRun, type RouteSession } from "./interactiveRoute"
 import { hitIndex, netCopper } from "./hitIndex"
@@ -770,7 +770,7 @@ export function PcbEditor() {
         const made = makeVia(p0, end, opts).via
         const got = placeVia(stageOf(s), routeSpec(m), path, { diameter: made.diameter, drill: made.kind === "micro" ? 0 : made.drill, layers: viaLayers(p0.board, made) }, mode)
         if (!got) {
-          setNote(mode === "push" ? "No room for a via here: what is round it cannot be pushed far enough" : "No room for a via here (⇧R pushes what is in the way)")
+          setNote(mode === "push" ? "No room for a via here: what is round it cannot be pushed far enough" : "No room for a via here: other copper is in the way (Routing › Push moves it)")
           return
         }
         path = got.path
@@ -830,7 +830,7 @@ export function PcbEditor() {
         commitRoute(m, path.slice(1), h?.state)
         setMode({ kind: "idle" })
       } else if (path.length < 2) {
-        setNote(uiApi().settings.routeMode === "push" ? "Nothing in the way can be pushed far enough to go there" : "No way there: other copper is in the way (⇧R pushes it)")
+        setNote(uiApi().settings.routeMode === "push" ? "Nothing in the way can be pushed far enough to go there" : "No way there: other copper is in the way (Routing › Push moves it)")
       } else {
         const points = [...m.points, ...path.slice(1)]
         if (h) fixHead(routeSession(m), h, points.length)
@@ -1386,8 +1386,10 @@ export function PcbEditor() {
       const drawKey = !e.altKey ? drawToolForKey(key, e.shiftKey) : undefined
       if (key === "escape") {
         if (m.kind === "route") {
+          // Esc finishes the route where it got to and leaves the route tool (a right click finishes it and stays in the tool).
           commitRoute(m)
           setMode({ kind: "idle" })
+          uiApi().setPcbTool("select")
         } else if (m.kind === "draw" || m.kind === "dim" || m.kind === "zone") {
           setMode({ kind: "idle" })
         } else if (m.kind === "drag" || m.kind === "resize" || m.kind === "outline" || m.kind === "zoneEdit" || m.kind === "arcEdit" || m.kind === "segmentDrag" || m.kind === "vertexDrag") {
@@ -1425,12 +1427,7 @@ export function PcbEditor() {
           }
         }
         const session = projectApi().transientBase ? (routeRef.current?.session ?? null) : null
-        if (key === "r" && e.shiftKey) {
-          // The piece to the pointer is worked out again the new way (the effect on `routeMode`).
-          const next = nextRouteMode(uiApi().settings.routeMode)
-          uiApi().updateSettings({ routeMode: next })
-          setNote(`Routing: ${ROUTE_MODE_LABEL[next]}`)
-        } else if (key === "v") placeViaAndSwitch()
+        if (key === "v") placeViaAndSwitch()
         else if (key === "a") redraw({ ...m, arc: m.arc ? undefined : { mid: null } })
         else if (key === "/") {
           // The bend picked by hand: it stays until the next corner, whichever way the pointer goes.
@@ -1529,11 +1526,6 @@ export function PcbEditor() {
         stepActiveLayer(key === "pagedown" ? 1 : -1)
       } else if (key === "f" && !e.shiftKey) {
         if (!flipSelected()) vpRef.current?.fit(boardBox(projectApi().project!))
-      } else if (key === "r" && e.shiftKey && (tool === "route" || m.kind === "segmentDrag" || m.kind === "vertexDrag" || viasAlone(m))) {
-        // How the route (or a dragged track) meets other copper: push it, walk round it, or ignore it.
-        const next = nextRouteMode(uiApi().settings.routeMode)
-        uiApi().updateSettings({ routeMode: next })
-        setNote(`Routing: ${ROUTE_MODE_LABEL[next]}`)
       } else if (key === "r") {
         const said = rotateSelected()
         if (said) setNote(said)
@@ -1547,7 +1539,7 @@ export function PcbEditor() {
     return () => window.removeEventListener("keydown", onKey)
   }, [commitRoute, commitDraw, commitZone, placeViaAndSwitch, tool])
 
-  // A routing mode picked while routing (⇧R, the toolbar, the palette) applies to the piece to the pointer at once.
+  // A routing mode picked while routing (the toolbar, the palette) applies to the piece to the pointer at once.
   useEffect(() => {
     const m = modeRef.current
     const at = cursorRef.current
@@ -2376,15 +2368,14 @@ export function PcbEditor() {
             ["A", mode.arc ? "straight track" : "arc track"],
             ["W", `width ${formatLength(routeWidth, unit, true)}`],
             ["/", "flip bend"],
-            ["⇧R", ROUTE_MODE_LABEL[routeMode].toLowerCase()],
-            ["Esc", "finish"],
+            ["Esc", "finish and exit"],
             ...(note ? [["Note", note] as [string, string]] : []),
           ]}
         />
       ) : tool === "route" ? (
-        <CanvasHint dark items={[["Click", "a pad to start routing"], ["L", "next layer (Shift: previous)"], ["⇧R", ROUTE_MODE_LABEL[routeMode].toLowerCase()]]} />
+        <CanvasHint dark items={[["Click", "a pad to start routing"], ["L", "next layer (Shift: previous)"], ["Esc", "exit"]]} />
       ) : (mode.kind === "segmentDrag" || mode.kind === "vertexDrag" || mode.kind === "drag") && mode.moved && (mode.kind !== "drag" || viasAlone(mode)) ? (
-        <CanvasHint dark items={[["Alt", "off the grid"], ["⇧R", ROUTE_MODE_LABEL[routeMode].toLowerCase()], ["Esc", "cancel"]]} />
+        <CanvasHint dark items={[["Alt", "off the grid"], ["Esc", "cancel"]]} />
       ) : note ? (
         <CanvasHint dark items={[[isDrawTool(tool) ? "Not drawn" : "Note", note]]} />
       ) : info ? (

@@ -18,7 +18,7 @@ import { routeSolid, routeViaSolid, ShoveState, ShoveWorld, type Solid } from ".
 
 export { ShoveState, ShoveWorld, type ShoveInput, type Solid } from "./world"
 
-export { nextRouteMode, ROUTE_MODE_HINT, ROUTE_MODE_LABEL, ROUTE_MODES, type RouteMode } from "./modes"
+export { ROUTE_MODE_HINT, ROUTE_MODE_LABEL, ROUTE_MODES, type RouteMode } from "./modes"
 
 /** The world of a board on its own (its analysis made here): for tests and the server. The editor builds it from the analysis it has. */
 export function shoveWorldOf(project: Project): ShoveWorld {
