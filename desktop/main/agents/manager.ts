@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync } from "node:fs"
-import { mkdir, rename, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { AGENT_ACCESS, type AgentAccess, type AgentAnswer, type AgentAsk, type AgentEvent, type AgentInfo, type AgentModel, type AgentRequest, type AgentToolResult } from "../../../src/ai/agents"
+import { AGENT_ACCESS, type AgentAccess, type AgentAnswer, type AgentAsk, type AgentEvent, type AgentInfo, type AgentModel, type AgentRequest, type AgentToolResult, type ChatFolder } from "../../../src/ai/agents"
 import { acpAgents } from "./acp"
 import { AgentBridge } from "./bridge"
 import { claudeCode } from "./claudeCode"
@@ -19,7 +19,8 @@ import type { AgentDriver } from "./types"
 // freely as the user picked (`AgentAccess`): each driver sets that with the agent's own permission
 // modes, and on full access the app allows whatever it would still ask. Each chat keeps its own
 // session with each agent (`sessions.json`), so a chat carries on where it was, and forgetting a
-// chat forgets them; its folder stays, with what the agents made in it. An agent that names its
+// chat forgets them; its folder goes to the Trash if the user says so when deleting the chat (an
+// empty one simply goes), and otherwise stays, with what the agents made in it. An agent that names its
 // models only in a session (the Agent Client Protocol's) has them kept from its last one
 // (`models.json`), for the picker.
 
@@ -55,6 +56,24 @@ export function chatFolderName(chat: string, text: string, now: Date): string {
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-")
   const id = chat.toLowerCase().replace(/[^a-z0-9]/g, "").slice(-8)
   return [day, folderWords(text), id].filter(Boolean).join("-")
+}
+
+/** Finder's own file in a folder the user opened: nothing an agent left. */
+const FINDER_FILE = ".DS_Store"
+
+/** What is in a folder, Finder's own file aside; null when it is gone, or not a folder. */
+async function contents(folder: string): Promise<string[] | null> {
+  try {
+    return (await readdir(folder)).filter((name) => name !== FINDER_FILE)
+  } catch {
+    return null
+  }
+}
+
+/** A path as the user would type it in a terminal, the home folder as `~`. */
+function shown(file: string) {
+  const home = os.homedir()
+  return file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file
 }
 
 /** A name kept for a chat's folder, which is only ever a folder right in the agents' one. */
@@ -93,24 +112,20 @@ export class AgentManager {
   /** Models agents reported in their sessions, by agent. */
   private learned: Record<string, AgentModel[]>
   private saving = Promise.resolve()
+  private clearing = Promise.resolve()
   private readonly root: string
 
   /**
    * `folder`: where the chats' folders are, in which agents work, for files they make for the user
-   * (the project lives in the editor). The app's own files for them are kept in `userData`.
+   * (the project lives in the editor); `trash` moves a deleted chat's there, when the user says so.
+   * The app's own files for them are kept in `userData`.
    */
-  constructor(private readonly options: { userData: string; folder: string; appVersion: string; stdioScript: string; electron: string }) {
+  constructor(private readonly options: { userData: string; folder: string; trash: (file: string) => Promise<void>; appVersion: string; stdioScript: string; electron: string }) {
     this.root = path.join(options.userData, "agents")
     mkdirSync(this.root, { recursive: true })
     this.sessions = this.readJson<Sessions>("sessions.json")
     this.folders = Object.fromEntries(Object.entries(this.readJson<Record<string, unknown>>("folders.json")).filter((entry): entry is [string, string] => isFolderName(entry[1])))
     this.learned = this.readJson<Record<string, AgentModel[]>>("models.json")
-  }
-
-  /** The agents' folder as the user would type it in a terminal. */
-  private get shownFolder() {
-    const home = os.homedir()
-    return this.options.folder.startsWith(home + path.sep) ? `~${this.options.folder.slice(home.length)}` : this.options.folder
   }
 
   private readJson<T extends object>(name: string): T {
@@ -198,7 +213,7 @@ export class AgentManager {
         this.saveJson("folders.json", this.folders)
         return path.join(this.options.folder, candidate)
       }
-      throw new Error(`Couldn't make a folder for the chat in ${this.shownFolder}: every name for it is taken.`)
+      throw new Error(`Couldn't make a folder for the chat in ${shown(this.options.folder)}: every name for it is taken.`)
     })().finally(() => this.making.delete(chat))
     this.making.set(chat, make)
     return make
@@ -221,7 +236,7 @@ export class AgentManager {
           driver.detect(findCommand(driver.command, env), env, this.root).catch((error: unknown): AgentInfo => ({ id: driver.id, name: driver.name, status: "error", detail: String((error as Error)?.message ?? error), models: [] })),
         ),
       )
-      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing")).map((info) => ({ ...info, folder: this.shownFolder }))
+      return found.filter((info, i) => !(DRIVERS[i].optional && info.status === "missing")).map((info) => ({ ...info, folder: shown(this.options.folder) }))
     })()
     const listed = detecting.then((agents) => this.withLearned(agents))
     this.detecting = listed
@@ -298,18 +313,52 @@ export class AgentManager {
     this.turns.get(turn)?.abort()
   }
 
-  /** A chat was deleted: its sessions with the agents and the app's files for it go. Its folder stays: what the agents made there is the user's. */
-  forget(chat: string) {
+  /** The chat's own folder, when agents worked in one and it is still there. */
+  async folderOf(chat: string): Promise<ChatFolder | null> {
+    const name = this.folders[chat]
+    if (!name) return null
+    const folder = path.join(this.options.folder, name)
+    const items = await contents(folder)
+    return items && { path: shown(folder), items: items.length }
+  }
+
+  /**
+   * A chat was deleted: its sessions with the agents and the app's files for it go. Its folder goes to the Trash
+   * when the user said so (`folder`), and simply goes when the agents left nothing in it; otherwise it stays, with
+   * what they made, which is the user's.
+   */
+  forget(chat: string, options: { folder?: boolean } = {}) {
     if (typeof chat !== "string" || !chat) return
     if (this.sessions[chat]) {
       delete this.sessions[chat]
       this.saveSessions()
     }
-    if (this.folders[chat]) {
+    const kept = this.folders[chat]
+    if (kept) {
       delete this.folders[chat]
       this.saveJson("folders.json", this.folders)
+      this.clearing = this.clearing.then(() => this.clearFolder(path.join(this.options.folder, kept), !!options.folder))
     }
     void rm(path.join(this.root, "chats", folder(chat)), { recursive: true, force: true })
+  }
+
+  /** A deleted chat's folder: gone when nothing is in it, else to the Trash when `trash`. */
+  private async clearFolder(chatFolder: string, trash: boolean) {
+    try {
+      const items = await contents(chatFolder)
+      if (items?.length === 0) {
+        await rm(path.join(chatFolder, FINDER_FILE), { force: true })
+        // Not `recursive`: a file put there meanwhile keeps it.
+        await rmdir(chatFolder)
+      } else if (items && trash) await this.options.trash(chatFolder)
+    } catch (error) {
+      console.error("Couldn't clear a deleted chat's folder", error)
+    }
+  }
+
+  /** Once the folders of the chats deleted so far are cleared. */
+  cleared(): Promise<void> {
+    return this.clearing
   }
 
   close() {

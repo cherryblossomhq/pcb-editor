@@ -97,7 +97,8 @@ const api: DesktopApi = {
       }
     },
     stop: (turn) => ipcRenderer.send(CHANNELS.agentStop, turn),
-    forget: (chat) => ipcRenderer.send(CHANNELS.agentForget, chat),
+    folder: (chat) => ipcRenderer.invoke(CHANNELS.agentFolder, chat),
+    forget: (chat, folder) => ipcRenderer.send(CHANNELS.agentForget, chat, folder),
   },
   account: {
     state: () => ipcRenderer.invoke(CHANNELS.accountState),

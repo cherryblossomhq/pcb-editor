@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowUpRight, Boxes, Check, Copy, CornerDownRight, History, Loader2, LogIn, MessageSquare, RefreshCw, Search, ShieldQuestionMark, Sparkles, SquarePen, Trash2, X } from "lucide-react"
-import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react"
-import { agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentInfo } from "../ai/agents"
+import { Fragment, useEffect, useRef, useState, type DragEvent, type FocusEvent, type ReactNode } from "react"
+import { agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentInfo, type ChatFolder } from "../ai/agents"
 import { managedAiHost, type FailureKind } from "../ai/managedAi"
 import { copilotAccess, useAccount, type CopilotAccess, type LimitOffer } from "../store/accountStore"
 import type { ChatSummary } from "../store/chats"
@@ -320,12 +320,34 @@ export function CopilotPanel() {
 
 const EMPTY: Entry[] = []
 
-/** The project's chats, newest first, to pick one to read again or carry on. A chat is deleted on a second press. */
-function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; activeChat: string | null; onPick: (chatId: string) => void }) {
+/**
+ * The project's chats, newest first, to pick one to read again or carry on. A chat is deleted on a second press,
+ * which asks too whether its folder goes to the Trash, when the user's agents left something in one.
+ */
+export function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; activeChat: string | null; onPick: (chatId: string) => void }) {
   const chats = useCopilot((s) => s.chats[projectId]) ?? null
   const runningChat = useCopilot((s) => s.runningChat)
   const [query, setQuery] = useState("")
   const [confirming, setConfirming] = useState<string | null>(null)
+  const [folder, setFolder] = useState<(ChatFolder & { chat: string }) | null>(null)
+  const [trashFolder, setTrashFolder] = useState(true)
+  const confirm = (chat: string) => {
+    setConfirming(chat)
+    setFolder(null)
+    setTrashFolder(true)
+    agentSource()
+      ?.chatFolder?.(chat)
+      .then(
+        (found) => found && found.items > 0 && setFolder({ ...found, chat }),
+        () => {},
+      )
+  }
+  /** The folder of the chat being deleted, to ask about. */
+  const askedFor = (chat: string) => (confirming === chat && folder?.chat === chat ? folder : null)
+  // Focus gone from the chat's Delete and its folder's box: not deleted.
+  const leave = (e: FocusEvent<HTMLElement>) => {
+    if (!e.currentTarget.closest("li")?.contains(e.relatedTarget as Node | null)) setConfirming(null)
+  }
   const words = query.trim().toLowerCase()
   const shown = chats?.filter((c) => c.title.toLowerCase().includes(words)) ?? []
   const now = Date.now()
@@ -354,7 +376,7 @@ function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; act
         ) : (
           <ul aria-label="Chats">
             {shown.map((chat) => (
-              <li key={chat.id} className={`group flex items-center rounded-[6px] pr-1 ${chat.id === activeChat ? "bg-chrome" : "hover:bg-chrome"}`}>
+              <li key={chat.id} className={`group flex flex-wrap items-center rounded-[6px] pr-1 ${chat.id === activeChat ? "bg-chrome" : "hover:bg-chrome"}`}>
                 <button
                   onClick={() => onPick(chat.id)}
                   aria-current={chat.id === activeChat || undefined}
@@ -370,16 +392,16 @@ function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; act
                       autoFocus
                       onClick={() => {
                         setConfirming(null)
-                        void useCopilot.getState().deleteChat(projectId, chat.id)
+                        void useCopilot.getState().deleteChat(projectId, chat.id, { folder: !!askedFor(chat.id) && trashFolder })
                       }}
-                      onBlur={() => setConfirming(null)}
+                      onBlur={leave}
                       className="h-6 shrink-0 rounded-[5px] px-1.5 text-[11.5px] font-medium text-danger hover:bg-danger-soft"
                     >
                       Delete
                     </button>
                   ) : (
                     <button
-                      onClick={() => setConfirming(chat.id)}
+                      onClick={() => confirm(chat.id)}
                       aria-label="Delete chat"
                       title="Delete chat"
                       className="inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] text-ink-3 opacity-0 hover:bg-chrome-2 hover:text-ink focus:opacity-100 group-hover:opacity-100"
@@ -387,12 +409,26 @@ function ChatHistory({ projectId, activeChat, onPick }: { projectId: string; act
                       <Trash2 size={13} />
                     </button>
                   ))}
+                {askedFor(chat.id) && <FolderToTrash folder={askedFor(chat.id)!} checked={trashFolder} onChange={setTrashFolder} onBlur={leave} />}
               </li>
             ))}
           </ul>
         )}
       </div>
     </div>
+  )
+}
+
+/** Whether a chat being deleted takes its folder to the Trash, pressed without taking the focus from its Delete. */
+function FolderToTrash({ folder, checked, onChange, onBlur }: { folder: ChatFolder; checked: boolean; onChange: (checked: boolean) => void; onBlur: (e: FocusEvent<HTMLElement>) => void }) {
+  return (
+    <label title={folder.path} onMouseDown={(e) => e.preventDefault()} className="flex basis-full items-center gap-1.5 pb-1.5 pl-[29px] text-[11.5px] text-ink-2">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} onBlur={onBlur} className="accent-select" />
+      Also move its folder to the Trash
+      <span className="text-ink-3">
+        ({folder.items} {folder.items === 1 ? "item" : "items"})
+      </span>
+    </label>
   )
 }
 

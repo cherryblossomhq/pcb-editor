@@ -171,7 +171,7 @@ async function start() {
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
   // The app's hidden folder in the home folder, for what the user may want to reach outside it (the chats' folders the user's agents work in); inside the throwaway user data for the tests.
   const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), ".cherryblossom", "chats")
-  agents = new AgentManager({ userData: app.getPath("userData"), folder: agentFolder, appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
+  agents = new AgentManager({ userData: app.getPath("userData"), folder: agentFolder, trash: (file) => shell.trashItem(file), appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
   agents.onChanged((list) => broadcast(CHANNELS.agentsChanged, list))
   handleIpc()
   guardNavigation()
@@ -602,7 +602,8 @@ function handleAgents(handle: Handle, on: On) {
     stopped.add(key)
     agents.stop(key)
   })
-  on(CHANNELS.agentForget, (_e, chat: string) => agents.forget(String(chat)))
+  handle(CHANNELS.agentFolder, (_e, chat: string) => agents.folderOf(String(chat)))
+  on(CHANNELS.agentForget, (_e, chat: string, folder: unknown) => agents.forget(String(chat), { folder: folder === true }))
 }
 
 /** The agents' stdio bridge, for an agent that only starts local MCP commands. */

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -90,7 +91,7 @@ describe("a chat's folder", () => {
   test("is made once per chat, never takes a folder already there, is kept, and stays when the chat is forgotten", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
       const agents = new AgentManager(options)
       const taken = path.join(options.folder, "2026-12-16-a-blinky-board-00000001")
@@ -115,10 +116,44 @@ describe("a chat's folder", () => {
     }
   })
 
+  test("goes to the Trash with its chat when the user says so, and simply goes when nothing is in it", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
+    try {
+      const trashed: string[] = []
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
+      const day = new Date(2026, 11, 16)
+      const agents = new AgentManager(options)
+      const [made, empty, kept, gone] = await Promise.all(["chat-0000000a", "chat-0000000b", "chat-0000000c", "chat-0000000d"].map((chat) => agents.chatFolder(chat, "", day)))
+      await writeFile(path.join(made, "notes.txt"), "made")
+      await writeFile(path.join(made, ".DS_Store"), "")
+      await writeFile(path.join(empty, ".DS_Store"), "")
+      await writeFile(path.join(kept, "notes.txt"), "mine")
+      await rm(gone, { recursive: true })
+      // What is in it, Finder's own file aside; nothing for a chat with no folder, or whose folder was moved away.
+      expect(await agents.folderOf("chat-0000000a")).toEqual({ path: made, items: 1 })
+      expect(await agents.folderOf("chat-0000000b")).toEqual({ path: empty, items: 0 })
+      expect(await agents.folderOf("chat-0000000d")).toBeNull()
+      expect(await agents.folderOf("chat-0000000e")).toBeNull()
+
+      agents.forget("chat-0000000a", { folder: true })
+      agents.forget("chat-0000000b")
+      agents.forget("chat-0000000c", { folder: false })
+      agents.forget("chat-0000000d", { folder: true })
+      await agents.cleared()
+      expect(trashed).toEqual([made])
+      expect(existsSync(empty)).toBe(false)
+      expect(await readFile(path.join(kept, "notes.txt"), "utf8")).toBe("mine")
+      expect(await agents.folderOf("chat-0000000a")).toBeNull()
+      await agents.saved()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("is never a folder outside the agents' one, whatever was kept for it", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
       await mkdir(path.join(options.userData, "agents"), { recursive: true })
       await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ a: "../away", b: "/etc", c: "..", d: 3 }))
       const agents = new AgentManager(options)

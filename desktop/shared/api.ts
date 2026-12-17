@@ -7,7 +7,7 @@ import type {
   StoredProject,
   StoredProjectSummary,
 } from "../../src/store/storage"
-import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentRequest, AgentToolResult } from "../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentEvent, AgentInfo, AgentRequest, AgentToolResult, ChatFolder } from "../../src/ai/agents"
 import type { McpToolResult } from "../mcp/calls"
 import type { UpdateStatus } from "../main/updater"
 
@@ -99,8 +99,10 @@ export interface DesktopAgents {
   /** One request, under this window's `turn` id: settles when the agent is done, fails or is stopped. */
   run(turn: string, request: AgentRequest, handlers: AgentTurnHandlers): Promise<void>
   stop(turn: string): void
-  /** A chat was deleted: forget its sessions with the agents. */
-  forget(chat: string): void
+  /** The chat's own folder, when agents worked in one and it is still there. */
+  folder(chat: string): Promise<ChatFolder | null>
+  /** A chat was deleted: forget its sessions with the agents, and move its folder to the Trash when `folder` (an empty one goes anyway). */
+  forget(chat: string, folder: boolean): void
 }
 
 /** Who is signed in to Cherry Blossom in the app, for Sakura (`main/account.ts`). */
@@ -206,6 +208,7 @@ export const CHANNELS = {
   agentRun: "agents:run",
   agentStop: "agents:stop",
   agentForget: "agents:forget",
+  agentFolder: "agents:folder",
   agentEvent: "agents:event",
   agentToolCall: "agents:tool-call",
   agentToolCancel: "agents:tool-cancel",

@@ -139,6 +139,14 @@ export interface AgentHandlers {
   ask(ask: AgentAsk, signal: AbortSignal): Promise<AgentAnswer>
 }
 
+/** A chat's own folder, which agents worked in, and what they left there. */
+export interface ChatFolder {
+  /** As the user would type it in a terminal ("~/.cherryblossom/chats/2026-12-16-a-blinky-board-1f3a9c2e"). */
+  path: string
+  /** Files and folders in it, Finder's own `.DS_Store` aside. */
+  items: number
+}
+
 export interface AgentSource {
   /** The agents on this computer, now and whenever that changes. */
   watch(listener: (agents: AgentInfo[]) => void): () => void
@@ -146,8 +154,13 @@ export interface AgentSource {
   refresh(): void
   /** Run one request until the agent is done, fails or is stopped (`signal`). Failures come as `error` events. */
   run(request: AgentRequest, handlers: AgentHandlers): Promise<void>
-  /** A chat was deleted: its sessions with every agent can go. */
-  forget?(chat: string): void
+  /** The chat's own folder, when agents worked in one and it is still there. */
+  chatFolder?(chat: string): Promise<ChatFolder | null>
+  /**
+   * A chat was deleted: its sessions with every agent can go. Its folder goes to the Trash when the user said so
+   * (`folder`); an empty one simply goes.
+   */
+  forget?(chat: string, options?: { folder?: boolean }): void
 }
 
 /** The choice that is Sakura on Cherry Blossom's managed AI, beside the user's agents (`Settings.agent`). */

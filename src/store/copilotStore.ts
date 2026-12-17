@@ -80,7 +80,8 @@ interface CopilotState {
   newChat: (projectId: string) => void
   /** Show one of a project's chats, read from storage unless this tab has it. Says why when it can't. */
   openChat: (projectId: string, chatId: string) => Promise<string | null>
-  deleteChat: (projectId: string, chatId: string) => Promise<void>
+  /** `folder`: the chat's folder, which the user's agents worked in, goes to the Trash too (`AgentSource.forget`). */
+  deleteChat: (projectId: string, chatId: string, options?: { folder?: boolean }) => Promise<void>
   /** Follow the list of a project's chats while the panel shows it. */
   watchChats: (projectId: string) => () => void
 }
@@ -432,10 +433,10 @@ export const useCopilot = create<CopilotState>((set, get) => {
         return "Couldn't open that chat. Check the connection and try again."
       }
     },
-    deleteChat: async (projectId, chatId) => {
+    deleteChat: async (projectId, chatId, options) => {
       if (get().runningChat === chatId) return
       clearHistory(chatId)
-      agentSource()?.forget?.(chatId)
+      agentSource()?.forget?.(chatId, { folder: !!options?.folder })
       lastSaved.delete(chatId)
       set((s) => ({
         threads: without(s.threads, chatId),

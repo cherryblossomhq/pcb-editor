@@ -62,6 +62,7 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
         for (const waiting of asks.values()) waiting.abort()
       }
     },
-    forget: (chat) => api.forget(chat),
+    chatFolder: (chat) => api.folder(chat),
+    forget: (chat, options) => api.forget(chat, !!options?.folder),
   }
 }
