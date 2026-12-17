@@ -313,7 +313,8 @@ export interface Clipboard {
   blocks: string[]
 }
 
-export type PasteResult = { ok: true; project: Project; selection: string[]; inline?: boolean } | { ok: false; message: string }
+/** `copies` maps each copied part's id to its copy's (the board's paste places the copies where the originals are). */
+export type PasteResult = { ok: true; project: Project; selection: string[]; inline?: boolean; copies: Map<string, string> } | { ok: false; message: string }
 
 /** What an edit that only adds parts comes to: their in-line splices, then the check. */
 function checkAdded(before: Project, added: Project, newParts: string[], what: string, o: Guard): EditResult {
@@ -401,7 +402,7 @@ export function pasteItems(project: Project, clip: Clipboard, offset: Vec2, what
   // A unit copied without its part is a part of its own.
   next = { ...next, components: repairUnits(next.components) }
   const res = checkAdded(project, { ...next, updatedAt: Date.now() }, added, what, o)
-  return res.ok ? { ok: true, project: res.project, selection, inline: res.inline } : res
+  return res.ok ? { ok: true, project: res.project, selection, inline: res.inline, copies } : res
 }
 
 /** Put a new part on the sheet. Dropped across a wire it goes in line; where it would join nets it is refused. */

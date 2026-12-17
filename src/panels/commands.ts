@@ -1,4 +1,5 @@
 import { DIMENSION_TOOL_KEY } from "../editor/pcb/boardObjectEditing"
+import { copyBoardSelection, duplicateBoardSelection, hasBoardClip, layOutOtherChannels, openArrayDialog, pasteOnOpenBoard } from "../editor/pcb/boardClipboard"
 import {
   ALIGN_CHOICES,
   alignSelected,
@@ -9,6 +10,7 @@ import {
   gridChoices,
   gridLabel,
   partsOf,
+  pcbGrid,
   rotateSelected,
   sameGrid,
   setPcbGrid,
@@ -19,6 +21,7 @@ import { DRAW_TOOL_KEYS, DRAW_TOOL_NAMES, DRAW_TOOLS } from "../editor/pcb/shape
 import { TEXT_TOOL_KEY } from "../editor/pcb/textEditing"
 import { KEEPOUT_TOOL_KEY, PLACEMENT_TOOL_KEY, ZONE_TOOL_KEY } from "../editor/pcb/zoneEditing"
 import { startTidy } from "../editor/schematic/tidyAction"
+import { selectedChannel } from "../model/channelLayout"
 import { repackCopper, repackPcb } from "../model/ops"
 import { LAYER_TEMPLATES, mainSupplyNet } from "../model/planeOps"
 import { planeLayers } from "../model/planes"
@@ -84,6 +87,8 @@ const editing = (ctx: CommandContext) => !ctx.viewer
 const onPcb = (ctx: CommandContext) => ctx.view === "pcb"
 const editingPcb = (ctx: CommandContext) => onPcb(ctx) && !ctx.viewer
 const onSchematic = (ctx: CommandContext) => ctx.view === "schematic"
+/** Something selected on the board that a copy takes: a part, a track, a via, a zone, a text, a drawing or a dimension. */
+const copyable = (ctx: CommandContext) => onPcb(ctx) && ctx.selection.some((s) => /^[ctvzxgm]:/.test(s))
 
 /** A tool picked as its key picks it, in the view it belongs to. */
 function pcbTool(tool: PcbTool, label: string, shortcut: string | undefined, keywords: string[] = []): Command {
@@ -176,6 +181,25 @@ export function buildCommands(ctx: CommandContext): Command[] {
     ...DISTRIBUTE_CHOICES.map(
       (d): Command => ({ id: `pcb-distribute-${d.axis}`, label: d.label, group: "Selection", keywords: ["distribute", "arrange", ...d.keywords], when: (c) => editingPcb(c) && c.parts.length >= 3, run: () => distributeSelected(d.axis) }),
     ),
+    { id: "pcb-copy", label: "Copy", group: "Selection", shortcut: "⌘C", keywords: ["clipboard"], when: copyable, run: () => void copyBoardSelection() },
+    { id: "pcb-duplicate", label: "Duplicate", group: "Selection", shortcut: "⌘D", keywords: ["copy", "clone", "repeat"], when: (c) => copyable(c) && !c.viewer, run: () => void duplicateBoardSelection(pcbGrid()) },
+    {
+      id: "pcb-array",
+      label: "Array…",
+      group: "Selection",
+      keywords: ["repeat", "grid", "circle", "circular", "polar", "pattern", "step and repeat", "matrix", "row", "copies"],
+      when: (c) => copyable(c) && !c.viewer,
+      run: () => void openArrayDialog(),
+    },
+    {
+      id: "pcb-channel-layout",
+      label: "Copy layout to other channels",
+      group: "Selection",
+      keywords: ["channel", "room", "copy room format", "replicate", "multichannel", "reused sheet", "repeat", "same layout"],
+      when: (c) => editingPcb(c) && !!c.project && c.parts.length > 0 && !!selectedChannel(c.project, c.selection),
+      run: () => void layOutOtherChannels(pcbGrid()),
+    },
+    { id: "pcb-paste", label: "Paste", group: "Edit", shortcut: "⌘V", keywords: ["clipboard"], when: (c) => editingPcb(c) && hasBoardClip(), run: () => pasteOnOpenBoard() },
   )
 
   // ---------- copper layers ----------

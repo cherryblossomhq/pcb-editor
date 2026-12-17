@@ -88,7 +88,7 @@ import { nonCopperFills } from "../../model/nonCopperFill"
 import { closesPolygon, cornerAt, holesAt, KEEPOUT_TOOL_KEY, midpointAt, parseZoneHoleSelectionId, PLACEMENT_TOOL_KEY, selectedZoneHoles, selectedZoneIds, zoneHoleRings, zoneHoleSelectionId, zonesAt, zoneSelectionId, ZONE_TOOL_KEY } from "./zoneEditing"
 import { defaultPlacement } from "../../model/placementAreas"
 import { Tooltip } from "../../ui/Tooltip"
-import { Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
+import { hasTextSelection, toWorld, Viewport, type StillLayer, type ViewportHandle, type ViewportPointerEvent, type ViewTransform } from "../viewport"
 import { isTyping } from "../../ui/keys"
 import { onBoard } from "../../model/partFlags"
 import { padItemIndex, padSelectionId, parsePadSelectionId, selectedPad } from "../../model/padSelection"
@@ -96,6 +96,9 @@ import { PickMenu, pickRows, type PickRow } from "./PickMenu"
 import { menuEntries, PcbContextMenu, type MenuEntry, type MenuTarget } from "./PcbContextMenu"
 import { deleteSelected, flipSelected, partsOf, pcbGrid, registerBoardFit, rotateSelected, stepActiveLayer } from "./pcbActions"
 import { AT_LEFT, AT_MIDDLE } from "../../ui/canvasInset"
+import { boxMiddle, placedBox, placeSelection } from "../../model/boardCopy"
+import { copyBoardSelection, duplicateBoardSelection, hasBoardClip, pasteBoardClip, registerBoardPaste, tellNotes } from "./boardClipboard"
+import { ArrayDialog } from "./ArrayDialog"
 
 /** The snap grid a PCB view starts with (mm); the one in use is the user's choice, `settings.pcbGrid` (`pcbGrid`). */
 export const PCB_GRID = 0.25
@@ -151,6 +154,8 @@ type Mode =
   | { kind: "segmentDrag"; plan: SegmentDrag; start: Vec2; moved: boolean }
   /** Dragging a corner of a selected straight track. */
   | { kind: "vertexDrag"; plan: VertexDrag; moved: boolean }
+  /** ⌘V: what was pasted follows the pointer from `start` until a click drops it; `made` is the board with it pasted there, `sel` what it made, turned `turn` degrees about `about` (R); `notes` what the paste left out, said at the drop. */
+  | { kind: "paste"; start: Vec2; made: Project; sel: string[]; turn: number; about: Vec2; notes: string[] }
 
 /** Whether a tool, or what is under way, draws something at the pointer (a route, a drawing, a zone, a via to place): only then does a move draw the editor again. */
 const drawsAtCursor = (tool: string, m: Mode) =>
@@ -455,6 +460,30 @@ export function PcbEditor() {
   const cursorRef = useRef<Vec2 | null>(null)
   const [hover, setHover] = useState<Hit | null>(null)
   const [fitBox] = useState(() => boardBox(project))
+
+  /** ⌘V: the clip pasted with its middle at `where` (the pointer, else the middle of the view), following the pointer until a click drops it. */
+  const startPaste = useCallback((where?: Vec2) => {
+    const base = projectApi().project
+    if (!base || projectApi().role === "viewer" || modeRef.current.kind !== "idle") return
+    const t = vpRef.current?.transform()
+    const el = vpRef.current?.element()
+    const at = where ?? uiApi().cursor ?? (t && el ? toWorld(t, { x: el.clientWidth / 2, y: el.clientHeight / 2 }) : null)
+    if (!at) return
+    const res = pasteBoardClip(base, at, pcbGrid())
+    if (!res) return
+    const start = snapPoint(at, pcbGrid())
+    const box = placedBox(res.project, res.selection)
+    projectApi().beginTransient()
+    projectApi().setTransient(() => res.project)
+    uiApi().select(res.selection)
+    const next: Mode = { kind: "paste", start, made: res.project, sel: res.selection, turn: 0, about: box ? snapPoint(boxMiddle(box), pcbGrid()) : start, notes: res.notes }
+    modeRef.current = next
+    setMode(next)
+  }, [])
+
+  /** What is being pasted, `by` from where it was pasted and turned as the paste is. */
+  const followPaste = (m: Extract<Mode, { kind: "paste" }>, by: Vec2) =>
+    projectApi().setTransient(() => placeSelection(m.made, m.sel, { dx: by.x, dy: by.y, turn: m.turn, about: m.about }))
   const [note, setNote] = useState<string | null>(null)
   const routeMode = useUi((s) => s.settings.routeMode)
   /** The route being drawn with push and shove (`interactiveRoute.ts`): what it has put down, and the session of the piece being drawn. */
@@ -820,6 +849,14 @@ export function PcbEditor() {
     if (native.button !== 0) return
     const p = projectApi().project!
     const m = modeRef.current
+    if (m.kind === "paste") {
+      // The click drops the paste where it is: one undo step with the paste itself.
+      projectApi().endTransient()
+      uiApi().select(m.sel)
+      tellNotes(m.notes)
+      setMode({ kind: "idle" })
+      return
+    }
     const { at, hit } = snapTarget(e.world, native.altKey)
 
     if (m.kind === "route" && m.arc) {
@@ -1199,6 +1236,11 @@ export function PcbEditor() {
       setMode({ ...m, current: e.world })
       return
     }
+    if (m.kind === "paste") {
+      const raw = { x: e.world.x - m.start.x, y: e.world.y - m.start.y }
+      followPaste(m, native.altKey ? { x: round(raw.x, 3), y: round(raw.y, 3) } : snapPoint(raw, pcbGrid()))
+      return
+    }
     if (m.kind === "drag") {
       const raw = { x: e.world.x - m.start.x, y: e.world.y - m.start.y }
       const delta = native.altKey ? { x: round(raw.x, 3), y: round(raw.y, 3) } : snapPoint(raw, pcbGrid())
@@ -1409,6 +1451,7 @@ export function PcbEditor() {
         fit: () => vpRef.current?.fit(boardBox(projectApi().project!)),
         note: setNote,
         inspect: () => uiApi().openPanel("inspect"),
+        paste: () => startPaste(e.world),
       }),
     })
   }
@@ -1423,6 +1466,10 @@ export function PcbEditor() {
       setMode({ kind: "idle" })
     } else if (m.kind === "zone") {
       commitZone(m)
+      setMode({ kind: "idle" })
+    } else if (m.kind === "paste") {
+      projectApi().cancelTransient()
+      uiApi().clearSelection()
       setMode({ kind: "idle" })
     } else if (m.kind === "idle") {
       // A right click on a corner of the selected zone or hole takes the corner away (the polygon keeps three); anywhere else it opens the menu.
@@ -1455,6 +1502,10 @@ export function PcbEditor() {
           uiApi().setPcbTool("select")
         } else if (m.kind === "draw" || m.kind === "dim" || m.kind === "zone") {
           setMode({ kind: "idle" })
+        } else if (m.kind === "paste") {
+          projectApi().cancelTransient()
+          uiApi().clearSelection()
+          setMode({ kind: "idle" })
         } else if (m.kind === "drag" || m.kind === "resize" || m.kind === "outline" || m.kind === "zoneEdit" || m.kind === "arcEdit" || m.kind === "segmentDrag" || m.kind === "vertexDrag") {
           projectApi().cancelTransient()
           setMode({ kind: "idle" })
@@ -1464,6 +1515,17 @@ export function PcbEditor() {
           uiApi().clearSelection()
           uiApi().setPcbTool("select")
           uiApi().setHighlightNet(null)
+        }
+        return
+      }
+      if (m.kind === "paste") {
+        // R turns what is being pasted a quarter turn; the board's other keys wait for the click that drops it.
+        if (key === "r" && !e.shiftKey) {
+          const next = { ...m, turn: (m.turn + 90) % 360 }
+          modeRef.current = next
+          setMode(next)
+          const at = cursorRef.current ?? next.start
+          followPaste(next, snapPoint({ x: at.x - next.start.x, y: at.y - next.start.y }, pcbGrid()))
         }
         return
       }
@@ -1623,6 +1685,41 @@ export function PcbEditor() {
       if (m.kind === "route" && projectApi().transientBase && routeRef.current) commitRoute(m)
     },
     [commitRoute],
+  )
+
+  // Copy, paste and duplicate (⌘C, ⌘V, ⌘D): what each makes is `boardClipboard.ts`'s. A paste follows the pointer until a click drops it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      const key = e.key.toLowerCase()
+      if ((key !== "c" && key !== "v" && key !== "d") || modeRef.current.kind !== "idle") return
+      if (key === "c") {
+        // Text selected on the page (Sakura's reply, a panel) is copied as text.
+        if (!hasTextSelection() && copyBoardSelection()) e.preventDefault()
+        return
+      }
+      if (key === "d") {
+        // The browser's own ⌘D (a bookmark) is never what a press on the board means.
+        e.preventDefault()
+        if (projectApi().role !== "viewer") duplicateBoardSelection(pcbGrid())
+        return
+      }
+      if (projectApi().role === "viewer") return
+      if (!hasBoardClip()) return
+      e.preventDefault()
+      startPaste()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [startPaste])
+
+  // The palette's and the right-click menu's Paste is this view's ⌘V; leaving the view mid-paste drops nothing.
+  useEffect(() => registerBoardPaste(startPaste), [startPaste])
+  useEffect(
+    () => () => {
+      if (modeRef.current.kind === "paste") projectApi().cancelTransient()
+    },
+    [],
   )
 
   // Group and ungroup, as KiCad has them (Ctrl or Cmd G, with Shift to take a group apart).
@@ -2426,6 +2523,7 @@ export function PcbEditor() {
           )
         }}
       </Viewport>
+      <ArrayDialog />
       {pcb.opening ? (
         <div role="status" className={`pointer-events-none absolute ${AT_LEFT} top-3 rounded-[6px] bg-[#1f1d25]/90 px-2 py-1 text-[11px] text-white/80`}>
           Finding the board's connections. The ratsnest and checks follow in a few seconds.
@@ -2450,6 +2548,8 @@ export function PcbEditor() {
         />
       ) : tool === "route" ? (
         <CanvasHint dark items={[["Click", "a pad to start routing"], ["L", "next layer (Shift: previous)"], ["Esc", "exit"]]} />
+      ) : mode.kind === "paste" ? (
+        <CanvasHint dark items={[["Click", "place"], ["R", "rotate"], ["Alt", "off the grid"], ["Esc", "cancel"]]} />
       ) : (mode.kind === "segmentDrag" || mode.kind === "vertexDrag" || mode.kind === "drag") && mode.moved && (mode.kind !== "drag" || viasAlone(mode)) ? (
         <CanvasHint dark items={[["Alt", "off the grid"], ["Esc", "cancel"]]} />
       ) : note ? (

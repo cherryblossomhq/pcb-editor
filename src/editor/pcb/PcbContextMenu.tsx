@@ -5,8 +5,12 @@ import {
   Check,
   ChevronRight,
   CircleDot,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   Fence,
   FlipHorizontal2,
+  Grid2x2Plus,
   Grid3x3,
   Hexagon,
   Highlighter,
@@ -20,10 +24,12 @@ import {
   Scissors,
   Search,
   Spline,
+  Stamp,
   Trash2,
   Waypoints,
 } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { selectedChannel } from "../../model/channelLayout"
 import { findPart } from "../../model/library"
 import { schematicBounds } from "../../model/instances"
 import { partEditorEntry } from "../../panels/partMenu"
@@ -46,6 +52,7 @@ import { useDismiss } from "../../ui/controls"
 import { onMenuKeyDown } from "../../ui/menuKeys"
 import { copperColor } from "../theme"
 import { netCopper } from "./hitIndex"
+import { copyBoardSelection, duplicateBoardSelection, hasBoardClip, layOutOtherChannels, openArrayDialog } from "./boardClipboard"
 import {
   ALIGN_CHOICES,
   alignSelected,
@@ -56,6 +63,7 @@ import {
   gridChoices,
   gridLabel,
   PCB_GRIDS_MIL,
+  pcbGrid,
   rotateSelected,
   sameGrid,
   selectedParts,
@@ -94,6 +102,8 @@ export interface MenuEnv {
   fit: () => void
   note: (text: string) => void
   inspect: () => void
+  /** ⌘V where the menu was opened. */
+  paste?: () => void
 }
 
 const ICON = 13
@@ -126,6 +136,19 @@ export function gridItems(): MenuEntry[] {
   const choices = gridChoices(units)
   const split = choices.findIndex((g, i) => i > 0 && PCB_GRIDS_MIL.includes(g) !== PCB_GRIDS_MIL.includes(choices[0]))
   return choices.flatMap((g, i) => [...(i === split ? [separator] : []), item(gridLabel(g), null, () => setPcbGrid(g), { checked: sameGrid(g, pcbGrid) })])
+}
+
+/** Copy, duplicate and repeat what is selected (`boardClipboard.ts`); a viewer can only copy. */
+function copyItems(viewer: boolean): MenuEntry[] {
+  return [
+    item("Copy", <Copy size={ICON} />, () => void copyBoardSelection(), { shortcut: "⌘C" }),
+    ...(viewer
+      ? []
+      : [
+          item("Duplicate", <CopyPlus size={ICON} />, () => void duplicateBoardSelection(pcbGrid()), { shortcut: "⌘D" }),
+          item("Array…", <Grid2x2Plus size={ICON} />, () => void openArrayDialog()),
+        ]),
+  ]
 }
 
 function arrangeItems(count: number): MenuEntry[] {
@@ -164,6 +187,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
             ...(ground && !project.zones.some((z) => isWholeBoardPour(z) && z.net === ground && z.layer === layer) ? [item(`Pour ${ground} on ${layerLabel(project.board, layer)}`, <PaintBucket size={ICON} />, () => say(pourNetOnLayer(ground, layer)))] : []),
             ...(pour ? [item(`Add cutout to ${zoneWords(project, pour).replace(/^the /, "")}`, <Scissors size={ICON} />, () => startZoneCutout(pour.id))] : []),
             item("Place via", <CircleDot size={ICON} />, () => uiApi().setPcbTool("via"), { shortcut: "V" }),
+            ...(hasBoardClip() && env.paste ? [item("Paste", <ClipboardPaste size={ICON} />, env.paste, { shortcut: "⌘V" })] : []),
             ...(project.zones.some((z) => !z.keepout && z.net) ? [fenceItem("Via fence along board edge…", { kind: "edge" })] : []),
             ...(selectedParts().length >= 2 ? [separator, ...arrangeItems(selectedParts().length)] : []),
             separator,
@@ -202,6 +226,11 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
             ...arrangeItems(count),
             separator,
           ]),
+      ...copyItems(viewer),
+      ...(!viewer && selectedChannel(project, uiApi().selection)
+        ? [item("Copy layout to other channels", <Stamp size={ICON} />, () => void layOutOtherChannels(pcbGrid()))]
+        : []),
+      separator,
       inspect,
       ...(c ? [item("Show in schematic", <Spline size={ICON} />, showInSchematic)] : []),
       // Its project part's editor: on its pins when Checks says its pinout is unverified (issue #230).
@@ -234,6 +263,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
             }),
           ]
         : []),
+      ...copyItems(viewer),
       inspect,
       ...fenceRows,
       ...(viewer ? [] : [separator, remove()]),
@@ -263,6 +293,7 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
     const copper = !!z && !z.keepout && !z.placement
     return [
       { kind: "header", label: z?.keepout ? "Keepout" : z?.placement ? "Placement area" : `Zone${z?.net ? ` · ${z.net}` : ""}` },
+      ...(z?.outline ? copyItems(viewer) : []),
       inspect,
       ...(copper && !viewer
         ? [
@@ -277,7 +308,9 @@ export function menuEntries(target: MenuTarget, env: MenuEnv): MenuEntry[] {
 
   // A piece of the board's outline: a fence can follow it.
   const edge = target.id.startsWith("o:") && !viewer ? fenceAlongSelection(project, uiApi().selection) : null
-  return [inspect, ...(edge ? [fenceItem("Add via fence along edge…", edge)] : []), ...(viewer ? [] : [separator, remove()])]
+  // Texts, drawings and dimensions copy as copper does; anything else (a pad, a piece of the outline) does not.
+  const copyable = /^[xgm]:/.test(target.id)
+  return [...(copyable ? copyItems(viewer) : []), inspect, ...(edge ? [fenceItem("Add via fence along edge…", edge)] : []), ...(viewer ? [] : [separator, remove()])]
 }
 
 /**

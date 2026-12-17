@@ -6,7 +6,7 @@
     "edits (tidy, clean up, paste, delete, rotate, autoroute): ids the edit makes are numbered from zero (withStableIds), as the shipped examples are built, since a real id carries the time and a random number."
   ],
   "sizes": {
-    "systemPrompt": 37399,
+    "systemPrompt": 37717,
     "toolDefinitions": 76250,
     "toolCount": 52
   },
@@ -333,7 +333,7 @@
     "esp32-robot/unplaced/sakura.look-schematic": "8e1c25021e519d67e3435a2b7aa36b6a4ae228591f50e24fbb04a27688fcdf65",
     "esp32-robot/unplaced/step.board-solid": "f93bcc2659498dc9169c2319db9fdeab83182876aa2763665c085be15af3633a",
     "global/sakura.request-settings": "5d21f374b5672f6742f84bf1b149210005752ca445644e074a524ac930bc0155",
-    "global/sakura.system-prompt": "fd2af1c7d30d311c9c3fb2241d7799e5b764ac501304f04429549bce5762aacf",
+    "global/sakura.system-prompt": "5aef33da8d0a46fe22bea5efbf70681193ce4d898eafb6e8af3860b8db3ae643",
     "global/sakura.tool-definitions": "e655ae136e0f15a7f667dd493765c626da77320e96c3ab950680c18aaa9c4680",
     "mcu/flipped/3d.board-texture-drawing": "8f12b32f7a84264c132667b4286f4e3d95604a27cc3b96ceb5af18bd8ebd0e11",
     "mcu/flipped/checks.drc": "2d8849bf67b8dbf8a151eb167e147e2470f6692cf412b5281e529f00d6e44386",
