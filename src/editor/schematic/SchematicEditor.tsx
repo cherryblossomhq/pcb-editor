@@ -1041,27 +1041,27 @@ export function SchematicEditor() {
       }
       if (mod) return
 
-      // While placing, Shift is "place several" and R still turns the part.
-      if (key === "r" && e.shiftKey && !uiApi().placing) {
-        if (projectApi().role !== "viewer") uiApi().setSchTool("rect")
-        return
-      }
+      // R turns what is placed or selected, Shift+R the other way; with nothing to turn, Shift+R is the rectangle.
       if (key === "r") {
+        const back = e.shiftKey
         if (uiApi().placing) {
-          uiApi().rotatePlacing()
+          uiApi().rotatePlacing(back)
           return
         }
         const comps = selectionIds(sel, "c")
         const labels = selectionIds(sel, "l")
         const drawn = selectionIds(sel, "d")
-        if (!comps.length && !labels.length && !drawn.length) return
+        if (!comps.length && !labels.length && !drawn.length) {
+          if (back && projectApi().role !== "viewer") uiApi().setSchTool("rect")
+          return
+        }
         // Turning moves pins, not connections: labels and wires follow them, or the turn is
         // refused with the reason on the canvas and nothing changes. Drawings just turn.
         uiApi().clearNotice()
         const base = shownProject()
-        const res = comps.length || labels.length ? rotateSelection(base, { components: comps, labels }, { conn: getConnectivity }) : { ok: true as const, project: base }
+        const res = comps.length || labels.length ? rotateSelection(base, { components: comps, labels }, { conn: getConnectivity }, back) : { ok: true as const, project: base }
         if (res.ok) {
-          commitHere(() => updateDrawings(res.project, drawn, rotateDrawing))
+          commitHere(() => updateDrawings(res.project, drawn, (d) => rotateDrawing(d, back ? -90 : 90)))
           if ("note" in res && res.note) uiApi().showNotice(res.note)
         } else uiApi().showNotice(res.message)
         return
@@ -1663,7 +1663,7 @@ function SchematicHint({ mode, tool, placing, editing, labelKind }: { mode: Mode
   let items: [string, string][] | null = null
   if (editing?.kind === "text") items = [["Enter", "done"], ["Shift+Enter", "new line"], ["Esc", "cancel"]]
   else if (editing) items = [["Enter", "rename"], ["Esc", "cancel"]]
-  else if (placing) items = [["Click", "place"], ["R", "rotate"], ["X / Y", "mirror"], ["Shift", "place several"], ["Esc", "cancel"]]
+  else if (placing) items = [["Click", "place"], ["R / ⇧R", "rotate"], ["X / Y", "mirror"], ["Shift", "place several"], ["Esc", "cancel"]]
   else if (mode.kind === "wire") items = [["Click", "add a corner"], ["Pin", "finish"], ["/", "flip bend"], ["Backspace", "undo corner"], ["Esc", "done"]]
   else if (mode.kind === "entry") items = [["Drag", "along the edges and round the corners"], ["Esc", "cancel"]]
   else if (mode.kind === "line") items = [["Click", "add a corner"], ["Shift", "45°"], ["First corner", "close"], ["Double-click", "finish"], ["Backspace", "undo corner"]]

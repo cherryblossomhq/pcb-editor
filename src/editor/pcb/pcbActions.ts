@@ -39,19 +39,19 @@ export const selectedParts = (): string[] => {
 
 /**
  * The quarter turn R makes, in the board's frame: counter-clockwise as the user sees it. Seen from below (`boardFlipped`) that is clockwise on the
- * board, as KiCad turns the other way in its flipped view.
+ * board, as KiCad turns the other way in its flipped view. `back` is Shift+R's, the other way.
  */
-export const quarterTurn = (): 90 | -90 => (uiApi().boardFlipped ? -90 : 90)
+export const quarterTurn = (back = false): 90 | -90 => (uiApi().boardFlipped !== back ? -90 : 90)
 
 /**
- * R: the selection a quarter turn counter-clockwise as seen (`quarterTurn`): one holding a group as one body, texts about their anchors, parts each
- * about its own origin. What to say, if anything.
+ * R: the selection a quarter turn counter-clockwise as seen (`quarterTurn`), Shift+R (`back`) clockwise: one holding a group as one body, texts
+ * about their anchors, parts each about its own origin. What to say, if anything.
  */
-export function rotateSelected(): string | null {
+export function rotateSelected(back = false): string | null {
   const p = projectApi().project
   if (!p) return null
   const sel = uiApi().selection
-  const by = quarterTurn()
+  const by = quarterTurn(back)
   if (touchesGroup(p, sel)) {
     // A selection with a group in it turns as one body about the middle of its box.
     const turned = rotateObjects(p, sel, by)

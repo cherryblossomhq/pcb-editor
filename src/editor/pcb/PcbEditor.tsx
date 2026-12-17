@@ -1627,10 +1627,10 @@ export function PcbEditor() {
         return
       }
       if (m.kind === "paste") {
-        // R turns what is being pasted a quarter turn, counter-clockwise as seen as R turns a selection (`quarterTurn`); the board's other keys wait
-        // for the click that drops it.
-        if (key === "r" && !e.shiftKey) {
-          const next = { ...m, turn: (m.turn + quarterTurn() + 360) % 360 }
+        // R turns what is being pasted a quarter turn, counter-clockwise as seen as R turns a selection (`quarterTurn`), Shift+R the other way;
+        // the board's other keys wait for the click that drops it.
+        if (key === "r") {
+          const next = { ...m, turn: (m.turn + quarterTurn(e.shiftKey) + 360) % 360 }
           modeRef.current = next
           setMode(next)
           const at = cursorRef.current ?? next.start
@@ -1781,7 +1781,7 @@ export function PcbEditor() {
         // The board seen from below, or from above again (KiCad's Flip board view, Altium's V B).
         flipBoardView()
       } else if (key === "r") {
-        const said = rotateSelected()
+        const said = rotateSelected(e.shiftKey)
         if (said) setNote(said)
       } else if (key === "delete" || key === "backspace") {
         const res = deleteSelected()

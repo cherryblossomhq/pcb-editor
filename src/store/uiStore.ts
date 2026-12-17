@@ -168,7 +168,8 @@ interface UiState {
   cycleLabelKind: (back: boolean, port: boolean) => void
   setPcbTool: (t: PcbTool) => void
   startPlacing: (partId: string, preset?: PartPreset) => void
-  rotatePlacing: () => void
+  /** A quarter turn of the part being placed; `back` turns it the other way (Shift+R). */
+  rotatePlacing: (back?: boolean) => void
   mirrorPlacing: (axis: Mirror) => void
   stopPlacing: () => void
   select: (ids: string[]) => void
@@ -268,11 +269,11 @@ export const useUi = create<UiState>((set, get) => ({
   // Leaving the zone tool drops a split plane armed for it.
   setPcbTool: (pcbTool) => set(pcbTool === "zone" ? { pcbTool } : { pcbTool, zoneDraft: null, cutoutOf: null }),
   startPlacing: (partId, preset) => set({ placing: { partId, rot: 0, ...preset }, schTool: "select", view: "schematic", ...(get().view !== "schematic" && { selection: [] }) }),
-  rotatePlacing: () => {
+  rotatePlacing: (back = false) => {
     const p = get().placing
     if (!p) return
     // A mirrored part's own turn runs the other way: a quarter turn on screen is a step back in its placement.
-    set({ placing: { ...p, rot: composeOrientation({ rot: p.rot, mirror: p.mirror }, { kind: "turn", by: 90 }).rot } })
+    set({ placing: { ...p, rot: composeOrientation({ rot: p.rot, mirror: p.mirror }, { kind: "turn", by: back ? 270 : 90 }).rot } })
   },
   mirrorPlacing: (axis) => {
     const p = get().placing
