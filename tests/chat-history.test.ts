@@ -2,6 +2,7 @@ import type { MeResponse } from "@cherryblossom/api-contract"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHAT_FILE_FORMAT, chatTitle, parseChat, serializeChat, TRIMMED_RESULT, UNFINISHED_RESULT, type ChatConversation } from "../src/ai/chatFile"
 import { chatHistory } from "../src/ai/agentRun"
+import type { Attachment } from "../src/ai/attachments"
 import { connectAgents, useAgents, type AgentInfo, type AgentRequest } from "../src/ai/agents"
 import { clearHistory } from "../src/ai/copilot"
 import { connectManagedAi, type ChatMessage } from "../src/ai/managedAi"
@@ -9,7 +10,7 @@ import { OMITTED } from "../src/ai/vision/messages"
 import { createProject } from "../src/model/ops"
 import { useAccount } from "../src/store/accountStore"
 import { memoryChats, type ChatSource, type ChatWrite } from "../src/store/chats"
-import { activeEntries, chatSaves, CHECKPOINT_MS, takeSakuraHandover, useCopilot, type Entry } from "../src/store/copilotStore"
+import { activeEntries, askCopilot, chatSaves, CHECKPOINT_MS, takeSakuraHandover, useCopilot, type Entry } from "../src/store/copilotStore"
 import { connectProjectStorage, useProjectStore } from "../src/store/projectStore"
 import type { ProjectStorage } from "../src/store/storage"
 import { DEFAULT_SETTINGS } from "../src/store/settings"
@@ -596,6 +597,49 @@ describe("a chat with an agent of the user's own", () => {
     expect(store().active[projectId]).toBeUndefined()
   })
 
+  it("never goes on in a chat that doesn't say who it is with, which is Sakura's (the website's), and opening one picks her", async () => {
+    const agentChats = memoryChats()
+    const requests = withAgents(agentChats)
+    await vi.waitFor(() => expect(useAgents.getState().agents).toHaveLength(2))
+    // A chat the website kept with the project: its header names nobody.
+    const parts = serializeChat([user("add an LED"), { kind: "assistant", id: 2, text: "Added D1." }], conversation([]))
+    const saved = await source.save(projectId, { id: "website-chat", title: "add an LED", createdAt: 1, base: null, count: parts.length, parts: parts.map((content, index) => ({ index, content })) })
+    expect(saved.ok).toBe(true)
+    useUi.getState().updateSettings({ agent: "claude-code" })
+    expect(await store().openChat(projectId, "website-chat")).toBeNull()
+    expect(useUi.getState().settings.agent).toBe("sakura")
+
+    // The agent picked again: its request is a new chat, kept with the agents; Sakura's stays as it was.
+    await sendTo("claude-code", "and a resistor")
+    const agentChat = store().active[projectId]
+    expect(agentChat).not.toBe("website-chat")
+    expect(requests.map((r) => r.chat)).toEqual([agentChat])
+    expect(await agentChats.load(projectId, "website-chat")).toBeNull()
+    expect((await source.load(projectId, "website-chat"))!.parts).toEqual(parts)
+    // Listed once each, from where each is kept.
+    await vi.waitFor(() => expect(store().chats[projectId]!.map((c) => c.id).sort()).toEqual([agentChat, "website-chat"].sort()))
+  })
+
+  it("waits for the agents still being looked for before a request asked from elsewhere goes, never to Sakura in their place", async () => {
+    const requests: AgentRequest[] = []
+    let found: (agents: AgentInfo[]) => void = () => {}
+    connectAgents({
+      watch: (listener) => ((found = listener), () => {}),
+      refresh: () => {},
+      run: async (request, handlers) => {
+        requests.push(request)
+        handlers.onEvent({ type: "text", delta: "Added J1." })
+      },
+    })
+    useUi.getState().updateSettings({ agent: "claude-code" })
+    expect(askCopilot("add a USB-C connector")).toBe(true)
+    expect(store().runningProject).toBeNull()
+    expect(sent).toEqual([])
+    found([{ id: "claude-code", name: "Claude Code", status: "ready", models: [] }])
+    await vi.waitFor(() => expect(requests.map((r) => r.agent)).toEqual(["claude-code"]))
+    expect(sent).toEqual([])
+  })
+
   it("is told as the panel recorded it: what was asked and attached, said back, done and refused", () => {
     expect(
       chatHistory([
@@ -649,6 +693,36 @@ describe("Sakura on a project kept where her chats aren't", () => {
     expect((store().chats[moved.id] ?? []).map((c) => c.title)).toEqual(["add an LED"])
     // Once only.
     expect(takeSakuraHandover(moved.id)).toBe(false)
+  })
+
+  it("leaves the project where it is for an account that can't use Sakura, whose refusal says why", async () => {
+    const moveToAccount = vi.fn()
+    connectProjectStorage({ moveToAccount } as unknown as ProjectStorage)
+    useAccount.setState({ status: "ready", account: { ...account, plan: { tier: "free", name: "Free", managedAi: false, allowedModels: [] } }, error: null })
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { type: "plan_required", message: "Sakura is on Pro." } }), { status: 403, headers: { "content-type": "application/json" } }))
+    store().send(projectId, "add an LED")
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    expect(moveToAccount).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
+    expect(activeEntries(store(), projectId)!.at(-1)).toMatchObject({ kind: "error" })
+  })
+
+  it("goes to the copy once the project moved, with the words alone when the request is too big to carry", async () => {
+    const moved = createProject("chats, moved")
+    connectProjectStorage({ moveToAccount: async () => ({ id: moved.id, address: `/cloud/p/${moved.id}` }) } as unknown as ProjectStorage)
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (v.length > 1_000) throw new DOMException("Full", "QuotaExceededError")
+        kept.set(k, v)
+      },
+      removeItem: (k: string) => void kept.delete(k),
+    })
+    const picture = { name: "board.png", kind: "image", image: { mediaType: "image/png", base64: "A".repeat(4_000) } } as unknown as Attachment
+    store().send(projectId, "add an LED", [picture])
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`/cloud/p/${moved.id}`))
+    expect(JSON.parse(kept.get("cherryblossom:sakura-handover")!)).toEqual({ project: moved.id, text: "add an LED", attachments: [] })
+    expect(activeEntries(store(), projectId)!.some((e) => e.kind === "error")).toBe(false)
   })
 
   it("says why when the move fails, and leaves the project where it was", async () => {
