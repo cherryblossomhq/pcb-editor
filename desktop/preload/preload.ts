@@ -119,6 +119,7 @@ const api: DesktopApi = {
     forget: (chat, folder) => ipcRenderer.send(CHANNELS.agentForget, chat, folder),
     projectFolders: (project) => ipcRenderer.invoke(CHANNELS.agentProjectFolders, project),
     forgetProject: (project, folders) => ipcRenderer.send(CHANNELS.agentForgetProject, project, folders),
+    moveProject: (from, to) => ipcRenderer.invoke(CHANNELS.agentMoveProject, from, to),
   },
   account: {
     state: () => ipcRenderer.invoke(CHANNELS.accountState),

@@ -11,8 +11,10 @@ import { AgentBridge } from "../main/agents/bridge"
 import { claudeAsk, claudeCode, listedModels } from "../main/agents/claudeCode"
 import { codex, codexAnswer, codexModel, shownCommand, threadSettings } from "../main/agents/codex"
 import { findCommand } from "../main/agents/env"
+import { handoff, HANDOFF_CHARS, withHandoff } from "../main/agents/handoff"
 import { AgentManager, chatFolderName, checkRequest, folderWords } from "../main/agents/manager"
 import type { AgentDriver, AgentRun } from "../main/agents/types"
+import { openState } from "../main/db"
 
 // The agents the app runs, against stand-ins for their commands that speak each one's protocol as
 // the real ones do (checked by hand against Claude Code 2.1, Codex 0.172 and OpenCode 1.18), and the
@@ -26,6 +28,75 @@ const request: AgentRequest = {
   instructions: "You work in Cherry Blossom.",
   tools: [{ name: "get_design", description: "Read the design.", inputSchema: { type: "object", properties: {} } }],
 }
+
+describe("what an agent is told of a chat it didn't see", () => {
+  const requests = ["User: Make a blinky board\nAssistant: Done.", "User: Add a button\n- Added SW1", "User: Route it\nAssistant: Routed."]
+
+  test("comes before the message: the whole chat for a new session, what it missed for one behind it, nothing for none", () => {
+    const message = [{ type: "text" as const, text: "Make the LED blue." }]
+    const fresh = withHandoff(message, requests, true)
+    expect(fresh).toHaveLength(2)
+    expect(fresh[1]).toBe(message[0])
+    const told = (fresh[0] as { text: string }).text
+    expect(told).toMatch(/haven't seen it/)
+    for (const r of requests) expect(told).toContain(r)
+    expect(told.indexOf(requests[0])).toBeLessThan(told.indexOf(requests[2]))
+    expect(told).toMatch(/The user's new message follows\.\]$/)
+    expect((withHandoff(message, requests.slice(2), false)[0] as { text: string }).text).toMatch(/carried it on with another assistant/)
+    expect(withHandoff(message, [], true)).toBe(message)
+    expect(withHandoff(message, ["  "], false)).toBe(message)
+  })
+
+  test("keeps the first request and the newest within its size, and says what it left out between them", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `User: request ${i} ${"x".repeat(5_000)}`)
+    const told = handoff(long, true)!
+    expect(told.length).toBeLessThan(HANDOFF_CHARS + 2_000)
+    expect(told).toContain("request 0 ")
+    expect(told).toContain("request 39 ")
+    expect(told).not.toContain("request 1 ")
+    expect(told).toMatch(/\[\d+ earlier requests left out\]/)
+    // One request past its own share is cut in the middle, its start and end kept.
+    const huge = handoff([`User: start ${"y".repeat(20_000)} end`], true)!
+    expect(huge).toContain("User: start")
+    expect(huge).toContain(" end")
+    expect(huge).toContain("[…]")
+  })
+})
+
+describe("an agent's session for a chat", () => {
+  test("is told the whole chat when new, what another agent said since its last answer when carried on, and nothing more", () => {
+    const db = openState(null)
+    const agents = new AgentManager({ userData: path.join(os.tmpdir(), `cb-turn-${process.pid}`), db, folder: os.tmpdir(), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" })
+    const at = (history: string[]) => ({ ...request, history })
+    const said = (content: { type: string; text?: string }[]) => (content[0].type === "text" && content.length > 1 ? content[0].text! : null)
+
+    // Claude Code's first request in a chat Codex started: a new session, told both of Codex's requests.
+    const first = agents.turn(at(["User: one", "User: two"]), "claude-code")
+    expect(first.session).toBeNull()
+    expect(said(first.prompt(true))).toMatch(/User: one[\s\S]*User: two/)
+    first.setSession("c-1")
+    // Its next ("User: to Claude Code"): carried on, nothing missed.
+    const second = agents.turn(at(["User: one", "User: two", "User: three"]), "claude-code")
+    expect(second.session).toBe("c-1")
+    expect(said(second.prompt(false))).toBeNull()
+    // Codex took the chat on for a request, then Claude Code again: only that request is new to it.
+    const fourth = agents.turn(at(["User: one", "User: two", "User: three", "User: to Claude Code", "User: to Codex"]), "claude-code")
+    const missed = said(fourth.prompt(false))!
+    expect(missed).toContain("User: to Codex")
+    expect(missed).not.toContain("User: to Claude Code")
+    // Claude Code no longer has its session: a new one is told everything.
+    expect(said(fourth.prompt(true))).toContain("User: one")
+    // A session set before the message went (Codex's thread) has seen nothing until it is sent.
+    const codexTurn = agents.turn(at(["User: one"]), "codex")
+    codexTurn.setSession("th-1")
+    expect(said(agents.turn(at(["User: one", "User: two"]), "codex").prompt(false))).toMatch(/User: one[\s\S]*User: two/)
+    // Forgetting the chat forgets every agent's session for it.
+    agents.forget(request.chat)
+    expect(agents.turn(at([]), "claude-code").session).toBeNull()
+    expect(agents.turn(at([]), "codex").session).toBeNull()
+    db.close()
+  })
+})
 
 describe("the agents' MCP server", () => {
   const bridge = new AgentBridge()
@@ -93,7 +164,8 @@ describe("a chat's folder", () => {
   test("is made once per chat, never takes a folder already there, is kept, and stays when the chat is forgotten", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
+      const db = openState(path.join(dir, "state.sqlite"))
+      const options = { userData: path.join(dir, "data"), db, folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
       const agents = new AgentManager(options)
       const taken = path.join(options.folder, "2026-12-16-a-blinky-board-00000001")
@@ -104,15 +176,21 @@ describe("a chat's folder", () => {
       const other = await agents.chatFolder("chat-00000002", "p1", "", day)
       expect(other).toBe(path.join(options.folder, "2026-12-16-00000002"))
       // Kept for the next time the app opens, and made again if the user moved it away.
-      await expect.poll(async () => JSON.parse(await readFile(path.join(options.userData, "agents", "folders.json"), "utf8"))).toEqual({ "chat-00000001": { name: "2026-12-16-a-blinky-board-00000001-2", project: "p1" }, "chat-00000002": { name: "2026-12-16-00000002", project: "p1" } })
+      db.close()
+      const reopened = { ...options, db: openState(path.join(dir, "state.sqlite")) }
+      expect(reopened.db.prepare("SELECT chat, project, name FROM chat_folders ORDER BY chat").all().map((row) => ({ ...row }))).toEqual([
+        { chat: "chat-00000001", project: "p1", name: "2026-12-16-a-blinky-board-00000001-2" },
+        { chat: "chat-00000002", project: "p1", name: "2026-12-16-00000002" },
+      ])
       await rm(other, { recursive: true })
-      expect(await new AgentManager(options).chatFolder("chat-00000002", "p1", "Again", new Date(2027, 0, 1))).toBe(other)
+      const again = new AgentManager(reopened)
+      expect(await again.chatFolder("chat-00000002", "p1", "Again", new Date(2027, 0, 1))).toBe(other)
       await writeFile(path.join(other, "notes.txt"), "mine")
       // Forgotten: the folder and what's in it stay; the chat would get a new one.
-      agents.forget("chat-00000002")
+      again.forget("chat-00000002")
       expect(await readFile(path.join(other, "notes.txt"), "utf8")).toBe("mine")
-      expect(await agents.chatFolder("chat-00000002", "p1", "Again", day)).toBe(path.join(options.folder, "2026-12-16-again-00000002"))
-      await agents.saved()
+      expect(await again.chatFolder("chat-00000002", "p1", "Again", day)).toBe(path.join(options.folder, "2026-12-16-again-00000002"))
+      reopened.db.close()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -122,7 +200,7 @@ describe("a chat's folder", () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
       const trashed: string[] = []
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), db: openState(null), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
       const agents = new AgentManager(options)
       const [made, empty, kept, gone] = await Promise.all(["chat-0000000a", "chat-0000000b", "chat-0000000c", "chat-0000000d"].map((chat) => agents.chatFolder(chat, "p1", "", day)))
@@ -146,24 +224,22 @@ describe("a chat's folder", () => {
       expect(existsSync(empty)).toBe(false)
       expect(await readFile(path.join(kept, "notes.txt"), "utf8")).toBe("mine")
       expect(await agents.folderOf("chat-0000000a")).toBeNull()
-      await agents.saved()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
   })
 
-  test("goes with its project when the user says so, a chat kept before its project was takes it at its next message", async () => {
+  test("goes with its project when the user says so, and follows it when it moves to the account", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
       const trashed: string[] = []
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
+      const options = { userData: path.join(dir, "data"), db: openState(null), folder: path.join(dir, ".cherryblossom", "chats"), trash: async (file: string) => void trashed.push(file), appVersion: "0", stdioScript: "", electron: "" }
       const day = new Date(2026, 11, 16)
-      // Kept with its name alone, as before chats were kept with their project.
-      await mkdir(path.join(options.userData, "agents"), { recursive: true })
-      await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ "chat-0000000a": "2026-12-15-old-0000000a" }))
       const agents = new AgentManager(options)
-      const old = await agents.chatFolder("chat-0000000a", "p1", "", day)
-      expect(old).toBe(path.join(options.folder, "2026-12-15-old-0000000a"))
+      // Made on a project of this computer's, which then moved to the account.
+      const old = await agents.chatFolder("chat-0000000a", "local-1", "", day)
+      agents.moveProject("local-1", "p1")
+      expect(await agents.projectFolders("local-1")).toEqual([])
       const [made, empty, other] = await Promise.all([agents.chatFolder("chat-0000000b", "p1", "", day), agents.chatFolder("chat-0000000c", "p1", "", day), agents.chatFolder("chat-0000000d", "p2", "", day)])
       for (const folder of [old, made, other]) await writeFile(path.join(folder, "notes.txt"), "made")
       expect(await agents.projectFolders("p1")).toEqual([
@@ -183,7 +259,6 @@ describe("a chat's folder", () => {
       await agents.cleared()
       expect(trashed).toHaveLength(2)
       expect(await readFile(path.join(other, "notes.txt"), "utf8")).toBe("made")
-      await agents.saved()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -192,12 +267,12 @@ describe("a chat's folder", () => {
   test("is never a folder outside the agents' one, whatever was kept for it", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
     try {
-      const options = { userData: path.join(dir, "data"), folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
-      await mkdir(path.join(options.userData, "agents"), { recursive: true })
-      await writeFile(path.join(options.userData, "agents", "folders.json"), JSON.stringify({ a: "../away", b: "/etc", c: "..", d: 3, e: { name: "../away", project: "p1" }, f: { project: "p1" } }))
+      const db = openState(null)
+      const options = { userData: path.join(dir, "data"), db, folder: path.join(dir, ".cherryblossom", "chats"), trash: async () => {}, appVersion: "0", stdioScript: "", electron: "" }
+      const keep = db.prepare("INSERT INTO chat_folders (chat, project, name) VALUES (?, 'p1', ?)")
+      for (const [chat, name] of [["a", "../away"], ["b", "/etc"], ["c", ".."], ["d", ""], ["e", "x/../../away"]]) keep.run(chat, name)
       const agents = new AgentManager(options)
-      for (const chat of ["a", "b", "c", "d", "e", "f"]) expect(path.dirname(await agents.chatFolder(chat, "p1", "x", new Date(2026, 11, 16)))).toBe(options.folder)
-      await agents.saved()
+      for (const chat of ["a", "b", "c", "d", "e"]) expect(path.dirname(await agents.chatFolder(chat, "p1", "x", new Date(2026, 11, 16)))).toBe(options.folder)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -271,6 +346,8 @@ async function run(driver: AgentDriver, command: string, session: string | null,
   const asks: AgentAsk[] = []
   const sessions: (string | null)[] = []
   const models: AgentModel[][] = []
+  /** Whether the driver said the session was new, each time it asked what to send. */
+  const fresh: boolean[] = []
   const controller = new AbortController()
   const agentRun: AgentRun = {
     request: { ...request, agent: driver.id, ...extra },
@@ -281,6 +358,10 @@ async function run(driver: AgentDriver, command: string, session: string | null,
     mcpUrl: "http://127.0.0.1:1/s/secret",
     mcpStdio: { command: "/app/electron", args: ["/app/agent-mcp-stdio.cjs"], env: { ELECTRON_RUN_AS_NODE: "1", CB_AGENT_MCP_URL: "http://127.0.0.1:1/s/secret" } },
     session,
+    prompt: (isFresh) => {
+      fresh.push(isFresh)
+      return agentRun.request.content
+    },
     setSession: (id) => sessions.push(id),
     setModels: (list) => models.push(list),
     signal: controller.signal,
@@ -293,7 +374,7 @@ async function run(driver: AgentDriver, command: string, session: string | null,
   }
   await driver.run(agentRun)
   const text = events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")
-  return { events, sessions, models, asks, text, others: events.filter((e) => e.type !== "text") }
+  return { events, sessions, models, asks, fresh, text, others: events.filter((e) => e.type !== "text") }
 }
 
 beforeAll(async () => {
@@ -327,8 +408,9 @@ process.stdin.on("end", () => process.exit(0))
 
   test("streams the answer with the user's own setup, shows its own tools and none of Sakura's, and keeps the chat's session", async () => {
     const claude = await standIn("claude", body)
-    const { text, others, sessions } = await run(claudeCode, claude, null, { model: "sonnet", effort: "xhigh", fast: true })
+    const { text, others, sessions, fresh } = await run(claudeCode, claude, null, { model: "sonnet", effort: "xhigh", fast: true })
     expect(text).toBe("Looking\n\nThree parts.")
+    expect(fresh).toEqual([true])
     expect(others).toEqual([
       { type: "tool_start", id: "w1", name: "WebSearch", label: 'Searching the web for "NE555 pinout"' },
       { type: "tool_end", id: "w1", summary: 'Searched the web for "NE555 pinout"', isError: false },
@@ -354,6 +436,7 @@ process.stdin.on("end", () => process.exit(0))
     const claude = await standIn("claude-resume", body)
     const resumed = await run(claudeCode, claude, "s-1")
     expect(resumed.text).toBe("Looking\n\nThree parts.")
+    expect(resumed.fresh).toEqual([false])
     const resumedArgs: string[] = (await logOf("claude-resume"))[0].argv
     expect(resumedArgs).toEqual(expect.arrayContaining(["--resume", "s-1"]))
     // Nothing picked: Claude Code's own model, effort and fast mode.
@@ -366,6 +449,8 @@ process.stdin.on("end", () => process.exit(0))
     expect(again.others.filter((e) => e.type === "error")).toEqual([])
     expect(again.text).toBe("Looking\n\nThree parts.")
     expect(again.sessions[0]).toBeNull()
+    // Told the chat again in the new session.
+    expect(again.fresh).toEqual([false, true])
     const argvs = (await logOf("claude-lost")).filter((l) => l.argv).map((l) => l.argv as string[])
     expect(argvs[1]).toContain("--session-id")
   })
@@ -523,13 +608,14 @@ on((m) => {
 })
 `,
     )
-    const { text, others, sessions } = await run(codex, bin, "gone", { model: "gpt-6-luna", effort: "xhigh", fast: false, content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
+    const { text, others, sessions, fresh } = await run(codex, bin, "gone", { model: "gpt-6-luna", effort: "xhigh", fast: false, content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Reading the design.\n\nThree parts.")
     expect(others).toEqual([
       { type: "tool_start", id: "w1", name: "webSearch", label: 'Searching the web for "NE555"' },
       { type: "tool_end", id: "w1", summary: 'Searched the web for "NE555"', isError: false },
     ])
     expect(sessions).toEqual([null, "th-1"])
+    expect(fresh).toEqual([true])
     const log = await logOf("codex")
     expect(log[0].argv).toEqual(["app-server"])
     const start = log.find((l) => l.method === "thread/start").params
@@ -700,7 +786,7 @@ on((m) => {
 })
 `,
     )
-    const { text, others, sessions, asks } = await run(opencode, bin, null, { content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
+    const { text, others, sessions, asks, fresh } = await run(opencode, bin, null, { content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Checking.\n\nThree parts.")
     // Its shell command is asked (and refused here); the web isn't asked.
     expect(asks).toEqual([{ title: "rm -r cherry-blossom", always: true }])
@@ -711,6 +797,7 @@ on((m) => {
       { type: "tool_end", id: "f1", summary: "Used webfetch", isError: false },
     ])
     expect(sessions).toEqual(["s-1"])
+    expect(fresh).toEqual([true])
     const log = await logOf("opencode")
     expect(log[0].argv).toEqual(["acp"])
     expect(log.find((l) => l.method === "initialize").params.clientCapabilities).toEqual({ fs: { readTextFile: false, writeTextFile: false }, terminal: false })
@@ -820,8 +907,9 @@ on((m) => {
 })
 `,
     )
-    const { text, others, sessions } = await run(opencode, bin, "s-9")
+    const { text, others, sessions, fresh } = await run(opencode, bin, "s-9")
     expect(text).toBe("New answer.")
+    expect(fresh).toEqual([false])
     expect(others).toEqual([{ type: "error", message: "OpenCode stopped after its maximum number of steps. Send a message to carry on." }])
     expect(sessions).toEqual([])
     const log = await logOf("opencode-load")

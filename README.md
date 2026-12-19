@@ -139,9 +139,14 @@ agent makes for you, named for the day and your first message
 (`2026-12-16-a-blinky-board-1f3a9c2e`). Deleting the chat asks whether its
 folder goes to the Trash too, and deleting the project asks the same for all
 its chats' folders; an empty one just goes.
-Chats on your computer's projects, your agents' and Sakura's, are saved on the
-computer: they're there as you left them when you open the app again, and
-opening one carries on with the agent it was with.
+Chats with your agents are saved on your computer, on any project: they're
+there as you left them when you open the app again, and opening one carries on
+with the agent it was with. Switch agents in a chat and the new one is told
+what was said before. Sakura's chats are kept in your Cherry Blossom account,
+with the project: the first time you ask Sakura about a project on your
+computer, it moves to your account (its file goes to the Trash), with its
+chats, and her answer comes there. Projects you keep on your computer are for
+your own agents.
 The button beside the model picker sets how freely the agent works, for each
 agent:
 

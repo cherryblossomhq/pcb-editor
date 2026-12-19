@@ -382,7 +382,7 @@ export function ChatHistory({ projectId, activeChat, onPick }: { projectId: stri
                   aria-current={chat.id === activeChat || undefined}
                   className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left"
                 >
-                  <ChatIcon running={chat.id === runningChat} />
+                  <ChatIcon running={chat.id === runningChat} agent={chat.agent} />
                   <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{chat.title}</span>
                   <span className="shrink-0 text-[11px] text-ink-3">{ago(chat.updatedAt, now)}</span>
                 </button>
@@ -432,8 +432,15 @@ function FolderToTrash({ folder, checked, onChange, onBlur }: { folder: ChatFold
   )
 }
 
-const ChatIcon = ({ running }: { running: boolean }) =>
-  running ? <Loader2 size={13} className="shrink-0 animate-spin text-ink-3" /> : <MessageSquare size={13} className="shrink-0 text-ink-3" />
+/** A chat's icon: running, or who it is with where the host runs the user's own agents (a chat that doesn't say is Sakura's). */
+const ChatIcon = ({ running, agent }: { running: boolean; agent?: string }) =>
+  running ? (
+    <Loader2 size={13} className="shrink-0 animate-spin text-ink-3" />
+  ) : agentSource() ? (
+    <AgentLogo id={agent ?? SAKURA_AGENT} />
+  ) : (
+    <MessageSquare size={13} className="shrink-0 text-ink-3" />
+  )
 
 const RECENT = 3
 
@@ -459,7 +466,7 @@ function RecentChats({ projectId, onPick, onAll }: { projectId: string; onPick: 
           onClick={() => onPick(chat.id)}
           className="flex items-center gap-2 rounded-[var(--radius-ctl)] px-2 py-1.5 text-left transition-colors hover:bg-chrome"
         >
-          <ChatIcon running={chat.id === runningChat} />
+          <ChatIcon running={chat.id === runningChat} agent={chat.agent} />
           <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{chat.title}</span>
           <span className="shrink-0 text-[11px] text-ink-3">{ago(chat.updatedAt, now)}</span>
         </button>

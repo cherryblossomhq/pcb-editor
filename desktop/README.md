@@ -75,11 +75,18 @@ command to copy; **Look again** in the menu finds it once it's ready.
   the panel: **Allow**, **Always allow** (kept as the agent keeps it: for the
   session, or in its own settings) or **Deny**.
 - **Each chat is a session.** A chat carries on the agent's own session, so it
-  remembers what was said; deleting the chat forgets it.
-- **Your chats are kept.** On your computer's projects, every chat (your
-  agents' and Sakura's) is saved on the computer, and is there as you left it
-  when you open the app again. Opening one picks the agent it was with, so it
-  carries on that agent's session. Deleting the project deletes its chats.
+  remembers what was said; deleting the chat forgets it. Pick another agent in
+  a chat and it carries on: the new agent is told what was said before, and so
+  is one whose session is gone.
+- **Your chats are kept.** Chats with your agents are saved on your computer,
+  on any project, and are there as you left them when you open the app again.
+  Opening one picks the agent it was with, so it carries on that agent's
+  session. Deleting the project deletes its chats.
+- **Sakura's chats are your account's.** They're kept with the project in
+  your Cherry Blossom account, as on the website. The first time you ask
+  Sakura about a project on your computer, it moves to your account (its file
+  goes to the Trash) with its chats, and she answers there. Projects you keep
+  on your computer are for your own agents.
 - **Your plan, your limits.** The requests go from the agent to its maker, on
   your subscription. Nothing passes through Cherry Blossom.
 - **Sakura**, the editor's own AI agent, is in the same menu. She runs on
@@ -191,8 +198,9 @@ blockmaps installed apps update from.
 ## How it works
 
 ```
-main/        the main process: the projects folder (projects.ts), their
-             chats (chats.ts), the pages'
+main/        the main process: the projects folder (projects.ts), the
+             app's state database (db.ts) with the chats with the user's
+             agents (chats.ts), the pages'
              app://cherryblossom origin (serve.ts), the MCP server
              (mcpServer.ts), the hidden window tool calls run in
              (toolRunner.ts), KiCad's 3D models (kicadModels.ts), the user's
@@ -215,11 +223,16 @@ tests/       unit tests (vitest); e2e/ launches the app with Playwright (launch.
   folder. The editor windows and the assistants' tool calls send it what an
   edit changed, as a batch, and every open window follows the batches, as the
   hosted app's tabs follow a collaborator's.
-- **Chats are files too.** The main process keeps the chats of the folder's
-  projects in the app's user data, one file per chat (`chats/<chat id>.json`,
-  the editor's own chat file) and an index, and every window follows the
-  others' saves. Each chat's file says which agent it was last carried on
-  with.
+- **Chats are kept by who they're with.** The main process keeps the chats
+  with the user's agents, on any project, in one SQLite database in the app's
+  user data (`state.sqlite`, Node's own `node:sqlite`): the editor's chat file
+  a row per request, beside each chat's project, agent, title and dates, and
+  each agent's session for the chat with how much of it the agent has seen.
+  The agent's own transcript stays in its own storage, carried on through
+  that session; an agent that missed some of the chat (a new session, or
+  another agent carried it on meanwhile) is told it before the message
+  (`agents/handoff.ts`). Every window follows the others' saves. Sakura's
+  chats are the account's, kept with the project there.
 - **Tool calls run on a page.** The MCP server hands each call to a hidden
   window running the editor's own code, one at a time. `look` draws its
   pictures there (the 3D board too), and the router runs in its worker, as for

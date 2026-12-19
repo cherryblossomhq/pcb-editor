@@ -407,7 +407,8 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
   })
 
   child.stdin.on("error", () => {})
-  child.stdin.write(userMessage(request.content))
+  // A session it carries on has the chat up to its last answer; a new one is told the chat so far.
+  child.stdin.write(userMessage(run.prompt(!run.session)))
 
   const code = await new Promise<number | null>((resolve) => {
     child.on("error", (error) => {

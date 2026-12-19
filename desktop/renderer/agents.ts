@@ -1,12 +1,45 @@
-import type { AgentSource } from "../../src"
-import type { DesktopAgents } from "../shared/api"
+import type { AgentSource, ChatSource } from "../../src"
+import type { DesktopAgents, DesktopChats } from "../shared/api"
 
 // The user's own agents as the editor's chat panel takes them (`AppProps.agents`): the main process
 // finds and runs them (`main/agents/`), and their calls to Sakura's tools come back to this window,
 // which runs them on its open project as Sakura's are run. So do their questions to the user before
-// one of their own tools runs, which the panel asks.
+// one of their own tools runs, which the panel asks. The chats with them are kept on this computer,
+// on any project (`main/chats.ts`).
 
-export function desktopAgents(api: DesktopAgents): AgentSource {
+const asError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+
+/**
+ * The chats with the user's agents, kept by the main process (`main/chats.ts`), so they are there when the app opens
+ * again. Each window follows the others' saves, as it follows their edits.
+ */
+export function desktopChats(chats: DesktopChats): ChatSource {
+  return {
+    watch(projectId, listener, onError) {
+      let closed = false
+      let asked = 0
+      const emit = () => {
+        // Only the last answer counts: an earlier one landing after it would be behind.
+        const ask = ++asked
+        void chats.list(projectId).then(
+          (list) => !closed && ask === asked && listener(list),
+          (error: unknown) => !closed && ask === asked && onError(asError(error)),
+        )
+      }
+      const off = chats.onChanged(projectId, emit)
+      emit()
+      return () => {
+        closed = true
+        off()
+      }
+    },
+    load: (projectId, chatId) => chats.load(projectId, chatId),
+    save: (projectId, chat) => chats.save(projectId, chat),
+    remove: (projectId, chatId) => chats.remove(projectId, chatId),
+  }
+}
+
+export function desktopAgents(api: DesktopAgents, chats: DesktopChats): AgentSource {
   return {
     watch(listener) {
       let live = true
@@ -66,5 +99,7 @@ export function desktopAgents(api: DesktopAgents): AgentSource {
     forget: (chat, options) => api.forget(chat, !!options?.folder),
     projectFolders: (project) => api.projectFolders(project),
     forgetProject: (project, options) => api.forgetProject(project, !!options?.folders),
+    chats: desktopChats(chats),
+    moveProject: (from, to) => api.moveProject(from, to),
   }
 }

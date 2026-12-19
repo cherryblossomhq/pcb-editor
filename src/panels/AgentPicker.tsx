@@ -1,6 +1,8 @@
 import { Bot, Brain, Check, ChevronDown, Copy, Plus, Rabbit, RefreshCw, Search, ShieldOff, ShieldQuestionMark, Sparkles, X, type LucideIcon } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { AGENT_ACCESS, agentChoice, agentModelKey, agentSource, DEFAULT_AGENT_ACCESS, SAKURA_AGENT, type AgentAccess, type AgentChoice, type AgentInfo, type AgentModel } from "../ai/agents"
+import { useCopilot } from "../store/copilotStore"
+import { useProjectStore } from "../store/projectStore"
 import { useUi } from "../store/uiStore"
 import { useDismiss } from "../ui/controls"
 import { onMenuKeyDown } from "../ui/menuKeys"
@@ -144,12 +146,19 @@ function ModelMenu({ agents, current, choice, disabled }: { agents: AgentInfo[];
     trigger.current?.focus()
   }
   const update = useUi.getState().updateSettings
+  // Sakura's chats and the agents' are kept apart: picking the other side shows a new chat.
+  const side = (agent: string) => {
+    const projectId = useProjectStore.getState().project?.id
+    if (projectId) useCopilot.getState().picked(projectId, agent)
+  }
   const pickSakura = () => {
     update({ agent: SAKURA_AGENT })
+    side(SAKURA_AGENT)
     close()
   }
   const pickModel = (a: AgentInfo, model: string, typed = false) => {
     const list = settings.agentCustomModels[a.id] ?? []
+    side(a.id)
     update({
       agent: a.id,
       agentModels: { ...settings.agentModels, [a.id]: model },

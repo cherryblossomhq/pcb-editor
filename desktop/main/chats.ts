@@ -1,217 +1,124 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises"
-import path from "node:path"
+import type { DatabaseSync } from "node:sqlite"
 import { applyChatWrite, type ChatSaveOutcome, type ChatSummary, type ChatWrite, type StoredChat } from "../../src/store/chats"
+import { reclaim, transaction } from "./db"
 
-// The chats on this computer's projects, Sakura's and the user's own agents' alike, so the AI panel's history is there
-// when the app opens again (`ChatSource` in `src/store/chats.ts`). Each chat is one file in the app's user data,
-// `chats/<chat id>.json`: its project, title, dates and the chat file's parts (`src/ai/chatFile.ts`), which are kept
-// as they come and never read here. `.index.json` beside them lists them without reading each, and is made again from
-// the files when it is missing or behind. The main process is the only writer, one change at a time, so the app's
-// windows never write over each other. Carrying an agent's chat on also needs that agent's session with it, which the
-// agents keep (`sessions.json`, `agents/manager.ts`).
+// The chats with the user's own agents, on any project, this computer's or the account's, so the AI panel's history is
+// there when the app opens again (`AgentSource.chats`, `ChatSource` in `src/store/chats.ts`). Sakura's chats are the
+// account's, kept with the project there. Each chat is a row of the state database (`db.ts`), with its project, who it
+// is with, its title and dates, and the chat file's parts (`src/ai/chatFile.ts`) a row each, kept as they come and never
+// read here. A save writes the parts that changed, in one transaction. The agent's own side of the conversation is the
+// agent's, in its own storage, carried on through its session (`agents/manager.ts`).
 
-const EXT = ".json"
-const INDEX = ".index.json"
-const VERSION = 1
 /** Past what the editor ever writes (`MAX_CHAT_FILE_BYTES`, 2 MB), with room: anything bigger isn't a chat. */
 const MAX_BYTES = 8_000_000
 const MAX_TITLE = 200
 
-interface Indexed extends ChatSummary {
-  project: string
-}
-
-type ChatFile = Indexed & { parts: string[] }
-
 export interface ChatStoreOptions {
-  /** A project's chats changed: one was saved or deleted. */
+  /** A project's chats changed: one was saved, deleted or moved. */
   changed?(project: string): void
 }
 
 const isChatId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(id)
 const isProjectId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 1000
-const isChatFile = (name: string) => name.endsWith(EXT) && isChatId(name.slice(0, -EXT.length))
-const summaryOf = ({ id, title, createdAt, updatedAt }: Indexed): ChatSummary => ({ id, title, createdAt, updatedAt })
-const byNewest = (a: ChatSummary, b: ChatSummary) => b.updatedAt - a.updatedAt
+const isAgent = (agent: unknown): agent is string => typeof agent === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(agent)
 
-/** A chat's listing as a file or the index has it, or null when it isn't one. */
-function indexedOf(value: unknown): Indexed | null {
-  if (!value || typeof value !== "object") return null
-  const v = value as Record<string, unknown>
-  if (!isChatId(v.id) || !isProjectId(v.project) || typeof v.title !== "string") return null
-  if (typeof v.createdAt !== "number" || typeof v.updatedAt !== "number") return null
-  return { id: v.id, project: v.project, title: v.title, createdAt: v.createdAt, updatedAt: v.updatedAt }
+interface Row {
+  id: string
+  project: string
+  agent: string | null
+  title: string
+  created_at: number
+  updated_at: number
 }
 
-export class ChatStore {
-  /** Every chat's listing, by chat id: read on first use. */
-  private index: Map<string, Indexed> | null = null
-  private queue: Promise<unknown> = Promise.resolve()
+const summaryOf = (row: Row): ChatSummary => ({ id: row.id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at, ...(row.agent && { agent: row.agent }) })
 
+export class ChatStore {
   constructor(
-    readonly dir: string,
+    private readonly db: DatabaseSync,
     private readonly options: ChatStoreOptions = {},
   ) {}
 
   /** A project's chats, newest first. */
-  list(project: string): Promise<ChatSummary[]> {
-    return this.serial(async () => {
-      const index = await this.opened()
-      return [...index.values()].filter((c) => c.project === project).map(summaryOf).sort(byNewest)
-    })
+  list(project: string): ChatSummary[] {
+    if (!isProjectId(project)) return []
+    const rows = this.db.prepare("SELECT * FROM chats WHERE project = ? ORDER BY updated_at DESC").all(project) as unknown as Row[]
+    return rows.map(summaryOf)
   }
 
   /** One chat, or null when it is gone (or on another project). */
-  load(project: string, chat: string): Promise<StoredChat | null> {
-    return this.serial(async () => {
-      const index = await this.opened()
-      const entry = index.get(chat)
-      if (!entry || entry.project !== project) return null
-      const file = await this.read(chat)
-      if (!file || file.project !== project) {
-        // Deleted by another program: it goes from the list too.
-        index.delete(chat)
-        await this.saveIndex()
-        this.options.changed?.(project)
-        return null
-      }
-      // The file is the truth: an index written before a crash may be one save behind it.
-      if (file.updatedAt !== entry.updatedAt || file.title !== entry.title) {
-        const { parts: _, ...listing } = file
-        index.set(chat, listing)
-        await this.saveIndex()
-      }
-      return { id: file.id, title: file.title, createdAt: file.createdAt, updatedAt: file.updatedAt, parts: file.parts }
-    })
+  load(project: string, chat: string): StoredChat | null {
+    if (!isProjectId(project) || !isChatId(chat)) return null
+    const row = this.row(chat)
+    if (!row || row.project !== project) return null
+    return { ...summaryOf(row), parts: this.parts(chat) }
   }
 
   /** A save, on top of what is stored at `write.base`, as `ChatSource.save` says. */
-  save(project: string, write: ChatWrite): Promise<ChatSaveOutcome> {
-    return this.serial(async (): Promise<ChatSaveOutcome> => {
-      if (!isProjectId(project) || !write || !isChatId(write.id) || typeof write.title !== "string" || typeof write.createdAt !== "number" || !Array.isArray(write.parts)) {
-        return { ok: false, reason: "invalid" }
-      }
-      const index = await this.opened()
-      const previous = index.get(write.id)
+  save(project: string, write: ChatWrite): ChatSaveOutcome {
+    if (!isProjectId(project) || !write || !isChatId(write.id) || typeof write.title !== "string" || typeof write.createdAt !== "number" || !Array.isArray(write.parts)) {
+      return { ok: false, reason: "invalid" }
+    }
+    if (write.agent !== undefined && !isAgent(write.agent)) return { ok: false, reason: "invalid" }
+    const outcome = transaction(this.db, (): ChatSaveOutcome => {
+      const previous = this.row(write.id)
       if (previous && previous.project !== project) return { ok: false, reason: "not_found" }
-      if (write.base !== null && previous?.updatedAt !== write.base) return { ok: false, reason: "stale" }
-      const stored = write.base !== null ? ((await this.read(write.id))?.parts ?? null) : null
-      // What the parts go on top of is gone: the tab writes the chat whole.
-      if (write.base !== null && !stored) return { ok: false, reason: "stale" }
-      const parts = applyChatWrite(stored, write)
+      if (write.base !== null && previous?.updated_at !== write.base) return { ok: false, reason: "stale" }
+      const parts = applyChatWrite(write.base !== null ? this.parts(write.id) : null, write)
       if (!parts) return { ok: false, reason: "invalid" }
       if (parts.reduce((n, part) => n + Buffer.byteLength(part), 0) > MAX_BYTES) return { ok: false, reason: "too_large" }
-      // After every other save, so the newest chat is first even within one millisecond.
-      let updatedAt = Date.now()
-      for (const c of index.values()) updatedAt = Math.max(updatedAt, c.updatedAt + 1)
-      const listing: Indexed = { id: write.id, project, title: write.title.slice(0, MAX_TITLE), createdAt: previous?.createdAt ?? write.createdAt, updatedAt }
-      await this.write({ ...listing, parts })
-      index.set(write.id, listing)
-      await this.saveIndex()
-      this.options.changed?.(project)
+      // After every other save on the project, so the newest chat is first even within one millisecond.
+      const { last } = this.db.prepare("SELECT max(updated_at) AS last FROM chats WHERE project = ?").get(project) as { last: number | null }
+      const updatedAt = Math.max(Date.now(), (last ?? 0) + 1)
+      this.db
+        .prepare(
+          `INSERT INTO chats (id, project, agent, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET agent = coalesce(excluded.agent, agent), title = excluded.title, updated_at = excluded.updated_at`,
+        )
+        .run(write.id, project, write.agent ?? null, write.title.slice(0, MAX_TITLE), write.createdAt, updatedAt)
+      // Written whole: every part, in place of what was there. Else the parts it names, on top of the rest.
+      if (write.base === null) this.db.prepare("DELETE FROM chat_parts WHERE chat = ?").run(write.id)
+      else this.db.prepare("DELETE FROM chat_parts WHERE chat = ? AND idx >= ?").run(write.id, parts.length)
+      const put = this.db.prepare("INSERT INTO chat_parts (chat, idx, content) VALUES (?, ?, ?) ON CONFLICT (chat, idx) DO UPDATE SET content = excluded.content")
+      const written = write.base === null ? parts.map((content, index) => ({ index, content })) : write.parts
+      for (const { index, content } of written) put.run(write.id, index, content)
       return { ok: true, updatedAt }
     })
+    if (outcome.ok) this.options.changed?.(project)
+    return outcome
   }
 
-  remove(project: string, chat: string): Promise<void> {
-    return this.serial(async () => {
-      const index = await this.opened()
-      if (index.get(chat)?.project !== project) return
-      await rm(this.fileOf(chat), { force: true })
-      index.delete(chat)
-      await this.saveIndex()
-      this.options.changed?.(project)
-    })
+  remove(project: string, chat: string) {
+    if (!isProjectId(project) || !isChatId(chat)) return
+    const { changes } = this.db.prepare("DELETE FROM chats WHERE id = ? AND project = ?").run(chat, project)
+    if (!changes) return
+    reclaim(this.db)
+    this.options.changed?.(project)
   }
 
   /** A project was deleted: its chats go with it. */
-  removeProject(project: string): Promise<void> {
-    return this.serial(async () => {
-      const index = await this.opened()
-      const chats = [...index.values()].filter((c) => c.project === project)
-      if (!chats.length) return
-      for (const { id } of chats) {
-        await rm(this.fileOf(id), { force: true })
-        index.delete(id)
-      }
-      await this.saveIndex()
-      this.options.changed?.(project)
-    })
+  removeProject(project: string) {
+    if (!isProjectId(project)) return
+    const { changes } = this.db.prepare("DELETE FROM chats WHERE project = ?").run(project)
+    if (!changes) return
+    reclaim(this.db)
+    this.options.changed?.(project)
   }
 
-  private fileOf(chat: string) {
-    return path.join(this.dir, `${chat}${EXT}`)
+  /** A project moved to another place under a new id (from this computer to the account): its chats follow it. */
+  moveProject(from: string, to: string) {
+    if (!isProjectId(from) || !isProjectId(to) || from === to) return
+    const { changes } = this.db.prepare("UPDATE chats SET project = ? WHERE project = ?").run(to, from)
+    if (!changes) return
+    this.options.changed?.(from)
+    this.options.changed?.(to)
   }
 
-  /** The index, read and brought in line with the files the first time: a chat's file it misses is read, a listing whose file is gone dropped. */
-  private async opened(): Promise<Map<string, Indexed>> {
-    if (this.index) return this.index
-    const kept = new Map<string, Indexed>()
-    try {
-      const raw = JSON.parse(await readFile(path.join(this.dir, INDEX), "utf8")) as { chats?: unknown }
-      if (Array.isArray(raw.chats)) for (const value of raw.chats) {
-        const listing = indexedOf(value)
-        if (listing) kept.set(listing.id, listing)
-      }
-    } catch {
-      // No index yet, or one that can't be read: the files are listed afresh.
-    }
-    let names: string[] = []
-    try {
-      names = (await readdir(this.dir)).filter(isChatFile)
-    } catch {
-      // No chats yet.
-    }
-    const index = new Map<string, Indexed>()
-    let behind = false
-    for (const name of names) {
-      const id = name.slice(0, -EXT.length)
-      let listing = kept.get(id) ?? null
-      if (!listing) {
-        behind = true
-        const file = await this.read(id)
-        if (!file) continue
-        const { parts: _, ...rest } = file
-        listing = rest
-      }
-      index.set(id, listing)
-    }
-    if (index.size !== kept.size) behind = true
-    this.index = index
-    if (behind) await this.saveIndex()
-    return index
+  private row(chat: string): Row | null {
+    return (this.db.prepare("SELECT * FROM chats WHERE id = ?").get(chat) as unknown as Row | undefined) ?? null
   }
 
-  private async read(chat: string): Promise<ChatFile | null> {
-    try {
-      const raw = JSON.parse(await readFile(this.fileOf(chat), "utf8")) as { parts?: unknown }
-      const listing = indexedOf(raw)
-      if (!listing || listing.id !== chat || !Array.isArray(raw.parts) || !raw.parts.every((p) => typeof p === "string")) return null
-      return { ...listing, parts: raw.parts as string[] }
-    } catch {
-      return null
-    }
-  }
-
-  /** Write a file whole, through a temporary one, so a crash never leaves half of it. */
-  private async writeWhole(file: string, body: string) {
-    await mkdir(this.dir, { recursive: true })
-    const temp = path.join(this.dir, `.${path.basename(file)}.${process.pid}.tmp`)
-    await writeFile(temp, body, "utf8")
-    await rename(temp, file)
-  }
-
-  private write(chat: ChatFile) {
-    return this.writeWhole(this.fileOf(chat.id), JSON.stringify({ version: VERSION, ...chat }))
-  }
-
-  private saveIndex() {
-    return this.writeWhole(path.join(this.dir, INDEX), JSON.stringify({ version: VERSION, chats: [...(this.index?.values() ?? [])] }))
-  }
-
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(fn, fn)
-    this.queue = run.catch(() => {})
-    return run
+  private parts(chat: string): string[] {
+    return (this.db.prepare("SELECT content FROM chat_parts WHERE chat = ? ORDER BY idx").all(chat) as { content: string }[]).map((p) => p.content)
   }
 }

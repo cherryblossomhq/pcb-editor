@@ -3,7 +3,7 @@ import { applySession, CLEANUP_APPLY_PROMPT, CLEANUP_PROMPT, CLEANUP_REQUEST, ch
 import { chatTitle, parseChat, serializeChat } from "../ai/chatFile"
 import { clearHistory, conversationOf, restoreConversation, runCopilot, type CopilotEvent } from "../ai/copilot"
 import { agentChoice, agentSource, chosenAgent, SAKURA_AGENT, useAgents, type AgentAnswer, type AgentAsk } from "../ai/agents"
-import { runAgent } from "../ai/agentRun"
+import { chatHistory, runAgent } from "../ai/agentRun"
 import type { FailureKind } from "../ai/managedAi"
 import { attachmentInfo, type Attachment, type AttachmentInfo } from "../ai/attachments"
 import type { LimitOffer } from "./accountStore"
@@ -13,7 +13,8 @@ import { announceTidy } from "../editor/schematic/tidyAction"
 import { toolActivityLabel, toolPhase } from "../ai/tools"
 import { acquireBoard, type BoardLease } from "./boardLease"
 import { memoryChats, type ChatSource, type ChatSummary } from "./chats"
-import { projectStorage, useProjectStore } from "./projectStore"
+import { projectStorage, settleSaves, useProjectStore } from "./projectStore"
+import { projectRecord } from "./storage"
 import { useUi } from "./uiStore"
 
 export type Entry =
@@ -52,7 +53,7 @@ interface CopilotState {
   threads: Record<string, ChatThread>
   /** The chat each project's panel shows, by project id. None is a new chat, made by its first message. */
   active: Record<string, string>
-  /** The user's chats on each project, newest first, as storage lists them (`watchChats`); null while loading. */
+  /** The user's chats on each project, newest first, as storage lists them (`watchChats`), Sakura's and the agents' together; null while loading. */
   chats: Record<string, ChatSummary[] | null>
   /** A chat being read from storage to be shown. */
   opening: string | null
@@ -80,6 +81,11 @@ interface CopilotState {
   stop: () => void
   /** Show a new chat on a project. The one shown before stays in the history. */
   newChat: (projectId: string) => void
+  /**
+   * The user picked who answers on a project (`Settings.agent`): a chat with the other side, Sakura's or the agents',
+   * gives way to a new one, as neither carries the other's on (`chatFor`).
+   */
+  picked: (projectId: string, agent: string) => void
   /** Show one of a project's chats, read from storage unless this tab has it. Says why when it can't. */
   openChat: (projectId: string, chatId: string) => Promise<string | null>
   /** `folder`: the chat's folder, which the user's agents worked in, goes to the Trash too (`AgentSource.forget`). */
@@ -95,7 +101,32 @@ const asking = new Map<number, (answer: AgentAnswer | null) => void>()
 
 /** Where chats are kept when the host keeps none (the harness, the tests): this page, until it closes. */
 const pageChats = memoryChats()
-const chatSource = (): ChatSource => projectStorage()?.chats ?? pageChats
+
+/** Who a chat is with is one of the user's own agents, not Sakura. */
+const byAgent = (agent: string | undefined): boolean => !!agent && agent !== SAKURA_AGENT
+
+/**
+ * Where a chat is kept, by who it is with: Sakura's with the project (`ProjectStorage.chats`), the user's agents' where
+ * those run (`AgentSource.chats`), or with Sakura's where the host keeps them nowhere else.
+ */
+const projectChats = (): ChatSource => projectStorage()?.chats ?? pageChats
+const chatSource = (agent: string | undefined): ChatSource => (byAgent(agent) && agentSource()?.chats) || projectChats()
+
+/** Every store that keeps chats on a project, each once. */
+const chatSources = (): ChatSource[] => [...new Set([projectChats(), agentSource()?.chats].filter((s): s is ChatSource => !!s))]
+
+/**
+ * Sakura's chats are kept with the project, so where storage keeps none but can move the project to the account
+ * (`ProjectStorage.moveToAccount`: the desktop app's own projects), she is asked about it there.
+ */
+const sakuraMoves = (): boolean => {
+  const storage = projectStorage()
+  return !!storage && !storage.chats && !!storage.moveToAccount
+}
+
+/** A request for Sakura carried over to a project's page in the account, once it moved there for her (`moveForSakura`). */
+const HANDOVER_KEY = "cherryblossom:sakura-handover"
+type Handover = { project: string } & ({ text: string; attachments: Attachment[] } | { cleanup: true })
 
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => {
   if (!(key in record)) return record
@@ -154,6 +185,49 @@ export const useCopilot = create<CopilotState>((set, get) => {
   }
 
   /**
+   * The chat a request goes in, made now when the panel shows a new one, as carried on with `by` (where the host runs
+   * agents of the user's own). Sakura's chats are kept with the project and the agents' where they run, so neither
+   * carries on the other's: a request to the other side starts a new chat, the one shown staying in the history.
+   */
+  const chatFor = (projectId: string, by: string | undefined): string => {
+    const shown = get().active[projectId]
+    const thread = shown ? get().threads[shown] : undefined
+    if (by && thread?.entries.length && thread.agent && byAgent(thread.agent) !== byAgent(by)) set((s) => ({ active: without(s.active, projectId) }))
+    const chatId = ensureChat(projectId)
+    if (by) set((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], agent: by } } }))
+    return chatId
+  }
+
+  /**
+   * Sakura asked about a project whose storage keeps no chats of hers (`sakuraMoves`): the project moves to the account
+   * first, and the request goes with it to the project's page there (`takeSakuraHandover`), where her chats are kept.
+   * The chat shows the move until the page goes; one that fails says why, and the project stays where it was.
+   */
+  const moveForSakura = async (projectId: string, chatId: string, request: { text: string; attachments: Attachment[] } | { cleanup: true }) => {
+    const line = nextEntryId++
+    const label = "Moving this project to your account, where Sakura works on it"
+    update(chatId, (entries) => [...entries, { kind: "tool", id: line, toolId: `move-${line}`, label, status: "running", changed: false }])
+    set({ runningProject: projectId, runningChat: chatId, controller: null, activity: "Moving to the account" })
+    try {
+      // What reaches the account is the project as storage has it: every edit made so far first.
+      await settleSaves()
+      const open = useProjectStore.getState().project
+      if (open?.id !== projectId) throw new Error("The project isn't open here any more.")
+      const moved = await projectStorage()!.moveToAccount!(projectId, projectRecord(open))
+      sessionStorage.setItem(HANDOVER_KEY, JSON.stringify({ project: moved.id, ...request } satisfies Handover))
+      await settleSaves()
+      window.location.assign(moved.address)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      update(chatId, (entries) => [
+        ...entries.map((e): Entry => (e.id === line && e.kind === "tool" ? { ...e, status: "error", label: "Couldn't move this project to your account" } : e)),
+        { kind: "error", id: nextEntryId++, text: `Sakura works on projects in your account, and this one couldn't move there: ${message}` },
+      ])
+      set({ runningProject: null, runningChat: null, controller: null, activity: null })
+    }
+  }
+
+  /**
    * A chat opened again picks who it was last carried on with, when they are still here: its next message goes on in
    * the same session with the same agent (`AgentManager` keeps one per chat and agent), as it would have before.
    */
@@ -184,13 +258,14 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const had = thread.savedAt !== null ? thread.stored : null
       if (had && had.length === parts.length && parts.every((part, i) => part === had[i])) return
       const save = (base: number | null, under: string[]) =>
-        chatSource().save(thread.projectId, {
+        chatSource(thread.agent).save(thread.projectId, {
           id: chatId,
           title: chatTitle(thread.entries),
           createdAt: thread.createdAt,
           base,
           count: parts.length,
           parts: parts.flatMap((content, index) => (content === under[index] ? [] : [{ index, content }])),
+          ...(thread.agent && { agent: thread.agent }),
         })
       let outcome = had ? await save(thread.savedAt, had) : await save(null, [])
       if (!outcome.ok && outcome.reason === "stale" && had) outcome = await save(null, [])
@@ -286,26 +361,28 @@ export const useCopilot = create<CopilotState>((set, get) => {
     },
     send: (projectId, text, attachments = []) => {
       if (get().runningProject || openingShown(projectId)) return
-      const chatId = ensureChat(projectId)
-      const controller = new AbortController()
-      const user: Entry = { kind: "user", id: nextEntryId++, text, ...(attachments.length && { attachments: attachments.map(attachmentInfo) }) }
       // An agent of the user's own when one is picked (the desktop app), else Sakura on managed AI.
       const { settings } = useUi.getState()
       const agent = chosenAgent(settings.agent, useAgents.getState().agents)
-      const by = agentSource() ? { agent: agent?.id ?? SAKURA_AGENT } : {}
-      set((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], ...by, entries: [...staleAll(s.threads[chatId].entries), user] } } }))
+      const chatId = chatFor(projectId, agentSource() ? (agent?.id ?? SAKURA_AGENT) : undefined)
+      const controller = new AbortController()
+      const user: Entry = { kind: "user", id: nextEntryId++, text, ...(attachments.length && { attachments: attachments.map(attachmentInfo) }) }
+      const before = get().threads[chatId].entries
+      set((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], entries: [...staleAll(before), user] } } }))
+      if (!agent && sakuraMoves()) return void moveForSakura(projectId, chatId, { text, attachments })
       set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
       // Listed at once, under its first request, and kept should the tab close before Sakura is done.
       void persist(chatId)
       const onEvent = (e: CopilotEvent) => apply(chatId, e)
       if (agent) {
         const ask = (question: AgentAsk, signal: AbortSignal) => askUser(chatId, agent.name, question, signal)
-        void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, attachments, ask })
+        void runAgent(text, { agent: agent.id, ...agentChoice(agent, settings).request, signal: controller.signal, onEvent, chat: chatId, history: chatHistory(before), attachments, ask })
       } else void runCopilot(text, { signal: controller.signal, onEvent, chat: chatId, attachments })
     },
     startCleanup: (projectId) => {
       if (get().runningProject || openingShown(projectId)) return
-      const chatId = ensureChat(projectId)
+      // Sakura's, whichever agent is picked.
+      const chatId = chatFor(projectId, agentSource() ? SAKURA_AGENT : undefined)
       const open = useProjectStore.getState().project
       if (open?.id === projectId && !loosePartRefs(open).length) {
         // Nothing to propose. With parts, all in blocks already, the free flow's own question is asked
@@ -326,9 +403,10 @@ export const useCopilot = create<CopilotState>((set, get) => {
         void persist(chatId)
         return
       }
+      update(chatId, (entries) => [...staleAll(entries), { kind: "user", id: nextEntryId++, text: CLEANUP_REQUEST }])
+      if (sakuraMoves()) return void moveForSakura(projectId, chatId, { cleanup: true })
       const controller = new AbortController()
       const session = planningSession()
-      update(chatId, (entries) => [...staleAll(entries), { kind: "user", id: nextEntryId++, text: CLEANUP_REQUEST }])
       set({ runningProject: projectId, runningChat: chatId, controller, cleanup: "planning", activity: "Planning blocks" })
       void persist(chatId)
       void runCopilot(CLEANUP_PROMPT, { signal: controller.signal, onEvent: (e) => apply(chatId, e), tools: session.tools, chat: chatId }).then(() => {
@@ -416,6 +494,11 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const unused = shown && !get().threads[shown]?.entries.length && get().runningChat !== shown
       set((s) => ({ active: without(s.active, projectId), threads: unused ? without(s.threads, shown) : s.threads }))
     },
+    picked: (projectId, agent) => {
+      const shown = get().active[projectId]
+      const thread = shown ? get().threads[shown] : undefined
+      if (thread?.entries.length && thread.agent && byAgent(thread.agent) !== byAgent(agent)) get().newChat(projectId)
+    },
     openChat: async (projectId, chatId) => {
       const have = get().threads[chatId]
       const listed = get().chats[projectId]?.find((c) => c.id === chatId)
@@ -435,7 +518,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
           active: !thread && s.active[projectId] === chatId && !s.threads[chatId] ? without(s.active, projectId) : s.active,
         }))
       try {
-        const stored = await chatSource().load(projectId, chatId)
+        const stored = await loadChat(projectId, chatId, have?.agent ?? listed?.agent)
         const contents = stored && parseChat(stored.parts)
         if (!stored || !contents) {
           done(null)
@@ -444,7 +527,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
         restoreConversation(chatId, contents.conversation)
         // Numbered again: entry ids are this tab's own.
         const entries = contents.entries.map((e) => ({ ...e, id: nextEntryId++ }))
-        const { agent } = contents.conversation
+        const agent = contents.conversation.agent ?? stored.agent
         done({ projectId, entries, createdAt: stored.createdAt, savedAt: stored.updatedAt, stored: stored.parts, ...(agent && { agent }) })
         if (get().active[projectId] === chatId) pickAgentOf(chatId)
         return null
@@ -455,6 +538,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
     },
     deleteChat: async (projectId, chatId, options) => {
       if (get().runningChat === chatId) return
+      const source = chatSource(get().threads[chatId]?.agent ?? get().chats[projectId]?.find((c) => c.id === chatId)?.agent)
       clearHistory(chatId)
       agentSource()?.forget?.(chatId, { folder: !!options?.folder })
       lastSaved.delete(chatId)
@@ -465,17 +549,70 @@ export const useCopilot = create<CopilotState>((set, get) => {
       }))
       // A save under way would bring it back.
       await saving.get(chatId)
-      await chatSource().remove(projectId, chatId)
+      await source.remove(projectId, chatId)
     },
-    watchChats: (projectId) =>
-      chatSource().watch(
-        projectId,
-        (chats) => set((s) => ({ chats: { ...s.chats, [projectId]: chats } })),
-        // The list stays as it was; the chats in this tab work regardless.
-        () => set((s) => ({ chats: { ...s.chats, [projectId]: s.chats[projectId] ?? [] } })),
-      ),
+    watchChats: (projectId) => {
+      // Each store's list, Sakura's and the agents', the newest first together once each has answered.
+      const sources = chatSources()
+      const lists: (ChatSummary[] | null)[] = sources.map(() => null)
+      const emit = () => {
+        if (lists.some((list) => list === null)) return set((s) => ({ chats: { ...s.chats, [projectId]: null } }))
+        const chats = (lists as ChatSummary[][]).flat().sort((a, b) => b.updatedAt - a.updatedAt)
+        set((s) => ({ chats: { ...s.chats, [projectId]: chats } }))
+      }
+      const stops = sources.map((source, i) =>
+        source.watch(
+          projectId,
+          (chats) => {
+            lists[i] = chats
+            emit()
+          },
+          // That store's list stays as it was; the chats in this tab work regardless.
+          () => {
+            lists[i] = lists[i] ?? []
+            emit()
+          },
+        ),
+      )
+      return () => stops.forEach((stop) => stop())
+    },
   }
 })
+
+/** A chat from the store that keeps chats with `agent`, or from another, should it be there instead. */
+async function loadChat(projectId: string, chatId: string, agent: string | undefined) {
+  const first = chatSource(agent)
+  const found = await first.load(projectId, chatId)
+  if (found) return found
+  for (const other of chatSources()) {
+    if (other === first) continue
+    const there = await other.load(projectId, chatId)
+    if (there) return there
+  }
+  return null
+}
+
+/**
+ * A request for Sakura handed over by the page that moved this project to the account for her (`moveForSakura`): sent
+ * once the project is open here, in the panel. False when there is none for this project.
+ */
+export function takeSakuraHandover(projectId: string): boolean {
+  let handover: Handover | null = null
+  try {
+    const kept = sessionStorage.getItem(HANDOVER_KEY)
+    handover = kept ? (JSON.parse(kept) as Handover) : null
+  } catch {
+    return false
+  }
+  if (handover?.project !== projectId) return false
+  sessionStorage.removeItem(HANDOVER_KEY)
+  useUi.getState().setCopilotOpen(true)
+  if (agentSource() && useUi.getState().settings.agent !== SAKURA_AGENT) useUi.getState().updateSettings({ agent: SAKURA_AGENT })
+  const { send, startCleanup } = useCopilot.getState()
+  if ("cleanup" in handover) startCleanup(projectId)
+  else send(projectId, handover.text, handover.attachments)
+  return true
+}
 
 /** Show the copilot and send it a request for the open project. False when it is busy. */
 export function askCopilot(text: string): boolean {

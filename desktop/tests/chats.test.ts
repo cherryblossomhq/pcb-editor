@@ -1,22 +1,32 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { ChatSummary, ChatWrite } from "../../src/store/chats"
 import { ChatStore } from "../main/chats"
-import { desktopChats } from "../renderer/storage"
+import { migrate, MIGRATIONS, openState } from "../main/db"
+import { desktopChats } from "../renderer/agents"
 import type { DesktopChats } from "../shared/api"
 
 let root: string
-let dir: string
+let file: string
 const changed: string[] = []
-const open = () => new ChatStore(dir, { changed: (project) => changed.push(project) })
+const open = (db = openState(file)) => ({ db, chats: new ChatStore(db, { changed: (project) => changed.push(project) }) })
 
-const whole = (id: string, parts: string[], title = "add an LED"): ChatWrite => ({ id, title, createdAt: 1000, base: null, count: parts.length, parts: parts.map((content, index) => ({ index, content })) })
+const whole = (id: string, parts: string[], title = "add an LED", agent?: string): ChatWrite => ({
+  id,
+  title,
+  createdAt: 1000,
+  base: null,
+  count: parts.length,
+  parts: parts.map((content, index) => ({ index, content })),
+  ...(agent && { agent }),
+})
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "cb-chats-"))
-  dir = path.join(root, "chats")
+  file = path.join(root, "state.sqlite")
   changed.length = 0
 })
 
@@ -24,77 +34,121 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-describe("the chats on this computer's projects", () => {
-  test("are there when the app opens again, newest first, each on its own project", async () => {
-    const chats = open()
-    const first = await chats.save("p1", whole("chat-1", ["head", "first request"]))
-    const second = await chats.save("p1", whole("chat-2", ["head", "say hi"], "say hi"))
-    await chats.save("p2", whole("chat-3", ["head", "other"], "other"))
+describe("the chats with the user's agents", () => {
+  test("are there when the app opens again, newest first, each on its own project, with who it was carried on with", () => {
+    const { db, chats } = open()
+    const first = chats.save("p1", whole("chat-1", ["head", "first request"], "add an LED", "claude-code"))
+    const second = chats.save("p1", whole("chat-2", ["head", "say hi"], "say hi", "codex"))
+    chats.save("p2", whole("chat-3", ["head", "other"], "other"))
     expect(first.ok && second.ok).toBe(true)
     expect(changed).toEqual(["p1", "p1", "p2"])
+    db.close()
 
-    const again = open()
-    expect((await again.list("p1")).map((c) => c.title)).toEqual(["say hi", "add an LED"])
-    expect((await again.list("p2")).map((c) => c.id)).toEqual(["chat-3"])
-    expect(await again.load("p1", "chat-1")).toMatchObject({ id: "chat-1", title: "add an LED", createdAt: 1000, parts: ["head", "first request"] })
+    const again = open().chats
+    expect(again.list("p1").map((c) => [c.title, c.agent])).toEqual([
+      ["say hi", "codex"],
+      ["add an LED", "claude-code"],
+    ])
+    expect(again.list("p2")).toEqual([expect.not.objectContaining({ agent: expect.anything() })])
+    expect(again.load("p1", "chat-1")).toMatchObject({ id: "chat-1", title: "add an LED", createdAt: 1000, agent: "claude-code", parts: ["head", "first request"] })
     // Another project's chat isn't this one's.
-    expect(await again.load("p2", "chat-1")).toBeNull()
+    expect(again.load("p2", "chat-1")).toBeNull()
   })
 
-  test("takes a save of the parts that changed on top of what it has, and turns one that is behind away", async () => {
-    const chats = open()
-    const saved = await chats.save("p1", whole("chat-1", ["head", "first"]))
+  test("takes a save of the parts that changed on top of what it has, and turns one that is behind away", () => {
+    const { chats } = open()
+    const saved = chats.save("p1", whole("chat-1", ["head", "first", "gone"], "add an LED", "claude-code"))
     if (!saved.ok) throw new Error("not saved")
-    const next = await chats.save("p1", { id: "chat-1", title: "add an LED", createdAt: 1000, base: saved.updatedAt, count: 3, parts: [{ index: 1, content: "first, answered" }, { index: 2, content: "second" }] })
+    // Carried on with Codex: who it is with follows, and a part past the count goes.
+    const next = chats.save("p1", { id: "chat-1", title: "add an LED", createdAt: 1000, base: saved.updatedAt, count: 3, parts: [{ index: 1, content: "first, answered" }, { index: 2, content: "second" }], agent: "codex" })
     if (!next.ok) throw new Error("not saved")
     expect(next.updatedAt).toBeGreaterThan(saved.updatedAt)
-    expect((await chats.load("p1", "chat-1"))!.parts).toEqual(["head", "first, answered", "second"])
+    expect(chats.load("p1", "chat-1")).toMatchObject({ agent: "codex", parts: ["head", "first, answered", "second"] })
+    const shorter = chats.save("p1", { id: "chat-1", title: "add an LED", createdAt: 1000, base: next.updatedAt, count: 2, parts: [{ index: 1, content: "first, again" }] })
+    expect(shorter.ok).toBe(true)
+    // A write that doesn't say who keeps who it was.
+    expect(chats.load("p1", "chat-1")).toMatchObject({ agent: "codex", parts: ["head", "first, again"] })
 
     // Saved from where another window no longer is: that window writes the chat whole.
-    expect(await chats.save("p1", { ...whole("chat-1", ["x"]), base: saved.updatedAt, parts: [] })).toEqual({ ok: false, reason: "stale" })
-    expect(await chats.save("p1", { ...whole("chat-1", ["x"]), base: 1 })).toEqual({ ok: false, reason: "stale" })
-    // Parts numbered wrong, a chat id that is no file name, a chat of another project.
-    expect(await chats.save("p1", { ...whole("chat-9", ["head"]), count: 2 })).toEqual({ ok: false, reason: "invalid" })
-    expect(await chats.save("p1", whole("../away", ["head"]))).toEqual({ ok: false, reason: "invalid" })
-    expect(await chats.save("p2", whole("chat-1", ["head"]))).toEqual({ ok: false, reason: "not_found" })
-    expect(await chats.save("p1", whole("chat-big", ["x".repeat(8_000_001)]))).toEqual({ ok: false, reason: "too_large" })
-    expect((await readdir(dir)).sort()).toEqual([".index.json", "chat-1.json"])
+    expect(chats.save("p1", { ...whole("chat-1", ["x"]), base: saved.updatedAt, parts: [] })).toEqual({ ok: false, reason: "stale" })
+    expect(chats.save("p1", { ...whole("chat-new", ["x"]), base: 1 })).toEqual({ ok: false, reason: "stale" })
+    // Parts numbered wrong, a bad chat id or agent, a chat of another project, one too big.
+    expect(chats.save("p1", { ...whole("chat-9", ["head"]), count: 2 })).toEqual({ ok: false, reason: "invalid" })
+    expect(chats.save("p1", whole("../away", ["head"]))).toEqual({ ok: false, reason: "invalid" })
+    expect(chats.save("p1", whole("chat-9", ["head"], "x", "Not An Agent!"))).toEqual({ ok: false, reason: "invalid" })
+    expect(chats.save("p2", whole("chat-1", ["head"]))).toEqual({ ok: false, reason: "not_found" })
+    expect(chats.save("p1", whole("chat-big", ["x".repeat(8_000_001)]))).toEqual({ ok: false, reason: "too_large" })
+    // Written whole: what was there goes.
+    const rewritten = chats.save("p1", whole("chat-1", ["only"]))
+    expect(rewritten.ok).toBe(true)
+    expect(chats.load("p1", "chat-1")!.parts).toEqual(["only"])
+    expect(chats.list("p1").map((c) => c.id)).toEqual(["chat-1"])
   })
 
-  test("deletes a chat, and all of a project's with it", async () => {
-    const chats = open()
-    await chats.save("p1", whole("chat-1", ["head"]))
-    await chats.save("p1", whole("chat-2", ["head"]))
-    await chats.save("p2", whole("chat-3", ["head"]))
-    await chats.remove("p2", "chat-1")
-    expect(await chats.list("p1")).toHaveLength(2)
+  test("lists the newest first even when saved within one millisecond", () => {
+    const { chats } = open()
+    vi.spyOn(Date, "now").mockReturnValue(5_000)
+    try {
+      for (const id of ["a", "b", "c"]) chats.save("p1", whole(id, ["head"]))
+      expect(chats.list("p1").map((c) => c.id)).toEqual(["c", "b", "a"])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  test("deletes a chat, and all of a project's with it, and moves them with a project that moves", () => {
+    const { chats } = open()
+    chats.save("p1", whole("chat-1", ["head", "a"]))
+    chats.save("p1", whole("chat-2", ["head"]))
+    chats.save("p2", whole("chat-3", ["head"]))
+    chats.remove("p2", "chat-1")
+    expect(chats.list("p1")).toHaveLength(2)
 
     changed.length = 0
-    await chats.remove("p1", "chat-1")
-    expect((await chats.list("p1")).map((c) => c.id)).toEqual(["chat-2"])
-    await chats.removeProject("p1")
-    expect(await chats.list("p1")).toEqual([])
-    expect(changed).toEqual(["p1", "p1"])
-    expect((await readdir(dir)).sort()).toEqual([".index.json", "chat-3.json"])
-    expect((await open().list("p2")).map((c) => c.id)).toEqual(["chat-3"])
+    chats.remove("p1", "chat-1")
+    expect(chats.list("p1").map((c) => c.id)).toEqual(["chat-2"])
+    expect(chats.load("p1", "chat-1")).toBeNull()
+    chats.moveProject("p1", "cloud-1")
+    expect(chats.list("p1")).toEqual([])
+    expect(chats.load("cloud-1", "chat-2")).toMatchObject({ parts: ["head"] })
+    chats.removeProject("cloud-1")
+    expect(chats.list("cloud-1")).toEqual([])
+    expect(changed).toEqual(["p1", "p1", "cloud-1", "cloud-1"])
+    expect(open().chats.list("p2").map((c) => c.id)).toEqual(["chat-3"])
+  })
+})
+
+describe("the app's state database", () => {
+  test("runs each step once, in order, and refuses one a newer app wrote", () => {
+    const db = new DatabaseSync(":memory:")
+    const steps = ["CREATE TABLE a (x INTEGER)", "CREATE TABLE b (y INTEGER)"]
+    migrate(db, steps.slice(0, 1))
+    migrate(db, steps)
+    migrate(db, steps)
+    expect(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map((r) => r.name)).toEqual(["a", "b"])
+    expect(() => migrate(db, steps.slice(0, 1))).toThrow(/newer version/)
+    // A step that fails leaves nothing of itself.
+    expect(() => migrate(db, [...steps, "CREATE TABLE c (z INTEGER); CREATE TABLE a (x INTEGER)"])).toThrow()
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 })
+    expect(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'c'").get()).toEqual({ n: 0 })
   })
 
-  test("lists its files again when the index is gone or behind them, and lets a chat deleted by another program go", async () => {
-    const chats = open()
-    await chats.save("p1", whole("chat-1", ["head"]))
-    await chats.save("p1", whole("chat-2", ["head"], "say hi"))
-    await rm(path.join(dir, ".index.json"))
-    await writeFile(path.join(dir, "notes.txt"), "not a chat")
-    await writeFile(path.join(dir, "broken.json"), "{")
-    expect((await open().list("p1")).map((c) => c.title)).toEqual(["say hi", "add an LED"])
-    expect(JSON.parse(await readFile(path.join(dir, ".index.json"), "utf8")).chats).toHaveLength(2)
-
-    const again = open()
-    await again.list("p1")
-    await rm(path.join(dir, "chat-1.json"))
-    expect(await again.load("p1", "chat-1")).toBeNull()
-    expect((await again.list("p1")).map((c) => c.id)).toEqual(["chat-2"])
-    expect((await open().list("p1")).map((c) => c.id)).toEqual(["chat-2"])
+  test("leaves a database it can't read as it is, and keeps the chats in memory instead", async () => {
+    const newer = new DatabaseSync(file)
+    newer.exec(`PRAGMA user_version = ${MIGRATIONS.length + 1}`)
+    newer.close()
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { chats } = open()
+      expect(chats.save("p1", whole("chat-1", ["head"])).ok).toBe(true)
+      expect(new DatabaseSync(file).prepare("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length + 1 })
+      const broken = path.join(root, "broken.sqlite")
+      await writeFile(broken, "not a database")
+      expect(new ChatStore(openState(broken)).list("p1")).toEqual([])
+      expect(error).toHaveBeenCalledTimes(2)
+    } finally {
+      error.mockRestore()
+    }
   })
 })
 

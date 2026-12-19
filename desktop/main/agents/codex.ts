@@ -316,10 +316,12 @@ export const codex: AgentDriver = {
 
     try {
       const settings = threadSettings(run)
+      let fresh = true
       if (run.session) {
         try {
           const resumed: { thread: { id: string } } = await within(peer.request("thread/resume", { threadId: run.session, ...settings }), START_MS, "Opening the chat's thread")
           threadId = resumed.thread.id
+          fresh = false
         } catch {
           // A thread Codex no longer has: the chat starts a new one.
           run.setSession(null)
@@ -331,7 +333,7 @@ export const codex: AgentDriver = {
         run.setSession(threadId)
       }
       if (signal.aborted) return
-      const input = run.request.content.map((c) => (c.type === "text" ? { type: "text", text: c.text, text_elements: [] } : { type: "image", url: `data:${c.mediaType};base64,${c.base64}` }))
+      const input = run.prompt(fresh).map((c) => (c.type === "text" ? { type: "text", text: c.text, text_elements: [] } : { type: "image", url: `data:${c.mediaType};base64,${c.base64}` }))
       const { model, effort, fast } = run.request
       const turn: { turn: { id: string } } = await peer.request("turn/start", {
         threadId,

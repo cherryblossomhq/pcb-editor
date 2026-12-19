@@ -32,7 +32,7 @@ export interface DesktopProjects {
   onChanged(id: string, listener: () => void): () => void
 }
 
-/** The chats on this computer's projects, as the main process keeps them (`main/chats.ts`): what `ChatSource` asks. */
+/** The chats with the user's agents, on any project, as the main process keeps them (`main/chats.ts`): what `ChatSource` asks. */
 export interface DesktopChats {
   list(project: string): Promise<ChatSummary[]>
   load(project: string, chat: string): Promise<StoredChat | null>
@@ -116,8 +116,10 @@ export interface DesktopAgents {
   forget(chat: string, folder: boolean): void
   /** The folders of a project's chats that agents left something in. */
   projectFolders(project: string): Promise<ChatFolder[]>
-  /** A project was deleted: forget its chats as `forget` does, their folders going to the Trash when `folders`. */
+  /** A project was deleted: delete and forget its chats as `forget` does, their folders going to the Trash when `folders`. */
   forgetProject(project: string, folders: boolean): void
+  /** A project moved to the account under a new id: its chats, their sessions and folders follow it. */
+  moveProject(from: string, to: string): Promise<void>
 }
 
 /** Who is signed in to Cherry Blossom in the app, for Sakura (`main/account.ts`). */
@@ -232,6 +234,7 @@ export const CHANNELS = {
   agentFolder: "agents:folder",
   agentProjectFolders: "agents:project-folders",
   agentForgetProject: "agents:forget-project",
+  agentMoveProject: "agents:move-project",
   agentEvent: "agents:event",
   agentToolCall: "agents:tool-call",
   agentToolCancel: "agents:tool-cancel",

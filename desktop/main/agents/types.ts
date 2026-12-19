@@ -1,4 +1,4 @@
-import type { AgentAnswer, AgentAsk, AgentEffort, AgentEvent, AgentInfo, AgentModel, AgentRequest } from "../../../src/ai/agents"
+import type { AgentAnswer, AgentAsk, AgentContent, AgentEffort, AgentEvent, AgentInfo, AgentModel, AgentRequest } from "../../../src/ai/agents"
 
 // What every agent the app can run implements: how it is found on the computer, and how one request
 // to it runs. Each turns its own protocol (Claude Code's stream-json, Codex's app server, the Agent
@@ -23,6 +23,12 @@ export interface AgentRun {
   mcpStdio: { command: string; args: string[]; env: Record<string, string> }
   /** The agent's own session for this chat, from an earlier request; null for a new one. */
   session: string | null
+  /**
+   * What to send the agent: the user's message (`request.content`), after what it missed of the chat (`handoff.ts`):
+   * the whole chat so far when its session is `fresh` (none to carry on, or one it no longer has), else what was said
+   * with another agent since its last answer. Asked once the driver knows which, and again if that changes.
+   */
+  prompt(fresh: boolean): AgentContent[]
   /** Keep the agent's session for this chat, for the next request to carry on. */
   setSession(id: string | null): void
   /** The models the agent said it has, for one that says so only in a session (the Agent Client Protocol's): the picker lists them from then on. */

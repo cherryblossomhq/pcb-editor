@@ -1,6 +1,7 @@
 import { acquireBoard, wholeBoardAction } from "../store/boardLease"
 import { projectStorage, useProjectStore } from "../store/projectStore"
 import type { Project } from "../model/types"
+import type { Entry } from "../store/copilotStore"
 import { uid } from "../lib/id"
 import { agentSource, type AgentAccess, type AgentAnswer, type AgentAsk, type AgentContent, type AgentToolResult, type AgentToolSpec } from "./agents"
 import { ATTACHMENTS_HEADER, attachedOnlyPrompt, type Attachment } from "./attachments"
@@ -91,6 +92,8 @@ export interface AgentRunOptions {
   onEvent: (e: CopilotEvent) => void
   /** The chat the request belongs to: the agent carries on its session for it. */
   chat: string
+  /** The chat's earlier requests as the panel recorded them (`chatHistory`), for an agent that didn't see them. */
+  history?: string[]
   attachments?: Attachment[]
   /** Ask the user before one of the agent's own tools runs; without it every such tool is refused. */
   ask?: (ask: AgentAsk, signal: AbortSignal) => Promise<AgentAnswer>
@@ -105,7 +108,33 @@ const nativeName = (name: string) => (/__|\./.test(name) ? name : /search/i.test
 const errorResult = (text: string): AgentToolResult => ({ content: [{ type: "text", text: `Error: ${text}` }], isError: true })
 
 /** Send one message to an agent and let it work until it is done, fails or is stopped. */
-export async function runAgent(prompt: string, { agent, model, effort, fast, access, signal, onEvent, chat, attachments = [], ask }: AgentRunOptions): Promise<void> {
+/** The most of one entry's text kept in a request as `chatHistory` records it. */
+const HISTORY_ENTRY_CHARS = 4_000
+
+/**
+ * A chat's requests as the panel recorded them, oldest first, each as text: what was asked and attached, what was said
+ * back, the tool lines and errors. What an agent that didn't see them is told (`AgentRequest.history`): it may have been
+ * another agent's chat until now, or its own session of the chat may be gone.
+ */
+export function chatHistory(entries: Entry[]): string[] {
+  const clip = (text: string) => (text.length > HISTORY_ENTRY_CHARS ? `${text.slice(0, HISTORY_ENTRY_CHARS)}…` : text).trim()
+  const requests: string[][] = []
+  for (const e of entries) {
+    if (e.kind === "user") {
+      const files = e.attachments?.length ? ` [attached: ${e.attachments.map((a) => a.name).join(", ")}]` : ""
+      requests.push([`User: ${clip(e.text)}${files}`])
+      continue
+    }
+    const lines = requests[requests.length - 1]
+    if (!lines) continue
+    if (e.kind === "assistant" && e.text.trim()) lines.push(`Assistant: ${clip(e.text)}`)
+    else if (e.kind === "tool") lines.push(`- ${e.label}${e.status === "error" ? " (failed)" : ""}`)
+    else if (e.kind === "error") lines.push(`Error: ${clip(e.text)}`)
+  }
+  return requests.map((lines) => lines.join("\n"))
+}
+
+export async function runAgent(prompt: string, { agent, model, effort, fast, access, signal, onEvent, chat, history, attachments = [], ask }: AgentRunOptions): Promise<void> {
   const finish = (stopReason: string | null) => onEvent({ type: "done", stopReason })
   const source = agentSource()
   const project = useProjectStore.getState().project
@@ -172,7 +201,7 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, acc
   let stopReason: string | null = null
   try {
     await source.run(
-      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), ...(access && { access }), chat, project: projectId, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
+      { agent, ...(model && { model }), ...(effort && { effort }), ...(fast !== undefined && { fast }), ...(access && { access }), chat, ...(history?.length && { history }), project: projectId, content: messageContent(prompt, attachments), instructions: agentInstructions(project), tools },
       {
         signal,
         callTool,

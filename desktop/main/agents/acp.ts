@@ -322,7 +322,7 @@ function acpDriver(agent: AcpAgent): AgentDriver {
         // The protocol has no system prompt: a session's first message carries the instructions.
         const prompt: unknown[] = fresh ? [{ type: "text", text: `[Cherry Blossom's instructions for this chat, not the user's words]\n\n${run.request.instructions}\n\n[The user's message follows.]` }] : []
         let droppedImages = 0
-        for (const c of run.request.content) {
+        for (const c of run.prompt(fresh)) {
           if (c.type === "text") prompt.push({ type: "text", text: c.text })
           else if (caps.promptCapabilities?.image) prompt.push({ type: "image", mimeType: c.mediaType, data: c.base64 })
           else droppedImages++

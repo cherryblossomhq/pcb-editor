@@ -1,14 +1,15 @@
 import type { MeResponse } from "@cherryblossom/api-contract"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHAT_FILE_FORMAT, chatTitle, parseChat, serializeChat, TRIMMED_RESULT, UNFINISHED_RESULT, type ChatConversation } from "../src/ai/chatFile"
-import { connectAgents, useAgents, type AgentRequest } from "../src/ai/agents"
+import { chatHistory } from "../src/ai/agentRun"
+import { connectAgents, useAgents, type AgentInfo, type AgentRequest } from "../src/ai/agents"
 import { clearHistory } from "../src/ai/copilot"
 import { connectManagedAi, type ChatMessage } from "../src/ai/managedAi"
 import { OMITTED } from "../src/ai/vision/messages"
 import { createProject } from "../src/model/ops"
 import { useAccount } from "../src/store/accountStore"
 import { memoryChats, type ChatSource, type ChatWrite } from "../src/store/chats"
-import { activeEntries, chatSaves, CHECKPOINT_MS, useCopilot, type Entry } from "../src/store/copilotStore"
+import { activeEntries, chatSaves, CHECKPOINT_MS, takeSakuraHandover, useCopilot, type Entry } from "../src/store/copilotStore"
 import { connectProjectStorage, useProjectStore } from "../src/store/projectStore"
 import type { ProjectStorage } from "../src/store/storage"
 import { DEFAULT_SETTINGS } from "../src/store/settings"
@@ -506,5 +507,157 @@ describe("a chat with an agent of the user's own", () => {
     useCopilot.setState((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], agent: "goose" } } }))
     await store().openChat(projectId, chatId)
     expect(useUi.getState().settings.agent).toBe("sakura")
+  })
+
+  /** The user's agents, as the desktop app has them: Claude Code and OpenCode, with their chats kept apart from Sakura's. */
+  function withAgents(agentChats: ChatSource | undefined) {
+    const requests: AgentRequest[] = []
+    const agents: AgentInfo[] = [
+      { id: "claude-code", name: "Claude Code", status: "ready", models: [] },
+      { id: "opencode", name: "OpenCode", status: "ready", models: [] },
+    ]
+    connectAgents({
+      watch: (listener) => (listener(agents), () => {}),
+      refresh: () => {},
+      run: async (request, handlers) => {
+        requests.push(request)
+        handlers.onEvent({ type: "text", delta: `Done by ${request.agent}.` })
+      },
+      ...(agentChats && { chats: agentChats }),
+    })
+    // The panel follows both stores from here on.
+    unwatch()
+    unwatch = store().watchChats(projectId)
+    return requests
+  }
+
+  async function sendTo(agent: string, text: string) {
+    useUi.getState().updateSettings({ agent })
+    store().send(projectId, text)
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    await chatSaves()
+  }
+
+  it("is kept where the agents run, Sakura's with the project, and the panel lists both, newest first", async () => {
+    const agentChats = memoryChats()
+    withAgents(agentChats)
+    await vi.waitFor(() => expect(useAgents.getState().agents).toHaveLength(2))
+    await sendTo("claude-code", "add an LED")
+    const agentChat = store().active[projectId]
+    expect(await agentChats.load(projectId, agentChat)).toMatchObject({ agent: "claude-code" })
+    expect(await source.load(projectId, agentChat)).toBeNull()
+
+    // Sakura picked: her request starts a chat of hers, kept with the project.
+    replies.push("Hi.")
+    await sendTo("sakura", "say hi")
+    const sakuraChat = store().active[projectId]
+    expect(sakuraChat).not.toBe(agentChat)
+    expect(await source.load(projectId, sakuraChat)).not.toBeNull()
+    expect(await agentChats.load(projectId, sakuraChat)).toBeNull()
+    await vi.waitFor(() => expect(listed()).toEqual(["say hi", "add an LED"]))
+    expect(store().chats[projectId]!.map((c) => c.agent)).toEqual(["sakura", "claude-code"])
+
+    // Each opens from where it is kept, and goes from there.
+    reloadTab()
+    expect(await store().openChat(projectId, agentChat)).toBeNull()
+    expect(shown()).toEqual(["user: add an LED", "assistant: Done by claude-code."])
+    expect(useUi.getState().settings.agent).toBe("claude-code")
+    expect(await store().openChat(projectId, sakuraChat)).toBeNull()
+    expect(shown()).toEqual(["user: say hi", "assistant: Hi."])
+    await store().deleteChat(projectId, agentChat)
+    expect(await agentChats.load(projectId, agentChat)).toBeNull()
+    await vi.waitFor(() => expect(listed()).toEqual(["say hi"]))
+  })
+
+  it("goes on with another agent, which is told what it missed, and never mixes Sakura in", async () => {
+    const requests = withAgents(memoryChats())
+    await vi.waitFor(() => expect(useAgents.getState().agents).toHaveLength(2))
+    await sendTo("claude-code", "add an LED")
+    const chatId = store().active[projectId]
+    await sendTo("opencode", "make it blue")
+    expect(store().active[projectId]).toBe(chatId)
+    expect(requests.map((r) => [r.agent, r.chat, r.history])).toEqual([
+      ["claude-code", chatId, undefined],
+      ["opencode", chatId, ["User: add an LED\nAssistant: Done by claude-code."]],
+    ])
+    // Sakura can't carry an agent's chat on: hers is a new one, and back to an agent is a new one again.
+    replies.push("Hi.")
+    await sendTo("sakura", "say hi")
+    const sakuraChat = store().active[projectId]
+    expect(sakuraChat).not.toBe(chatId)
+    await sendTo("claude-code", "and a resistor")
+    expect(store().active[projectId]).not.toBe(sakuraChat)
+    expect(requests[2].history).toBeUndefined()
+    // Picking the other side shows a new chat at once; the same side keeps the chat shown.
+    const agentChat = store().active[projectId]
+    store().picked(projectId, "opencode")
+    expect(store().active[projectId]).toBe(agentChat)
+    store().picked(projectId, "sakura")
+    expect(store().active[projectId]).toBeUndefined()
+  })
+
+  it("is told as the panel recorded it: what was asked and attached, said back, done and refused", () => {
+    expect(
+      chatHistory([
+        { kind: "assistant", id: 1, text: "orphan" },
+        { kind: "user", id: 2, text: "add an LED", attachments: [{ name: "spec.pdf", kind: "pdf" }] },
+        { kind: "tool", id: 3, toolId: "t", label: "Added D1", status: "ok", changed: true },
+        { kind: "tool", id: 4, toolId: "u", label: "Routed", status: "error", changed: false },
+        { kind: "assistant", id: 5, text: "Done." },
+        { kind: "user", id: 6, text: "x".repeat(5_000) },
+        { kind: "error", id: 7, text: "The agent stopped." },
+      ]),
+    ).toEqual(["User: add an LED [attached: spec.pdf]\n- Added D1\n- Routed (failed)\nAssistant: Done.", `User: ${"x".repeat(4_000)}…\nError: The agent stopped.`])
+  })
+})
+
+describe("Sakura on a project kept where her chats aren't", () => {
+  let kept: Map<string, string>
+  let assign: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    kept = new Map()
+    assign = vi.fn()
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+    vi.stubGlobal("window", { location: { assign } })
+  })
+
+  it("moves the project to the account first, and asks her there, with the request that moved it", async () => {
+    const moved = createProject("chats, moved")
+    const moveToAccount = vi.fn(async () => ({ id: moved.id, address: `/cloud/p/${moved.id}` }))
+    connectProjectStorage({ moveToAccount } as unknown as ProjectStorage)
+    store().send(projectId, "add an LED")
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`/cloud/p/${moved.id}`))
+    expect(moveToAccount).toHaveBeenCalledWith(projectId, expect.objectContaining({ name: "chats", content: expect.any(String) }))
+    // Nothing was asked of Sakura here: the chat shows the move, and the request waits for the page there.
+    expect(sent).toEqual([])
+    expect(shown()).toEqual(["user: add an LED", "tool"])
+
+    // The project's page in the account: a new page, with nothing running.
+    reloadTab()
+    useCopilot.setState({ runningProject: null, runningChat: null, activity: null })
+    connectProjectStorage(null)
+    useProjectStore.getState().open(moved)
+    connectProjectStorage({ chats: source } as unknown as ProjectStorage)
+    unwatch()
+    unwatch = store().watchChats(moved.id)
+    replies.push("Added D1.")
+    expect(takeSakuraHandover(projectId)).toBe(false)
+    expect(takeSakuraHandover(moved.id)).toBe(true)
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    await chatSaves()
+    expect(sent[0].messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("add an LED") })
+    expect((store().chats[moved.id] ?? []).map((c) => c.title)).toEqual(["add an LED"])
+    // Once only.
+    expect(takeSakuraHandover(moved.id)).toBe(false)
+  })
+
+  it("says why when the move fails, and leaves the project where it was", async () => {
+    connectProjectStorage({ moveToAccount: async () => Promise.reject(new Error("You're offline.")) } as unknown as ProjectStorage)
+    store().send(projectId, "add an LED")
+    await vi.waitFor(() => expect(store().runningProject).toBeNull())
+    expect(assign).not.toHaveBeenCalled()
+    expect(kept.size).toBe(0)
+    const last = activeEntries(store(), projectId)!.at(-1)
+    expect(last).toMatchObject({ kind: "error", text: expect.stringContaining("You're offline.") })
   })
 })

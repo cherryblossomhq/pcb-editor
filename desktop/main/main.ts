@@ -2,12 +2,14 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import type { DatabaseSync } from "node:sqlite"
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, Notification, protocol, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron"
 import type { AgentAnswer, AgentRequest, AgentToolResult } from "../../src/ai/agents"
 import { CHANNELS, type ConnectInfo } from "../shared/api"
 import { Account, type SavedSession, type SessionStore } from "./account"
 import { AgentManager } from "./agents/manager"
 import { ChatStore } from "./chats"
+import { openState } from "./db"
 import { isApiRequest, proxyApi } from "./apiProxy"
 import { cloudFor, type Cloud } from "./cloud"
 import { kicadModels } from "./kicadModels"
@@ -93,6 +95,8 @@ async function saveSettings() {
 
 let settings: Settings
 let projects: ProjectFolder
+/** The app's own state on this computer (`db.ts`): the chats with the user's agents, and their sessions and folders. */
+let state: DatabaseSync
 let chats: ChatStore
 let tools: ToolRunner
 let agents: AgentManager
@@ -170,11 +174,12 @@ async function start() {
     projectChanged: (id) => broadcast(CHANNELS.changed, id),
   })
   projects.watch()
-  chats = new ChatStore(path.join(app.getPath("userData"), "chats"), { changed: (project) => broadcast(CHANNELS.chatsChanged, project) })
+  state = openState(path.join(app.getPath("userData"), "state.sqlite"))
+  chats = new ChatStore(state, { changed: (project) => broadcast(CHANNELS.chatsChanged, project) })
   tools = new ToolRunner(`${ORIGIN}/tools.html`, PRELOAD)
   // The app's hidden folder in the home folder, for what the user may want to reach outside it (the chats' folders the user's agents work in); inside the throwaway user data for the tests.
   const agentFolder = path.join(userDataFlag ? app.getPath("userData") : app.getPath("home"), ".cherryblossom", "chats")
-  agents = new AgentManager({ userData: app.getPath("userData"), folder: agentFolder, trash: (file) => shell.trashItem(file), appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
+  agents = new AgentManager({ userData: app.getPath("userData"), db: state, folder: agentFolder, trash: (file) => shell.trashItem(file), appVersion: app.getVersion(), stdioScript: agentStdioScript(), electron: process.execPath })
   agents.onChanged((list) => broadcast(CHANNELS.agentsChanged, list))
   handleIpc()
   guardNavigation()
@@ -217,6 +222,7 @@ app.on("will-quit", () => {
   projects?.close()
   tools?.close()
   agents?.close()
+  state?.close()
   telemetry?.close()
   account?.cancelSignIn()
   void mcp?.close()
@@ -410,11 +416,7 @@ function handleIpc() {
   handle(CHANNELS.create, (_e, record, dates) => projects.create(record, dates))
   handle(CHANNELS.push, (_e, id: string, batch) => projects.push(id, batch))
   handle(CHANNELS.replace, (_e, id: string, baseRevision: number, record) => projects.replace(id, baseRevision, record))
-  // A project deleted here takes its chats with it.
-  handle(CHANNELS.remove, async (_e, id: string) => {
-    await projects.remove(id)
-    await chats.removeProject(String(id))
-  })
+  handle(CHANNELS.remove, (_e, id: string) => projects.remove(id))
   handle(CHANNELS.since, (_e, id: string, after: number) => projects.since(id, after))
   handle(CHANNELS.chatsList, (_e, project: string) => chats.list(String(project)))
   handle(CHANNELS.chatsLoad, (_e, project: string, chat: string) => chats.load(String(project), String(chat)))
@@ -616,7 +618,16 @@ function handleAgents(handle: Handle, on: On) {
   handle(CHANNELS.agentFolder, (_e, chat: string) => agents.folderOf(String(chat)))
   on(CHANNELS.agentForget, (_e, chat: string, folder: unknown) => agents.forget(String(chat), { folder: folder === true }))
   handle(CHANNELS.agentProjectFolders, (_e, project: string) => agents.projectFolders(String(project)))
-  on(CHANNELS.agentForgetProject, (_e, project: string, folders: unknown) => agents.forgetProject(String(project), { folders: folders === true }))
+  // A project deleted, in either place: its chats with the agents go with it.
+  on(CHANNELS.agentForgetProject, (_e, project: string, folders: unknown) => {
+    agents.forgetProject(String(project), { folders: folders === true })
+    chats.removeProject(String(project))
+  })
+  // A project moved to the account: its chats with the agents follow it.
+  handle(CHANNELS.agentMoveProject, (_e, from: string, to: string) => {
+    chats.moveProject(String(from), String(to))
+    agents.moveProject(String(from), String(to))
+  })
 }
 
 /** The agents' stdio bridge, for an agent that only starts local MCP commands. */

@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import type { ChatSource } from "../store/chats"
 import type { JsonSchema } from "./toolKit"
 
 // Coding agents of the user's own (Claude Code, Codex, Gemini CLI, OpenCode...) as the mind behind
@@ -98,6 +99,11 @@ export interface AgentRequest {
   access?: AgentAccess
   /** The chat (`store/chats.ts`): the agent's own session for it carries on, so it remembers what was said. */
   chat: string
+  /**
+   * The chat's earlier requests, oldest first, each as the panel recorded it (`chatHistory`): what an agent that didn't
+   * see them is told before the message, a new session all of them, one behind the chat those since its last answer.
+   */
+  history?: string[]
   /** The project the chat is on: its chats are forgotten with it (`AgentSource.forgetProject`). */
   project: string
   /** The user's message, and what they attached. */
@@ -165,8 +171,15 @@ export interface AgentSource {
   forget?(chat: string, options?: { folder?: boolean }): void
   /** The folders of a project's chats that agents left something in. */
   projectFolders?(project: string): Promise<ChatFolder[]>
-  /** A project was deleted: each of its chats is forgotten as `forget` does, their folders going to the Trash when `folders`. */
+  /** A project was deleted: each of its chats is deleted and forgotten as `forget` does, their folders going to the Trash when `folders`. */
   forgetProject?(project: string, options?: { folders?: boolean }): void
+  /**
+   * The chats with these agents, kept where they run, on any project: Sakura's are kept with the project
+   * (`ProjectStorage.chats`). Absent, they are kept with Sakura's.
+   */
+  chats?: ChatSource
+  /** A project moved to another place under a new id (`ProjectStorage.moveToAccount`): its chats, their sessions and folders follow it. */
+  moveProject?(from: string, to: string): Promise<void>
 }
 
 /** The choice that is Sakura on Cherry Blossom's managed AI, beside the user's agents (`Settings.agent`). */
