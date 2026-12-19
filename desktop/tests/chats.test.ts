@@ -12,7 +12,10 @@ import type { DesktopChats } from "../shared/api"
 let root: string
 let file: string
 const changed: string[] = []
-const open = (db = openState(file)) => ({ db, chats: new ChatStore(db, { changed: (project) => changed.push(project) }) })
+// Windows won't delete a database that is still open, so every one a test opens is closed after it.
+const handles: DatabaseSync[] = []
+const track = (db: DatabaseSync) => (handles.push(db), db)
+const open = (db = track(openState(file))) => ({ db, chats: new ChatStore(db, { changed: (project) => changed.push(project) }) })
 
 const whole = (id: string, parts: string[], title = "add an LED", agent?: string): ChatWrite => ({
   id,
@@ -31,6 +34,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  for (const db of handles.splice(0)) if (db.isOpen) db.close()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -141,10 +145,10 @@ describe("the app's state database", () => {
     try {
       const { chats } = open()
       expect(chats.save("p1", whole("chat-1", ["head"])).ok).toBe(true)
-      expect(new DatabaseSync(file).prepare("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length + 1 })
+      expect(track(new DatabaseSync(file)).prepare("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length + 1 })
       const broken = path.join(root, "broken.sqlite")
       await writeFile(broken, "not a database")
-      expect(new ChatStore(openState(broken)).list("p1")).toEqual([])
+      expect(new ChatStore(track(openState(broken))).list("p1")).toEqual([])
       expect(error).toHaveBeenCalledTimes(2)
     } finally {
       error.mockRestore()
