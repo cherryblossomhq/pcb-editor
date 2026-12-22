@@ -162,9 +162,17 @@ async function openChecks(page: Page) {
   await expect(page.getByRole("complementary", { name: "Rule checks" })).toBeVisible()
 }
 
-/** The Export dialog, a button of the top bar's own, after Version history. */
-async function openExport(page: Page) {
+/** The Fabrication panel, which the top bar's Export opens. */
+async function openFabrication(page: Page) {
   await page.getByRole("banner").getByRole("button", { name: "Export", exact: true }).click()
+  const panel = page.getByRole("complementary", { name: "Fabrication" })
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+/** The Export dialog, every format with its options, on the one exported last: from the Fabrication panel's files. */
+async function openExport(page: Page) {
+  await (await openFabrication(page)).getByRole("button", { name: "Export options" }).click()
 }
 
 /**
@@ -783,6 +791,19 @@ test.describe("picking on the board", () => {
 })
 
 test.describe("exports to other tools", () => {
+  test("Export opens the Fabrication panel, which says what is left to review and downloads a file at a click", async ({ page, desktop }) => {
+    await openExample(page, /555 LED blinker/)
+    const panel = await openFabrication(page)
+    await expect(panel.getByTestId("fab-ready")).toHaveText(/to review$|^Ready to order$/)
+    // No order on PCBWay here (below): the other fabs come first.
+    await expect(panel.getByRole("button", { name: "Order on PCBWay" })).toHaveCount(0)
+    const bom = await download(desktop, () => panel.getByRole("button", { name: "Download Bill of materials" }).click())
+    expect(bom.name).toBe("555-led-blinker.bom.csv")
+    await expect(panel.getByTestId("fab-export-said")).toHaveText("Exported the bill of materials.")
+    // Pressed again, Export keeps the panel open.
+    await openFabrication(page)
+  })
+
   test("the export dialog downloads Circuit JSON that names the parts and says what stays behind", async ({ page, desktop }) => {
     await openExample(page, /555 LED blinker/)
     await openExport(page)
@@ -793,7 +814,7 @@ test.describe("exports to other tools", () => {
     const elements = JSON.parse(await readFile(saved.file, "utf8")) as { type: string; name?: string }[]
     expect(elements.some((e) => e.type === "source_component" && e.name === "U1")).toBe(true)
     expect(elements.some((e) => e.type === "pcb_board")).toBe(true)
-    await expect(page.getByRole("status")).toContainText("Exported Circuit JSON")
+    await expect(page.getByRole("status").filter({ hasText: "Exported Circuit JSON" })).toBeVisible()
   })
 
   test("the export dialog downloads a KiCad project as a zip, with its 3D models unless told not to", async ({ page, desktop }) => {
@@ -810,7 +831,7 @@ test.describe("exports to other tools", () => {
     await include.check()
     const saved = await download(desktop, () => dialog.getByRole("button", { name: "Download KiCad project" }).click(), 60_000)
     expect(saved.name).toMatch(/\.kicad\.zip$/)
-    await expect(page.getByRole("status")).toContainText("Exported a KiCad project")
+    await expect(page.getByRole("status").filter({ hasText: "Exported a KiCad project" })).toBeVisible()
     // The dialog opens on the format exported last, and the arrow keys move through the formats.
     await openExport(page)
     await expect(dialog.getByRole("option", { name: /KiCad project/ })).toHaveAttribute("aria-selected", "true")
