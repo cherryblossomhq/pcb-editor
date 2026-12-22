@@ -13,7 +13,7 @@ import { testSimEngine } from "./simEngine"
 
 // A part picked from the parts index with the SPICE model its source stores (`GET /api/v1/parts/index/{id}`'s `spice`): the
 // model goes into the part's own simulation fields, as a maker's model pasted in the panel does, and is read by the same check
-// at every run. What the server cuts and serves is `packages/parts-db/tests/spice.test.ts`.
+// at every run. What the server cuts and serves is the hosted app's to test.
 
 /**
  * KiCad 10.0.7's `Simulation_SPICE.sp` cut to `kicad_builtin_opamp_dual` as the parts database serves it: the dual op-amp and
