@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bomCsv } from "../src/export/bom"
 import { createProject } from "../src/model/ops"
 import type { Project } from "../src/model/types"
-import { ExportDialogHost } from "../src/panels/ExportDialog"
-import { clearExportSaid } from "../src/panels/exportFiles"
+import { ExportDialogHost, FORMATS } from "../src/panels/ExportDialog"
 import { connectionsNeeded, partNumbers } from "../src/panels/fabReadiness"
 import { FabricationPanel } from "../src/panels/FabricationPanel"
 import { getConnectivity } from "../src/store/analysis"
@@ -61,7 +60,6 @@ beforeEach(() => {
   uiApi().setExportOpen(false)
   dockApi().resetLayouts()
   useUi.setState({ folded: {}, flashSection: null, checksOpen: false })
-  clearExportSaid()
   saved = []
   let last: Blob
   URL.createObjectURL = (b) => ((last = b as Blob), "blob:x")
@@ -185,26 +183,32 @@ describe("ordering", () => {
 })
 
 describe("the files", () => {
-  it("downloads the file the dialog does, and says so", async () => {
+  it("open the Export dialog, each on its own format, and download nothing themselves", () => {
     show(built("esp32-robot"))
-    act(() => button("Download Bill of materials")!.click())
-    await until(() => said("fab-export-said") === "Exported the bill of materials.")
-    expect(saved.map((s) => s.name)).toEqual([expect.stringMatching(/bom\.csv$/)])
-    expect(await text(saved[0].blob)).toBe(bomCsv(projectApi().project!))
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-section="fab-files"] button[data-format]')]
+    expect(rows.map((r) => r.dataset.format)).toEqual(FORMATS.map((f) => f.id))
+    for (const { id } of FORMATS) {
+      act(() => uiApi().setExportOpen(false))
+      act(() => rows.find((r) => r.dataset.format === id)!.click())
+      expect(uiApi().exportOpen, id).toBe(true)
+      expect(uiApi().settings.exportFormat).toBe(id)
+    }
+    expect(saved).toEqual([])
   })
 
-  it("leaves the dialog's export to the dialog's own line under Export", async () => {
+  it("are downloaded from the dialog, which opens on the file asked for and says under Export that it was exported", async () => {
     show(built("esp32-robot"))
-    act(() => uiApi().updateSettings({ exportFormat: "bom" }))
+    act(() => button("Export Bill of materials")!.click())
     const bar = document.createElement("div")
     document.body.append(bar)
     const barRoot = createRoot(bar)
     act(() => barRoot.render(<ExportDialogHost open onClose={() => {}} />))
     try {
-      act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Download Bill of materials"]')!.click())
+      expect(bar.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("data-format")).toBe("bom")
+      act(() => bar.querySelector<HTMLButtonElement>('button[aria-label="Download Bill of materials"]')!.click())
       await until(() => bar.querySelector('[role="status"].absolute')?.textContent === "Exported the bill of materials.")
-      expect(saved).toHaveLength(1)
-      expect(said("fab-export-said")).toBe("")
+      expect(saved.map((s) => s.name)).toEqual([expect.stringMatching(/bom\.csv$/)])
+      expect(await text(saved[0].blob)).toBe(bomCsv(projectApi().project!))
     } finally {
       act(() => barRoot.unmount())
       bar.remove()
@@ -215,7 +219,7 @@ describe("the files", () => {
     show(built("esp32-robot"))
     act(() => useProjectStore.setState({ role: "viewer" }))
     try {
-      expect(button("Download Pick and place")!.disabled).toBe(false)
+      expect(button("Export Pick and place")!.disabled).toBe(false)
       expect(host.querySelector<HTMLFieldSetElement>('[data-section="fab-board"] fieldset')!.disabled).toBe(true)
       expect(host.querySelector<HTMLFieldSetElement>('[data-section="fab-files"] fieldset')!.disabled).toBe(false)
     } finally {

@@ -2,22 +2,23 @@ import { AlertTriangle, Box, Braces, CheckCircle2, CircuitBoard, ClipboardList, 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { isTyping } from "../ui/keys"
 import { pagesPastEdge } from "../export/schematicPages"
-import { placedParts } from "../export/placedModels"
+import { placedParts, type ModelProgress } from "../export/placedModels"
 import { componentModel } from "../model/models3d"
 import { sheetUses } from "../model/sheets"
+import { ensureTextFont } from "../model/textFont"
 import { useFillTick } from "../store/analysis"
-import { useProjectStore } from "../store/projectStore"
+import { projectApi, useProjectStore } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
 import { useUi } from "../store/uiStore"
 import { Button } from "../ui/controls"
-import { cancelExport, clearExportSaid, listRefs, placedProject, plural, runExport, useExportRun } from "./exportFiles"
+import { exportFormat, listRefs, placedProject, plural } from "./exportFiles"
 import { FabOrders } from "./FabOrders"
 import { boardReadiness, unplacedParts } from "./fabReadiness"
 
 // The Export dialog: every file the editor makes, in one place, each with what is in it, what it needs from the board, and the
 // options it has (the KiCad and Altium projects' 3D models). It was a menu of eight rows until the exports began to have options.
 // What each export writes is `src/export`, and `exportFiles.ts` makes and downloads it; this only asks for it, and remembers the format and the
-// options for the browser. In the workstation layout the Fabrication panel (`FabricationPanel.tsx`) is the short way to the same files.
+// options for the browser. In the workstation layout each file of the Fabrication panel (`FabricationPanel.tsx`) opens it on that file.
 
 type Group = "Manufacturing" | "Documents" | "Other tools" | "Mechanical" | "Project"
 
@@ -185,8 +186,6 @@ export function ExportDialogHost({ open, onClose }: { open: boolean; onClose: ()
           onClose={onClose}
           onDone={(text) => {
             onClose()
-            // Said here, under Export, and not again in the Fabrication panel, which says its own.
-            clearExportSaid()
             setNotice(text)
           }}
         />
@@ -206,17 +205,16 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const [format, setFormat] = useState<ExportFormat>(settings.exportFormat)
   const models = settings.exportModels
   const setModels = (patch: Partial<ExportModelSettings>) => updateSettings({ exportModels: { ...models, ...patch } })
-  const busy = useExportRun((s) => s.running !== null)
-  const progress = useExportRun((s) => s.progress)
-  const failure = useExportRun((s) => (s.said?.failed ? s.said.text : null))
-  // The export being made is this dialog's: closing it stops that one, not one the Fabrication panel is making.
-  const mine = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<string | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const abort = useRef<AbortController | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const info = formatOf(format)
 
   const close = () => {
-    if (mine.current) cancelExport()
+    abort.current?.abort()
     onClose()
   }
   const latestClose = useRef(close)
@@ -239,13 +237,12 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   }, [])
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
-    clearExportSaid()
   }, [])
 
   const pick = (id: ExportFormat) => {
     if (busy) return
     setFormat(id)
-    clearExportSaid()
+    setFailure(null)
   }
 
   const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -262,19 +259,35 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
     }
   }
 
+  const onProgress = ({ done, total }: ModelProgress) => setProgress(total > 0 && done < total ? `Reading 3D models: ${done} of ${total}` : null)
   const assemblyBom = settings.assemblyBomNumbers
 
   async function run() {
-    if (busy) return
-    mine.current = true
-    const done = await runExport(format)
-    mine.current = false
-    if (done) onDone(done)
+    if (busy || !projectApi().project) return
+    const controller = new AbortController()
+    abort.current = controller
+    const signal = controller.signal
+    setBusy(true)
+    setFailure(null)
+    setProgress(null)
+    updateSettings({ exportFormat: format })
+    try {
+      // KiCad text is laid out with KiCad's font, which is fetched when a project with such text opens; an export waits for it.
+      await ensureTextFont(projectApi().project!)
+      const done = await exportFormat(format, models, { onProgress, onStatus: setProgress, signal, assemblyBom })
+      if (!signal.aborted) onDone(done)
+    } catch (e) {
+      if (!signal.aborted) setFailure(`The export failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      if (abort.current === controller) abort.current = null
+      setBusy(false)
+      setProgress(null)
+    }
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[10vh]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close()
       }}
@@ -285,8 +298,11 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
         aria-modal="true"
         aria-labelledby="export-title"
         onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
-        className="flex w-full max-w-[760px] animate-pop-in flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-dialog">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+        // One height whatever the format, never past the screen: the formats and the one chosen scroll, each on its own, and the title and the
+        // buttons stay. Narrow, where the one is under the other, they scroll together.
+        className="flex h-[min(764px,100%)] w-full max-w-[760px] animate-pop-in flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-dialog"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
           <h2 id="export-title" className="text-[15px] font-[600] text-ink">
             Export
           </h2>
@@ -294,8 +310,8 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
             <X size={15} />
           </button>
         </div>
-        <div className="flex min-h-[400px] flex-col sm:flex-row">
-          <div ref={list} role="listbox" aria-label="Formats" onKeyDown={onListKey} className="shrink-0 border-b border-line bg-chrome p-2 sm:w-[256px] sm:border-b-0 sm:border-r">
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto sm:flex sm:overflow-hidden">
+          <div ref={list} role="listbox" aria-label="Formats" onKeyDown={onListKey} className="scroll-thin shrink-0 border-b border-line bg-chrome p-2 sm:w-[256px] sm:overflow-y-auto sm:border-b-0 sm:border-r">
             {GROUPS.map((g) => (
               <div key={g} role="group" aria-label={g} className="mb-1.5 last:mb-0">
                 <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-[600] uppercase tracking-[0.04em] text-ink-3">{g}</div>
@@ -324,13 +340,16 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
               </div>
             ))}
           </div>
-          <div className="flex min-w-0 flex-1 flex-col p-5">
+          {/* Keyed, so another format is read from its top. */}
+          <div key={format} data-testid="export-format" className="scroll-thin min-w-0 flex-1 p-5 sm:overflow-y-auto">
             <div className="flex items-center gap-2 text-[15px] font-[600] text-ink">
               <span className="text-ink-2">{info.icon}</span>
               {info.title}
               {info.beta && <Beta />}
             </div>
             <p className="mt-1.5 text-[13px] leading-[1.5] text-ink-2">{info.detail}</p>
+            {/* First, where it shows without scrolling. */}
+            <BoardStatus format={format} models={models} />
             <h3 className="mt-4 text-[11px] font-[600] uppercase tracking-[0.04em] text-ink-3">What's in it</h3>
             <ul className="mt-1.5 space-y-1 text-[12.5px] text-ink">
               {info.contents.map((c) => (
@@ -353,10 +372,9 @@ export function ExportDialog({ onClose, onDone }: { onClose: () => void; onDone:
               </fieldset>
             )}
             {format === "fabrication" && <FabOrders placed={placedProject} disabled={busy} />}
-            <BoardStatus format={format} models={models} />
           </div>
         </div>
-        <div className="flex items-center gap-3 border-t border-line px-5 py-3">
+        <div className="flex shrink-0 items-center gap-3 border-t border-line px-5 py-3">
           <div role={failure ? "alert" : undefined} aria-live="polite" className={`min-w-0 flex-1 truncate text-[12.5px] ${failure ? "text-danger" : "text-ink-2"}`} title={failure ?? undefined}>
             {failure ?? progress ?? (busy ? "Writing the files…" : "")}
           </div>
@@ -461,7 +479,7 @@ function BoardStatus({ format, models }: { format: ExportFormat; models: ExportM
   }, [project, format, models.kicad, models.altium, fillTick])
   if (!lines.length) return null
   return (
-    <div className="mt-auto space-y-1.5 pt-4">
+    <div className="mt-3 space-y-1.5">
       {lines.map((l) => (
         <div key={l.text} className={`flex gap-2 rounded-[7px] px-2.5 py-1.5 text-[12.5px] leading-[1.45] ${l.tone === "warn" ? "bg-warn/10 text-ink" : "bg-chrome text-ink-2"}`}>
           {l.tone === "warn" ? <AlertTriangle size={14} className="mt-[2px] shrink-0 text-warn" /> : l.tone === "wait" ? <Loader2 size={14} className="mt-[2px] shrink-0 animate-spin text-ink-3" /> : <CheckCircle2 size={14} className="mt-[2px] shrink-0 text-ok" />}

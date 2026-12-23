@@ -117,11 +117,6 @@ function goToComponent(c: ComponentInstance) {
   else revealComponent(c)
 }
 
-function openExport(format: ExportFormat) {
-  uiApi().updateSettings({ exportFormat: format })
-  uiApi().setExportOpen(true)
-}
-
 /** The output rows, in the order the Export dialog lists them, each with the icon of what it makes. */
 const OUTPUT_ICON: Partial<Record<ExportFormat, ReactNode>> = {
   fabrication: <Package size={13} />,
@@ -313,7 +308,7 @@ export function ProjectPanel() {
         {!q && (
           <Section id="outputs" icon={<Package size={13} />} title="Outputs">
             {FORMATS.filter((f) => f.id !== "circuit-json").map((f) => (
-              <Row key={f.id} icon={OUTPUT_ICON[f.id] ?? <FileText size={12} />} label={f.title} title={f.short} current={f.id === "fabrication" && fabShown} onClick={() => (f.id === "fabrication" ? uiApi().openPanel("fab") : openExport(f.id))} />
+              <Row key={f.id} icon={OUTPUT_ICON[f.id] ?? <FileText size={12} />} label={f.title} title={f.short} current={f.id === "fabrication" && fabShown} onClick={() => (f.id === "fabrication" ? uiApi().openPanel("fab") : uiApi().openExport(f.id))} />
             ))}
           </Section>
         )}

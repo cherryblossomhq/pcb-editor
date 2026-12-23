@@ -5,7 +5,7 @@ import { composeOrientation } from "../model/ops"
 import type { CopperLayer, DimensionKind, DrawingStyle, DrawingText, Mirror, Rotation } from "../model/types"
 import { dockApi as classicDockApi, DOCK_TABS as CLASSIC_TABS, hasTab as classicHasTab, isShown as classicIsShown, useDock as useClassicDock, type DockNode, type DockTab as ClassicTab } from "./classicDock"
 import { defaultLayout, dockApi, DOCK_TABS, hasTab, isShown, useDock, type DockLayout, type DockTab } from "./dock"
-import { loadSettings, OTHER_LAYERS, saveSettings, type LeftPanel, type Settings, type ToolPanelName } from "./settings"
+import { loadSettings, OTHER_LAYERS, saveSettings, type ExportFormat, type LeftPanel, type Settings, type ToolPanelName } from "./settings"
 
 export type View = "schematic" | "pcb" | "3d"
 /** The schematic's tools: editing, then the block tool, then the drawing tools. */
@@ -156,7 +156,7 @@ interface UiState {
   paletteOpen: boolean
   /** Find on the board (`editor/pcb/FindBox.tsx`): ⌘F on the PCB. */
   findOpen: boolean
-  /** The Export dialog, from the top bar's Export or the command palette. */
+  /** The Export dialog, on the format chosen last (`openExport` opens it on one). */
   exportOpen: boolean
   /** The use of a sheet whose tab is being renamed (a new sheet's starts so), or null. */
   renamingSheet: string | null
@@ -229,6 +229,8 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void
   setFindOpen: (open: boolean) => void
   setExportOpen: (open: boolean) => void
+  /** Open the Export dialog on one of its formats. */
+  openExport: (format: ExportFormat) => void
   setRenamingSheet: (path: string | null) => void
   setCursor: (c: { x: number; y: number } | null) => void
   focus: (view: View, x: number, y: number, box?: Box, fit?: boolean) => void
@@ -351,8 +353,7 @@ export const useUi = create<UiState>((set, get) => ({
   openPanel: (p) => {
     if (!isWorkstation()) {
       if (p !== "fab") return isClassicTab(p) ? classicDockApi().reveal(p) : get().openProjectPage(p)
-      get().updateSettings({ exportFormat: "fabrication" })
-      return get().setExportOpen(true)
+      return get().openExport("fabrication")
     }
     if (p === "checks") return get().setChecksOpen(true)
     if (p === "parts") {
@@ -406,6 +407,10 @@ export const useUi = create<UiState>((set, get) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setFindOpen: (findOpen) => set({ findOpen }),
   setExportOpen: (exportOpen) => set({ exportOpen }),
+  openExport: (exportFormat) => {
+    get().updateSettings({ exportFormat })
+    set({ exportOpen: true })
+  },
   setRenamingSheet: (renamingSheet) => set({ renamingSheet }),
   setCursor: (cursor) => set({ cursor }),
   focus: (view, x, y, box, fit) =>

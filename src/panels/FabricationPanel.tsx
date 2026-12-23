@@ -1,4 +1,4 @@
-import { Box, Braces, CircleAlert, CircleCheck, CircuitBoard, Crosshair, Download, ExternalLink, FileJson, FileText, Loader2, Package, SlidersHorizontal, Table2, TriangleAlert } from "lucide-react"
+import { Box, Braces, ChevronRight, CircleAlert, CircleCheck, CircuitBoard, Crosshair, Download, ExternalLink, FileJson, FileText, Loader2, Package, Table2, TriangleAlert } from "lucide-react"
 import { useMemo, type ReactNode } from "react"
 import { revealComponent } from "../editor/schematic/sheetActions"
 import { oshParkQuote, pricedAs, quoteBoard } from "../export/fabQuote"
@@ -14,13 +14,12 @@ import { fabQuoteSource, type FabQuoteSource } from "../store/fabQuotes"
 import { useProjectStore } from "../store/projectStore"
 import type { ExportFormat } from "../store/settings"
 import { uiApi } from "../store/uiStore"
-import { IconButton } from "../ui/controls"
 import { ReadOnly, Row, Section, useLengthUnit } from "../ui/form"
 import { Select } from "../ui/select"
 import { CopperWeightField, FinishSelect, ThicknessSelect } from "./boardFields"
 import { checksOf, checkTotals } from "./ChecksPanel"
 import { FORMATS } from "./ExportDialog"
-import { cancelExport, listRefs, placedProject, plural, runExport, useExportRun } from "./exportFiles"
+import { listRefs, placedProject, plural } from "./exportFiles"
 import { boardReadiness, connectionsNeeded, partNumbers, unplacedParts } from "./fabReadiness"
 import { OSH_PARK_HINT, QUANTITIES, SendingWords, shippingDays, usd, usePcbwayQuote, useSendBoard } from "./FabOrders"
 import { lcscWords, savedWords, useJlcpcbFiles } from "./JlcpcbFiles"
@@ -28,9 +27,8 @@ import { revealOnBoard } from "./ProjectPanel"
 
 /**
  * The Fabrication tab of the right panel: from the board to a fab without a dialog. Whether it is ready, the order on PCBWay at its live price,
- * every file a click away, the other fabs, and what the board is made of beside the price that moves with it. It says and makes what the Export
- * dialog does, on the same code (`fabReadiness.ts`, `FabOrders.tsx`, `JlcpcbFiles.tsx`, `exportFiles.ts`); the dialog keeps what each file holds
- * and the options of the few that have some.
+ * the other fabs, and what the board is made of beside the price that moves with it, on the Export dialog's own code (`fabReadiness.ts`,
+ * `FabOrders.tsx`, `JlcpcbFiles.tsx`). Its files open that dialog, each on its own format, where it is described, set up and downloaded.
  */
 export function FabricationPanel() {
   const live = useProjectStore((s) => s.project)
@@ -319,54 +317,29 @@ const FILE_ICON: Record<ExportFormat, ReactNode> = {
   project: <FileJson size={14} />,
 }
 
+/** Every file, each a way into the Export dialog on it: what it holds, its options and the download are there. */
 function Files() {
-  const { running, progress, said } = useExportRun()
   return (
-    <Section
-      title="Export"
-      id="fab-files"
-      action={
-        <IconButton
-          label="Export options"
-          hint="What each file holds, 3D models in the KiCad and Altium projects, and the assembly drawing's labels"
-          className="-my-1 !h-7 !w-7"
-          onClick={() => uiApi().setExportOpen(true)}
-        >
-          <SlidersHorizontal size={14} />
-        </IconButton>
-      }
-    >
+    <Section title="Export" id="fab-files">
       <div className="grid grid-cols-1 gap-x-5 @[20rem]:grid-cols-2">
         {FORMATS.map((f) => (
           <button
             key={f.id}
             type="button"
             data-format={f.id}
-            aria-label={`Download ${f.title}`}
+            aria-label={`Export ${f.title}`}
+            aria-haspopup="dialog"
             title={f.short}
-            disabled={running !== null}
-            onClick={() => void runExport(f.id)}
+            onClick={() => uiApi().openExport(f.id)}
             // The files a fab takes come first, on a line of their own.
             className={`${ACTION} ${f.id === "fabrication" ? "font-medium @[20rem]:col-span-2" : ""}`}
           >
             <span className="shrink-0 text-ink-2">{FILE_ICON[f.id]}</span>
             <span className="min-w-0 flex-1 truncate">{f.brief}</span>
             <span className="shrink-0 text-[11px] text-ink-3">{f.ext}</span>
-            {running === f.id ? <Loader2 size={13} className="shrink-0 animate-spin text-ink-2" /> : <Download size={13} className="shrink-0 text-ink-2" />}
+            <ChevronRight size={13} className="shrink-0 text-ink-3" />
           </button>
         ))}
-      </div>
-      <div role={said?.failed ? "alert" : "status"} className="text-[12px] leading-[1.45] text-ink-2 empty:hidden" data-testid="fab-export-said">
-        {running ? (
-          <span className="flex items-baseline justify-between gap-3">
-            {progress ?? "Writing the files…"}
-            <button type="button" onClick={cancelExport} className={LINK}>
-              Cancel
-            </button>
-          </span>
-        ) : said ? (
-          <span className={said.failed ? "text-danger" : ""}>{said.text}</span>
-        ) : null}
       </div>
     </Section>
   )

@@ -81,10 +81,7 @@ export function menuRows(menu: MenuName, ctx: CommandContext, host: MenuHost): R
     const exportTo = (f: ExportFormat, title: string): Row => ({
       kind: "item",
       label: `${title}…`,
-      run: () => {
-        ui.updateSettings({ exportFormat: f })
-        ui.setExportOpen(true)
-      },
+      run: () => ui.openExport(f),
     })
     return tidy([
       head("Export"),

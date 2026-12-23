@@ -1,4 +1,3 @@
-import { create } from "zustand"
 import { buildFabricationZip, downloadBlob, downloadProjectFile, downloadText, fabricationAssembly, projectFileName } from "../export/bundle"
 import { circuitJsonFile } from "../export/circuitJson"
 import { outlineWarning } from "../export/outlineGuard"
@@ -10,15 +9,13 @@ import { naturalCompare } from "../lib/natural"
 import { autoPlacePcb } from "../model/ops"
 import { onBoard } from "../model/partFlags"
 import { resolvedComponents } from "../model/ruleAreas"
-import { ensureTextFont } from "../model/textFont"
 import type { Project } from "../model/types"
 import { getPcbAnalysis } from "../store/analysis"
 import { projectApi } from "../store/projectStore"
 import type { ExportFormat, ExportModelSettings } from "../store/settings"
-import { uiApi } from "../store/uiStore"
 
-// Making and downloading the files: the one way to them for the Export dialog (`ExportDialog.tsx`) and the Fabrication panel
-// (`FabricationPanel.tsx`), so a file is the same whichever it was asked from. What each export writes is `src/export`.
+// Making and downloading the files the Export dialog lists (`ExportDialog.tsx`), and the words and the placed project it shares with the
+// Fabrication panel (`FabricationPanel.tsx`). What each export writes is `src/export`.
 
 /**
  * Exports need every part on the board; place stragglers first so nothing lands at the origin. A
@@ -42,72 +39,11 @@ export function listRefs(refs: string[], most = 6): string {
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-interface ExportRun {
-  /** The format being made, or null. */
-  running: ExportFormat | null
-  /** What it is at ("Reading 3D models: 3 of 40"), when it says. */
-  progress: string | null
-  /** The last one's outcome: the line said after it, or why it failed. */
-  said: { format: ExportFormat; text: string; failed: boolean } | null
-}
-
-/**
- * The export being made, one at a time wherever it was asked for (the Export dialog, the Fabrication panel). Kept outside both: the panel is
- * drawn again on each change of tab or view, and an export that takes a while (a STEP of a big board) goes on meanwhile.
- */
-export const useExportRun = create<ExportRun>(() => ({ running: null, progress: null, said: null }))
-
-let controller: AbortController | null = null
-
-/** Stop the export being made; nothing is downloaded or said. */
-export function cancelExport() {
-  controller?.abort()
-  controller = null
-  useExportRun.setState({ running: null, progress: null })
-}
-
-/** Forget what the last export said. */
-export const clearExportSaid = () => useExportRun.setState({ said: null })
-
-/** Make and download one export of the open project with the options kept in the settings: the line said after it, or null when it failed, was stopped or another is being made. */
-export async function runExport(format: ExportFormat): Promise<string | null> {
-  if (useExportRun.getState().running || !projectApi().project) return null
-  const mine = new AbortController()
-  controller = mine
-  const { signal } = mine
-  const progress = (text: string | null) => !signal.aborted && useExportRun.setState({ progress: text })
-  useExportRun.setState({ running: format, progress: null, said: null })
-  const { updateSettings, settings } = uiApi()
-  updateSettings({ exportFormat: format })
-  try {
-    // KiCad text is laid out with KiCad's font, which is fetched when a project with such text opens; an export waits for it.
-    await ensureTextFont(projectApi().project!)
-    const text = await exportFormat(format, settings.exportModels, {
-      onProgress: ({ done, total }) => progress(total > 0 && done < total ? `Reading 3D models: ${done} of ${total}` : null),
-      onStatus: progress,
-      signal,
-      assemblyBom: settings.assemblyBomNumbers,
-    })
-    if (signal.aborted) return null
-    useExportRun.setState({ said: { format, text, failed: false } })
-    return text
-  } catch (e) {
-    if (!signal.aborted) useExportRun.setState({ said: { format, text: `The export failed: ${e instanceof Error ? e.message : String(e)}`, failed: true } })
-    return null
-  } finally {
-    // One stopped has left the state to whatever came after it.
-    if (controller === mine) {
-      controller = null
-      useExportRun.setState({ running: null, progress: null })
-    }
-  }
-}
-
 /** The PDF faces, fetched with the font module when a PDF is first made. */
 const pdfFace = async (face: PdfFace) => (await import("../export/pdfFonts")).fetchPdfFace(face)
 
 /** Make and download one export of the open project; resolves to the line said after it. */
-async function exportFormat(
+export async function exportFormat(
   format: ExportFormat,
   models: ExportModelSettings,
   o: { onProgress: (p: ModelProgress) => void; onStatus: (text: string | null) => void; signal: AbortSignal; assemblyBom: boolean },
