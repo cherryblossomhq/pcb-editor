@@ -1,5 +1,5 @@
 import { Box, Braces, ChevronRight, CircleAlert, CircleCheck, CircuitBoard, Crosshair, Download, ExternalLink, FileJson, FileText, Loader2, Package, Table2, TriangleAlert } from "lucide-react"
-import { useMemo, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { revealComponent } from "../editor/schematic/sheetActions"
 import { oshParkQuote, pricedAs, quoteBoard } from "../export/fabQuote"
 import { sendToOshPark } from "../export/oshPark"
@@ -13,7 +13,7 @@ import { getConnectivity, getErc, useFillTick } from "../store/analysis"
 import { fabQuoteSource, type FabQuoteSource } from "../store/fabQuotes"
 import { useProjectStore } from "../store/projectStore"
 import type { ExportFormat } from "../store/settings"
-import { uiApi } from "../store/uiStore"
+import { uiApi, useUi } from "../store/uiStore"
 import { ReadOnly, Row, Section, useLengthUnit } from "../ui/form"
 import { Select } from "../ui/select"
 import { CopperWeightField, FinishSelect, ThicknessSelect } from "./boardFields"
@@ -77,7 +77,35 @@ function showParts(parts: ComponentInstance[]) {
   else revealOnBoard(parts, parts.map((c) => `c:${c.id}`))
 }
 
-function Readiness({ project }: { project: Project }) {
+/** How long after the last edit on the schematic readiness is worked out again, as the checks' counts are (`CheckCounter`). */
+const SETTLE_MS = 300
+
+/**
+ * The project readiness reads. On the PCB and in 3D the view's own analysis of it is reused. On the schematic nothing else analyses the board,
+ * and analysing it on the page's thread took 0.1 s an edit on a board of a hundred parts: there it is the project once edits settle, on idle time.
+ */
+function useSettled(project: Project): Project {
+  const schematic = useUi((s) => s.view === "schematic")
+  const [settled, setSettled] = useState(project)
+  useEffect(() => {
+    if (settled === project) return
+    if (!schematic) return setSettled(project)
+    let idle = 0
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(() => setSettled(project), { timeout: 1000 })
+      else setSettled(project)
+    }, SETTLE_MS)
+    return () => {
+      window.clearTimeout(timer)
+      if (idle && typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idle)
+    }
+  }, [schematic, project, settled])
+  // Another project is never shown with the last one's readiness.
+  return schematic && settled.id === project.id ? settled : project
+}
+
+function Readiness({ project: live }: { project: Project }) {
+  const project = useSettled(live)
   // A refill done off the page's thread changes the tick, and the checks are asked again.
   const tick = useFillTick((s) => s.tick)
   const { checks, warning } = useMemo(() => {

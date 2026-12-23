@@ -139,6 +139,17 @@ describe("readiness", () => {
     expect(uiApi().selection).toHaveLength(partNumbers(p).missing.length)
   })
 
+  it("analyses the board once edits settle on the schematic, where no view analyses it, and at each edit on the PCB, whose view has", async () => {
+    show(built("esp32-robot"))
+    const routed = check("Unrouted")!.textContent
+    act(() => projectApi().commit((p) => ({ ...p, traces: [] })))
+    expect(check("Unrouted")!.textContent).toBe(routed)
+    await until(() => check("Unrouted")!.textContent !== routed)
+    act(() => uiApi().setView("pcb"))
+    act(() => projectApi().undo())
+    expect(check("Unrouted")!.textContent).toBe(routed)
+  })
+
   it("counts an LCSC number as a part number, as well as a manufacturer's", () => {
     const p = structuredClone(built("esp32-robot"))
     const before = partNumbers(p).missing
