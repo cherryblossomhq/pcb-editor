@@ -111,7 +111,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        # Intel: GitHub's arm64 macOS runners were out of capacity for v0.8.2 (three attempts, none started). One Mac builds both
+        # architectures, and nothing in the app is native.
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
