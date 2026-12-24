@@ -54,6 +54,16 @@ describe("folding a turn's tools", () => {
     expect(shape(chatRows([user("x"), tool("look"), tool("connect"), error], false))).toEqual(["user", "steps(tt)", "error"])
   })
 
+  it("says how long the turn took on its first folded line, and that the user stopped it", () => {
+    const sent = (took?: number, stopped?: boolean): Entry => ({ kind: "user", id: ++id, text: "x", ...(took && { took }), ...(stopped && { stopped }) })
+    const plan: Entry = { kind: "plan", id: ++id, plan: { blocks: [], left: [] } as never, status: "pending" }
+    const summaries = (entries: Entry[]) => chatRows(entries, false).flatMap((r) => (r.kind === "steps" ? [stepsSummary(r.entries, r.took, r.stopped)] : []))
+    expect(summaries([sent(65_400), tool("look"), tool("connect"), say("Done.")])).toEqual(["Worked for 1m 5s · 2 tools"])
+    expect(summaries([sent(12_000, true), tool("look"), tool("connect")])).toEqual(["You stopped after 12s · 2 tools"])
+    expect(summaries([sent(12_000), tool("look"), tool("connect"), plan, tool("look"), tool("connect")])).toEqual(["Worked for 12s · 2 tools", "2 tools"])
+    expect(summaries([sent(12_000), say("Hi"), sent(), tool("look"), tool("connect")])).toEqual(["2 tools"])
+  })
+
   it("says what it holds, and the kinds of work in the order first done", () => {
     const steps = [say("Looking."), tool("look"), tool("add_component"), tool("update_component"), tool("connect"), tool(undefined)]
     expect(stepsSummary(steps)).toBe("5 tools, 1 message")

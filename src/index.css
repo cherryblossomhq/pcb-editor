@@ -183,6 +183,76 @@
   animation: fade-in 200ms ease-out 350ms backwards;
 }
 
+/*
+  The light over the line that says what Sakura is doing now (panels/LiveActivity.tsx), from T3 Code
+  (https://github.com/pingdotgg/t3code, Copyright (c) 2026 T3 Tools Inc., MIT License). The line is drawn twice: quiet, and
+  over it bright behind a soft window. The window moves across and what is behind it moves back as far, so the bright words
+  stay on the quiet ones. Transforms alone, in steps, so it costs the page's thread and a big board's canvas nothing.
+*/
+.live-sweep {
+  --live-sweep-width: 4.5rem;
+  position: absolute;
+  inset-block: 0;
+  left: calc(-1 * var(--live-sweep-width));
+  width: calc(100% + 2 * var(--live-sweep-width));
+  pointer-events: none;
+  user-select: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 12%) 0.675rem,
+    rgb(0 0 0 / 55%) 1.575rem,
+    black 2.25rem,
+    rgb(0 0 0 / 55%) 2.925rem,
+    rgb(0 0 0 / 12%) 3.825rem,
+    transparent var(--live-sweep-width),
+    transparent 100%
+  );
+  mask-repeat: no-repeat;
+  animation: live-sweep 2.2s steps(30) infinite;
+}
+
+.live-sweep-counter {
+  display: block;
+  width: 100%;
+  animation: live-sweep-counter 2.2s steps(30) infinite;
+}
+
+.live-sweep-aligned {
+  display: block;
+  width: calc(100% - 2 * var(--live-sweep-width));
+  margin-left: var(--live-sweep-width);
+}
+
+@keyframes live-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes live-sweep-counter {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .live-sweep {
+    display: none;
+  }
+}
+
+/* A reply's paragraphs and lists fade in as they are written, once each: only what is new to a reply being written starts from nothing. */
+@media (prefers-reduced-motion: no-preference) {
+  .rich-text[data-streaming] > * {
+    transition: opacity 600ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 /* Designators, net names and coordinates. */
 .mono {
   font-family: var(--font-mono);

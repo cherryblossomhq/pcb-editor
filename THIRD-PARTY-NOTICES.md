@@ -25,6 +25,7 @@ notice, not an endorsement or a statement of affiliation.
 | [Zustand](https://github.com/pmndrs/zustand) | Editor state | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) | Icons | ISC |
 | [transformation-matrix](https://github.com/chrvadala/transformation-matrix) | Canvas transforms | MIT |
+| [T3 Code](https://github.com/pingdotgg/t3code) | The light over the AI panel's live line (`src/index.css`, `src/panels/LiveActivity.tsx`), adapted. Copyright (c) 2026 T3 Tools Inc. | MIT |
 | [Geist and Geist Mono](https://github.com/vercel/geist-font), via Fontsource | The UI typefaces | SIL OFL 1.1 |
 
 **occt-import-js is LGPL-2.1.** It ships as its own WebAssembly file, loaded in

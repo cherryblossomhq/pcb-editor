@@ -18,7 +18,11 @@ import { projectRecord } from "./storage"
 import { useUi } from "./uiStore"
 
 export type Entry =
-  | { kind: "user"; id: number; text: string; attachments?: AttachmentInfo[] }
+  /**
+   * `took`: how long the request it sent ran, in ms, once it is over (none for one of under a second, or stored before
+   * this was kept). `stopped`: the user stopped it.
+   */
+  | { kind: "user"; id: number; text: string; attachments?: AttachmentInfo[]; took?: number; stopped?: boolean }
   | { kind: "assistant"; id: number; text: string }
   /** `name`: the tool's, for the icons of a folded turn; chats stored before it have none. */
   | { kind: "tool"; id: number; toolId: string; name?: string; label: string; status: "running" | "ok" | "error"; changed: boolean }
@@ -62,6 +66,12 @@ interface CopilotState {
   runningChat: string | null
   /** What Sakura is doing in a word or two while it runs ("Routing", "Thinking"): what collaborators see beside this user. Null when idle. */
   activity: string | null
+  /** When the running request was sent. */
+  startedAt: number | null
+  /** What the model has said of its thinking since it last wrote or called a tool, for the panel's live line. Never stored. */
+  thought: string
+  /** The tool whose input the model is writing. */
+  writing: string | null
   controller: AbortController | null
   /** Text to start a project's composer with, once: a request handed over from the website's hero. */
   seeds: Record<string, string>
@@ -98,6 +108,12 @@ let nextEntryId = 1
 
 /** The agents' questions waiting for the user, by entry id: each settles with the user's word. */
 const asking = new Map<number, (answer: AgentAnswer | null) => void>()
+
+/** Nothing runs. */
+const IDLE = { runningProject: null, runningChat: null, controller: null, activity: null, startedAt: null, thought: "", writing: null }
+
+/** The model went from thinking to writing or to a tool: its thought is over. */
+const spoken = (s: Pick<CopilotState, "thought" | "writing">) => (s.thought || s.writing ? { thought: "", writing: null } : {})
 
 /** Where chats are kept when the host keeps none (the harness, the tests): this page, until it closes. */
 const pageChats = memoryChats()
@@ -207,10 +223,10 @@ export const useCopilot = create<CopilotState>((set, get) => {
    * and her refusal says what to do.
    */
   const moveForSakura = async (projectId: string, chatId: string, request: { text: string; attachments: Attachment[] } | { cleanup: true }, here: () => void) => {
-    set({ runningProject: projectId, runningChat: chatId, controller: null, activity: "Moving to the account" })
+    set({ runningProject: projectId, runningChat: chatId, controller: null, activity: "Moving to the account", startedAt: Date.now() })
     const me = await useAccount.getState().load()
     if (!me || copilotAccess(me) !== "ready") {
-      set({ runningProject: null, runningChat: null, controller: null, activity: null })
+      set(IDLE)
       return here()
     }
     const line = nextEntryId++
@@ -229,7 +245,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
         ...entries.map((e): Entry => (e.id === line && e.kind === "tool" ? { ...e, status: "error", label: "Couldn't move this project to your account" } : e)),
         { kind: "error", id: nextEntryId++, text: `Sakura works on projects in your account, and this one couldn't move there: ${message}` },
       ])
-      set({ runningProject: null, runningChat: null, controller: null, activity: null })
+      set(IDLE)
       return
     }
     // Moved: the page goes to the copy whatever comes of the request it carries, as the project here is on its way to
@@ -306,7 +322,14 @@ export const useCopilot = create<CopilotState>((set, get) => {
 
   const apply = (chatId: string, e: CopilotEvent) => {
     switch (e.type) {
+      case "thinking":
+        set((s) => ({ thought: s.thought + e.delta, writing: null }))
+        break
+      case "tool_input":
+        set({ thought: "", writing: e.name })
+        break
       case "text":
+        set(spoken)
         update(chatId, (entries) => {
           const last = entries[entries.length - 1]
           if (last?.kind === "assistant") return [...entries.slice(0, -1), { ...last, text: last.text + e.delta }]
@@ -318,7 +341,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
           ...entries,
           { kind: "tool", id: nextEntryId++, toolId: e.id, name: e.name, label: e.label ?? toolActivityLabel(e.name, e.input), status: "running", changed: false },
         ])
-        set({ activity: toolPhase(e.name) })
+        set({ activity: toolPhase(e.name), thought: "", writing: null })
         break
       case "tool_end":
         update(chatId, (entries) =>
@@ -334,10 +357,20 @@ export const useCopilot = create<CopilotState>((set, get) => {
       case "error":
         update(chatId, (entries) => [...entries, { kind: "error", id: nextEntryId++, text: e.message, failure: e.kind, ...(e.offer && { offer: e.offer }) }])
         break
-      case "done":
-        set({ runningProject: null, runningChat: null, controller: null, activity: null })
+      case "done": {
+        const { startedAt } = get()
+        const took = startedAt === null ? 0 : Date.now() - startedAt
+        if (took >= 1000) {
+          const stopped = e.stopReason === "aborted"
+          update(chatId, (entries) => {
+            const sent = entries.findLastIndex((x) => x.kind === "user")
+            return entries.map((x, i) => (i === sent && x.kind === "user" ? { ...x, took, ...(stopped && { stopped }) } : x))
+          })
+        }
+        set(IDLE)
         void persist(chatId)
         break
+      }
     }
   }
 
@@ -351,7 +384,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const id = nextEntryId++
       const title = question.title.trim() || "Use a tool"
       update(chatId, (entries) => [...entries, { kind: "ask", id, agent, title, ...(question.detail?.trim() && { detail: question.detail.trim() }), always: !!question.always }])
-      set({ activity: "Asking" })
+      set({ activity: "Asking", thought: "", writing: null })
       const settle = (answer: AgentAnswer | null) => {
         if (!asking.has(id)) return
         asking.delete(id)
@@ -373,10 +406,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
     active: {},
     chats: {},
     opening: null,
-    runningProject: null,
-    runningChat: null,
-    activity: null,
-    controller: null,
+    ...IDLE,
     seeds: {},
     cleanup: null,
     seed: (projectId, text) => set((s) => ({ seeds: { ...s.seeds, [projectId]: text } })),
@@ -395,7 +425,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const before = get().threads[chatId].entries
       set((s) => ({ threads: { ...s.threads, [chatId]: { ...s.threads[chatId], entries: [...staleAll(before), user] } } }))
       const run = () => {
-        set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking" })
+        set({ runningProject: projectId, runningChat: chatId, controller, activity: "Thinking", startedAt: Date.now() })
         // Listed at once, under its first request, and kept should the tab close before Sakura is done.
         void persist(chatId)
         const onEvent = (e: CopilotEvent) => apply(chatId, e)
@@ -435,7 +465,7 @@ export const useCopilot = create<CopilotState>((set, get) => {
       const run = () => {
         const controller = new AbortController()
         const session = planningSession()
-        set({ runningProject: projectId, runningChat: chatId, controller, cleanup: "planning", activity: "Planning blocks" })
+        set({ runningProject: projectId, runningChat: chatId, controller, cleanup: "planning", activity: "Planning blocks", startedAt: Date.now() })
         void persist(chatId)
         void runCopilot(CLEANUP_PROMPT, { signal: controller.signal, onEvent: (e) => apply(chatId, e), tools: session.tools, chat: chatId }).then(() => {
           const plan = session.plan()
@@ -470,13 +500,13 @@ export const useCopilot = create<CopilotState>((set, get) => {
       setStatus("applying")
       const applyId = nextEntryId
       update(chatId, (entries) => [...entries, { kind: "user", id: nextEntryId++, text: "Apply the plan" }])
-      set({ runningProject: projectId, runningChat: chatId, controller, cleanup: "applying", activity: "Tidying" })
+      set({ runningProject: projectId, runningChat: chatId, controller, cleanup: "applying", activity: "Tidying", startedAt: Date.now() })
       // Tidying the whole sheet is a whole-board action: held under the board lease from here to the end.
       const begin = (lease: BoardLease) => {
         if (!lease.ok) {
           setStatus("cancelled")
           update(chatId, (entries) => [...entries, { kind: "error", id: nextEntryId++, text: lease.message }])
-          set({ runningProject: null, runningChat: null, controller: null, cleanup: null, activity: null })
+          set({ ...IDLE, cleanup: null })
           void persist(chatId)
           return
         }

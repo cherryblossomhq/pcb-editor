@@ -201,6 +201,13 @@ const REASONING_CONCAT: Record<string, string[]> = {
   "reasoning.summary": ["summary"],
 }
 
+/** The words of a reasoning detail; none in an encrypted one, or a signature's. */
+function thinkingText(detail: unknown): string {
+  if (!isRecord(detail)) return ""
+  const said = detail.type === "reasoning.text" ? detail.text : detail.type === "reasoning.summary" ? detail.summary : undefined
+  return typeof said === "string" ? said : ""
+}
+
 /**
  * Merge streamed `reasoning_details` fragments back into one entry per block. Claude splits a
  * thinking block across chunks (text pieces, then the signature) under one index, and replaying
@@ -288,10 +295,14 @@ export interface StreamOptions {
   /** One UUID per conversation: groups its requests into one trace in analytics. */
   traceId?: string
   onText?: (delta: string) => void
+  /** What the model says of its thinking, as it thinks: none from a model that keeps it to itself. A new block of it starts a new paragraph. */
+  onThinking?: (delta: string) => void
+  /** The model started writing a tool call's input, which can take it a while: the tool's name. */
+  onToolInput?: (name: string) => void
 }
 
 /** Stream one Chat Completions turn through `/api/v1/chat/completions`. */
-export async function streamChat(body: Record<string, unknown>, { signal, traceId, onText }: StreamOptions): Promise<ChatTurn> {
+export async function streamChat(body: Record<string, unknown>, { signal, traceId, onText, onThinking, onToolInput }: StreamOptions): Promise<ChatTurn> {
   const res = await send(
     "/api/v1/chat/completions",
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, stream: true }), signal },
@@ -302,6 +313,7 @@ export async function streamChat(body: Record<string, unknown>, { signal, traceI
   let text = ""
   let finishReason: string | null = null
   const reasoning: unknown[] = []
+  let thinkingBlock: unknown
   const calls = new Map<number, { id: string; name: string; args: string }>()
   await readSse(res.body, (payload) => {
     const chunk = payload as Chunk
@@ -315,12 +327,23 @@ export async function streamChat(body: Record<string, unknown>, { signal, traceI
       text += delta.content
       onText?.(delta.content)
     }
-    if (Array.isArray(delta?.reasoning_details)) reasoning.push(...delta.reasoning_details)
+    if (Array.isArray(delta?.reasoning_details)) {
+      reasoning.push(...delta.reasoning_details)
+      for (const detail of delta.reasoning_details) {
+        const said = thinkingText(detail)
+        if (!said || !isRecord(detail)) continue
+        onThinking?.(thinkingBlock !== undefined && thinkingBlock !== detail.index ? `\n\n${said}` : said)
+        thinkingBlock = detail.index
+      }
+    }
     for (const part of delta?.tool_calls ?? []) {
       const index = part.index ?? 0
       const call = calls.get(index) ?? { id: "", name: "", args: "" }
       if (part.id) call.id = part.id
-      if (part.function?.name) call.name = part.function.name
+      if (part.function?.name) {
+        if (!call.name) onToolInput?.(part.function.name)
+        call.name = part.function.name
+      }
       if (typeof part.function?.arguments === "string") call.args += part.function.arguments
       calls.set(index, call)
     }

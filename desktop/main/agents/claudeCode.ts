@@ -123,7 +123,7 @@ interface Block {
 
 type Line =
   | { type: "system"; subtype: string; session_id?: string; mcp_servers?: { name: string; status: string }[] }
-  | { type: "stream_event"; parent_tool_use_id: string | null; event: { type: string; message?: { id: string }; content_block?: Block; delta?: { type: string; text?: string } } }
+  | { type: "stream_event"; parent_tool_use_id: string | null; event: { type: string; message?: { id: string }; content_block?: Block; delta?: { type: string; text?: string; thinking?: string } } }
   | { type: "assistant"; parent_tool_use_id: string | null; message: { id: string; content: Block[] }; error?: string }
   | { type: "user"; parent_tool_use_id: string | null; message: { content: Block[] | string } }
   | { type: "result"; subtype: string; is_error: boolean; result?: string; session_id?: string; errors?: string[] }
@@ -367,7 +367,9 @@ async function runOnce(run: AgentRun): Promise<"ok" | "lost"> {
         else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && e.delta.text) {
           if (current) streamed.add(current)
           text(e.delta.text)
-        } else if (e.type === "content_block_stop") paragraph = true
+        } else if (e.type === "content_block_delta" && e.delta?.type === "thinking_delta" && e.delta.thinking) run.emit({ type: "thinking", delta: e.delta.thinking })
+        else if (e.type === "content_block_start" && e.content_block?.type === "tool_use" && e.content_block.name?.startsWith(OUR_TOOLS)) run.emit({ type: "tool_input", name: e.content_block.name.slice(OUR_TOOLS.length) })
+        else if (e.type === "content_block_stop") paragraph = true
         break
       }
       case "assistant": {

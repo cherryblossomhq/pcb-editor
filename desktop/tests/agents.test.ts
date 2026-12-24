@@ -394,8 +394,11 @@ on(() => {
   }
   out({ type: "system", subtype: "init", session_id: session, mcp_servers: [{ name: "cherry-blossom", status: "connected" }] })
   out({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m1" } } })
+  out({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "The design first." } } })
+  out({ type: "stream_event", parent_tool_use_id: "w1", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "a sub-agent's thinking" } } })
   out({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: "Looking" } } })
   out({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_stop" } })
+  out({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_start", content_block: { type: "tool_use", id: "c1", name: "mcp__cherry-blossom__get_design", input: {} } } })
   out({ type: "assistant", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "text", text: "Looking" }, { type: "tool_use", id: "c1", name: "mcp__cherry-blossom__get_design", input: {} }] } })
   out({ type: "assistant", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "tool_use", id: "w1", name: "WebSearch", input: { query: "NE555 pinout" } }] } })
   out({ type: "assistant", parent_tool_use_id: "w1", message: { id: "sub", content: [{ type: "text", text: "a sub-agent's words" }] } })
@@ -412,6 +415,8 @@ process.stdin.on("end", () => process.exit(0))
     expect(text).toBe("Looking\n\nThree parts.")
     expect(fresh).toEqual([true])
     expect(others).toEqual([
+      { type: "thinking", delta: "The design first." },
+      { type: "tool_input", name: "get_design" },
       { type: "tool_start", id: "w1", name: "WebSearch", label: 'Searching the web for "NE555 pinout"' },
       { type: "tool_end", id: "w1", summary: 'Searched the web for "NE555 pinout"', isError: false },
     ])
@@ -594,6 +599,8 @@ on((m) => {
   else if (m.method === "thread/start") reply(m.id, { thread: { id: "th-1" } })
   else if (m.method === "turn/start") {
     reply(m.id, { turn: { id: "tu-1", status: "inProgress" } })
+    note("item/reasoning/summaryTextDelta", { itemId: "r1", summaryIndex: 0, delta: "**Reading it**" })
+    note("item/reasoning/summaryPartAdded", { itemId: "r1", summaryIndex: 1 })
     note("item/started", { item: { type: "agentMessage", id: "a1", text: "" } })
     note("item/agentMessage/delta", { itemId: "a1", delta: "Reading " })
     note("item/agentMessage/delta", { itemId: "a1", delta: "the design." })
@@ -611,6 +618,8 @@ on((m) => {
     const { text, others, sessions, fresh } = await run(codex, bin, "gone", { model: "gpt-6-luna", effort: "xhigh", fast: false, content: [{ type: "text", text: "Count." }, { type: "image", mediaType: "image/png", base64: "AAAA" }] })
     expect(text).toBe("Reading the design.\n\nThree parts.")
     expect(others).toEqual([
+      { type: "thinking", delta: "**Reading it**" },
+      { type: "thinking", delta: "\n\n" },
       { type: "tool_start", id: "w1", name: "webSearch", label: 'Searching the web for "NE555"' },
       { type: "tool_end", id: "w1", summary: 'Searched the web for "NE555"', isError: false },
     ])
@@ -769,6 +778,7 @@ on((m) => {
   else if (m.method === "session/new") out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s-1" } })
   else if (m.method === "session/prompt") {
     prompt = m.id
+    update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Two or three?" } })
     update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "Checking." } })
     update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "cherry-blossom_get_design", kind: "other", status: "pending" })
     update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" })
@@ -791,6 +801,7 @@ on((m) => {
     // Its shell command is asked (and refused here); the web isn't asked.
     expect(asks).toEqual([{ title: "rm -r cherry-blossom", always: true }])
     expect(others).toEqual([
+      { type: "thinking", delta: "Two or three?" },
       { type: "tool_start", id: "b1", name: "execute", label: "Using rm -r cherry-blossom" },
       { type: "tool_end", id: "b1", summary: "Used rm -r cherry-blossom: failed", isError: true },
       { type: "tool_start", id: "f1", name: "fetch", label: "Using webfetch" },

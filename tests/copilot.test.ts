@@ -91,7 +91,13 @@ describe("copilot over managed AI", () => {
     replies = [toolTurn, () => textTurn()]
     const events = await run("add an LED")
 
-    expect(events.map((e) => e.type)).toEqual(["tool_start", "tool_end", "text", "done"])
+    // The thinking as it comes, then the tool named while its input is still being written.
+    expect(events.slice(0, 3)).toEqual([
+      { type: "thinking", delta: "Need an " },
+      { type: "thinking", delta: "LED." },
+      { type: "tool_input", name: "add_component" },
+    ])
+    expect(events.slice(3).map((e) => e.type)).toEqual(["tool_start", "tool_end", "text", "done"])
     const state = useProjectStore.getState()
     expect(state.project?.components.map((c) => c.ref)).toEqual(["D1"])
     expect(state.past).toHaveLength(1)
