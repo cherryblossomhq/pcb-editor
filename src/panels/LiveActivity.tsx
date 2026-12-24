@@ -1,5 +1,5 @@
 import { Brain, type LucideIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 import { formatDuration } from "../lib/duration"
 import { toolWork } from "./chatRows"
 import { phaseIcon } from "./phaseIcons"
@@ -57,9 +57,11 @@ const ticking = (since: number) => (el: HTMLSpanElement | null) => {
 
 /** Over the work of the request that is running, and in view however long it gets: "Working for 1m 5s". */
 export function WorkingRow({ since }: { since: number }) {
+  // One callback while `since` holds: a new one each render would restart the clock at every word of a reply.
+  const clock = useMemo(() => ticking(since), [since])
   return (
     <div className="sticky -top-3 z-10 -mx-3 border-b border-line bg-surface px-3 pb-1.5 pt-2 text-[12px] leading-[1.35] tabular-nums text-ink-2">
-      Working for <span ref={ticking(since)} />
+      Working for <span ref={clock} />
     </div>
   )
 }

@@ -112,8 +112,8 @@ const asking = new Map<number, (answer: AgentAnswer | null) => void>()
 /** Nothing runs. */
 const IDLE = { runningProject: null, runningChat: null, controller: null, activity: null, startedAt: null, thought: "", writing: null }
 
-/** The model went from thinking to writing or to a tool: its thought is over. */
-const spoken = (s: Pick<CopilotState, "thought" | "writing">) => (s.thought || s.writing ? { thought: "", writing: null } : {})
+/** The model went from thinking to writing or to a tool: its thought is over. With none, the state as it is: no update for every word of a reply. */
+const spoken = (s: CopilotState) => (s.thought || s.writing ? { thought: "", writing: null } : s)
 
 /** Where chats are kept when the host keeps none (the harness, the tests): this page, until it closes. */
 const pageChats = memoryChats()
@@ -358,10 +358,11 @@ export const useCopilot = create<CopilotState>((set, get) => {
         update(chatId, (entries) => [...entries, { kind: "error", id: nextEntryId++, text: e.message, failure: e.kind, ...(e.offer && { offer: e.offer }) }])
         break
       case "done": {
-        const { startedAt } = get()
+        const { startedAt, controller } = get()
         const took = startedAt === null ? 0 : Date.now() - startedAt
         if (took >= 1000) {
-          const stopped = e.stopReason === "aborted"
+          // Stopped during the last step's tools or a final wait, the request ends with the model's own reason.
+          const stopped = e.stopReason === "aborted" || !!controller?.signal.aborted
           update(chatId, (entries) => {
             const sent = entries.findLastIndex((x) => x.kind === "user")
             return entries.map((x, i) => (i === sent && x.kind === "user" ? { ...x, took, ...(stopped && { stopped }) } : x))
