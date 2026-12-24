@@ -210,7 +210,7 @@ export async function runAgent(prompt: string, { agent, model, effort, fast, acc
           return ask && !both.aborted ? ask(question, both).then((answer) => (both.aborted ? "deny" : answer)) : Promise.resolve("deny")
         },
         onEvent: (e) => {
-          if (e.type === "text") onEvent({ type: "text", delta: e.delta })
+          if (e.type === "text" || e.type === "thinking" || e.type === "tool_input") onEvent(e)
           else if (e.type === "tool_start") onEvent({ type: "tool_start", id: e.id, name: nativeName(e.name), input: {}, label: e.label })
           else if (e.type === "tool_end") onEvent({ type: "tool_end", id: e.id, name: "", summary: e.summary, isError: e.isError, changed: false })
           else onEvent({ type: "error", message: e.message })

@@ -58,6 +58,10 @@ export function systemMessageFor(project: Project): Extract<ChatMessage, { role:
 
 export type CopilotEvent =
   | { type: "text"; delta: string }
+  /** The model's thinking as it comes, for the panel's live line. */
+  | { type: "thinking"; delta: string }
+  /** The model is writing this tool's input: the call itself starts (`tool_start`) once it is whole. */
+  | { type: "tool_input"; name: string }
   /** `label`: what to show, for a tool that isn't one of Sakura's (an agent's own web search). */
   | { type: "tool_start"; id: string; name: string; input: unknown; label?: string }
   | { type: "tool_end"; id: string; name: string; summary: string; isError: boolean; changed: boolean }
@@ -202,6 +206,12 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   let declinedNow = false
   // Per request: an identical call that keeps failing is refused after its second failure.
   const repeats = createRepeatGuard()
+  /** What the model streams, as the panel's events. */
+  const streamed = {
+    onText: (delta: string) => onEvent({ type: "text", delta }),
+    onThinking: (delta: string) => onEvent({ type: "thinking", delta }),
+    onToolInput: (name: string) => onEvent({ type: "tool_input", name }),
+  }
   // The board leases this request holds for the whole-board tool it is running; every one is let go of when its call ends, and any left when the request does.
   const leases = new Set<BoardLease & { ok: true }>()
   try {
@@ -224,7 +234,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           cache_control: { type: "ephemeral" },
           session_id: conversation.id,
         },
-        { signal, traceId: conversation.id, onText: (delta) => onEvent({ type: "text", delta }) },
+        { signal, traceId: conversation.id, ...streamed },
       )
       stopReason = turn.finishReason
 
@@ -353,7 +363,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
           cache_control: { type: "ephemeral" },
           session_id: conversation.id,
         },
-        { signal, traceId: conversation.id, onText: (delta) => onEvent({ type: "text", delta }) },
+        { signal, traceId: conversation.id, ...streamed },
       )
       if (report.text) history.push({ role: "assistant", content: report.text, ...(report.reasoningDetails.length && { reasoning_details: report.reasoningDetails }) })
     }

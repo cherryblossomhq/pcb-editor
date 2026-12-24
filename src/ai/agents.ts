@@ -117,6 +117,10 @@ export interface AgentRequest {
 /** What an agent says while it works, besides the calls to Sakura's tools (`AgentHandlers.callTool`). */
 export type AgentEvent =
   | { type: "text"; delta: string }
+  /** What it says of its thinking, for the panel's live line: shown while it thinks, never kept. */
+  | { type: "thinking"; delta: string }
+  /** It is writing the input of a call to one of Sakura's tools (`name`), where its protocol says so before the call. */
+  | { type: "tool_input"; name: string }
   /** A tool of the agent's own (a web search, a command, another MCP server's tool): shown in the transcript, never run here. */
   | { type: "tool_start"; id: string; name: string; label: string }
   | { type: "tool_end"; id: string; summary: string; isError: boolean }

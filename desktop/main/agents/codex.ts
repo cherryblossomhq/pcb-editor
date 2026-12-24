@@ -267,6 +267,14 @@ export const codex: AgentDriver = {
         case "item/agentMessage/delta":
           if (params.delta) run.emit({ type: "text", delta: params.delta })
           break
+        // Its thinking: the summary it gives of it, or the thinking itself from a model that shows it. A new part is a new paragraph.
+        case "item/reasoning/summaryTextDelta":
+        case "item/reasoning/textDelta":
+          if (params.delta) run.emit({ type: "thinking", delta: params.delta })
+          break
+        case "item/reasoning/summaryPartAdded":
+          run.emit({ type: "thinking", delta: "\n\n" })
+          break
         case "item/started": {
           const item = params.item as ThreadItem
           if (item.type === "agentMessage") {

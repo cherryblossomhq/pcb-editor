@@ -16,6 +16,9 @@ import { ago } from "./assistantActivity"
 import { ProOffer } from "./ProOffer"
 import { SuggestionCards } from "./SuggestionCards"
 import type { Suggestion } from "./suggestions"
+import { LiveLine, ThinkingLine, WorkingRow } from "./LiveActivity"
+import { phaseIcon } from "./phaseIcons"
+import { thoughtLine } from "./thoughtLine"
 import { ToolSteps } from "./ToolSteps"
 import { chatRows } from "./chatRows"
 import { UsageMenu } from "./UsageMenu"
@@ -35,6 +38,11 @@ export function CopilotPanel() {
   const activeChat = useCopilot((s) => (projectId ? s.active[projectId] : undefined)) ?? null
   const runningProject = useCopilot((s) => s.runningProject)
   const runningChat = useCopilot((s) => s.runningChat)
+  const startedAt = useCopilot((s) => s.startedAt)
+  // The model between tools: that it thinks, the line of it to show, or the tool whose input it is writing.
+  const thinking = useCopilot((s) => s.thought !== "")
+  const thought = useCopilot((s) => thoughtLine(s.thought))
+  const writing = useCopilot((s) => s.writing)
   const opening = useCopilot((s) => s.opening !== null && s.opening === activeChat)
   const { send, stop, newChat, openChat } = useCopilot.getState()
   // Agents of the user's own, where the host runs them (the desktop app): the one picked answers instead of Sakura on managed AI.
@@ -128,12 +136,15 @@ export function CopilotPanel() {
     window.addEventListener("focus", refresh)
     return () => window.removeEventListener("focus", refresh)
   }, [planGated, limitOffered])
-  const waiting = runningHere && (!last || last.kind === "user" || (last.kind === "tool" && last.status !== "running"))
+  // The live line shows while nothing else in the chat moves: no tool runs (its own row is live), no agent waits for the user's word and no reply is being written.
+  const waiting = runningHere && !entries.some((e) => e.kind === "ask" || (e.kind === "tool" && e.status === "running")) && (thinking || writing !== null || !last || last.kind === "user" || last.kind === "tool")
+  // The user's message the running request answers: what follows is live.
+  const asked = runningHere ? entries.findLastIndex((e) => e.kind === "user") : -1
 
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [entries, waiting])
+  }, [entries, waiting, thought, writing])
 
   useEffect(() => {
     const el = inputRef.current
@@ -269,21 +280,19 @@ export function CopilotPanel() {
           <div className="flex flex-col gap-2.5">
             {chatRows(entries, runningHere).map((row) =>
               row.kind === "entry" ? (
-                <EntryView key={row.entry.id} entry={row.entry} projectId={projectId} busy={running} />
+                <Fragment key={row.entry.id}>
+                  <EntryView entry={row.entry} projectId={projectId} busy={running} live={asked >= 0 && row.entry.id > entries[asked].id} />
+                  {startedAt !== null && row.entry === entries[asked] && <WorkingRow since={startedAt} />}
+                </Fragment>
               ) : (
-                <ToolSteps key={`steps-${row.entries[0].id}`} entries={row.entries}>
+                <ToolSteps key={`steps-${row.entries[0].id}`} entries={row.entries} took={row.took} stopped={row.stopped}>
                   {row.entries.map((entry) => (
                     <EntryView key={entry.id} entry={entry} projectId={projectId} busy={running} />
                   ))}
                 </ToolSteps>
               ),
             )}
-            {waiting && (
-              <div className="flex items-center gap-2 text-[12px] text-ink-3" aria-live="polite">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" />
-                Thinking
-              </div>
-            )}
+            {waiting && <ThinkingLine thought={thought} writing={writing} />}
             {/* A plan Sakura was turned off on mid-conversation says why under the thread; Free's offer comes on a send. */}
             {(planGated || blocked === "agent") && blocked && !running && <GateNotice gate={blocked} agent={agent} />}
           </div>
@@ -762,7 +771,8 @@ function AskCard({ entry }: { entry: Extract<Entry, { kind: "ask" }> }) {
   )
 }
 
-function EntryView({ entry, projectId, busy }: { entry: Entry; projectId: string; busy: boolean }) {
+/** `live`: part of the request that is running, so it comes in as it is made. */
+function EntryView({ entry, projectId, busy, live = false }: { entry: Entry; projectId: string; busy: boolean; live?: boolean }) {
   switch (entry.kind) {
     case "plan":
       return <PlanCard entry={entry} projectId={projectId} busy={busy} />
@@ -782,22 +792,26 @@ function EntryView({ entry, projectId, busy }: { entry: Entry; projectId: string
         </div>
       )
     case "assistant":
-      return <RichText text={entry.text} />
+      return <RichText text={entry.text} streaming={live} />
     case "tool":
       return (
-        <div className="flex items-start gap-1.5 text-[12px] leading-[1.35] text-ink-2">
-          <span className="mt-px shrink-0">
-            {entry.status === "running" ? (
-              <Loader2 size={13} className="animate-spin text-ink-3" />
-            ) : entry.status === "error" ? (
-              <AlertTriangle size={13} className="text-warn" />
-            ) : entry.changed ? (
-              <Check size={13} className="text-ok" />
-            ) : (
-              <CornerDownRight size={13} className="text-ink-3" />
-            )}
-          </span>
-          <span className={entry.status === "error" ? "text-warn" : entry.changed ? "text-ink" : ""}>{entry.label}</span>
+        <div className={live ? "animate-rise" : undefined}>
+          {entry.status === "running" ? (
+            <LiveLine icon={phaseIcon(entry.name)} label={entry.label} />
+          ) : (
+            <div className="flex items-start gap-1.5 text-[12px] leading-[1.35] text-ink-2">
+              <span className="mt-px shrink-0">
+                {entry.status === "error" ? (
+                  <AlertTriangle size={13} className="text-warn" />
+                ) : entry.changed ? (
+                  <Check size={13} className="text-ok" />
+                ) : (
+                  <CornerDownRight size={13} className="text-ink-3" />
+                )}
+              </span>
+              <span className={entry.status === "error" ? "text-warn" : entry.changed ? "text-ink" : ""}>{entry.label}</span>
+            </div>
+          )}
         </div>
       )
     case "error":
@@ -812,11 +826,18 @@ function EntryView({ entry, projectId, busy }: { entry: Entry; projectId: string
   }
 }
 
-/** Minimal formatting for assistant replies: paragraphs, bullet/numbered lists, `code`, **bold**. */
-function RichText({ text }: { text: string }) {
-  const blocks = text.trim().split(/\n{2,}/)
+/** A list item's marker with none of its words yet, at the end of a reply being written. */
+const BARE_MARKER = /(^|\n)\s*([-*•]|\d+[.)]?)$/
+
+/**
+ * Minimal formatting for assistant replies: paragraphs, bullet/numbered lists, `code`, **bold**. `streaming`: each block fades in as it is
+ * written, and a list item shows from its first word: its marker alone would make the list a paragraph for a moment, and fade it in again.
+ */
+function RichText({ text, streaming }: { text: string; streaming: boolean }) {
+  const written = streaming ? text.trim().replace(BARE_MARKER, "") : text.trim()
+  const blocks = written.split(/\n{2,}/)
   return (
-    <div className="flex flex-col gap-2 text-ink">
+    <div data-streaming={streaming || undefined} className="rich-text flex flex-col gap-2 text-ink">
       {blocks.map((block, i) => {
         const lines = block.split("\n").filter((l) => l.trim())
         const bullet = /^\s*[-*•]\s+/

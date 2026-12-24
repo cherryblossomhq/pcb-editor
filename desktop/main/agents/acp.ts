@@ -256,6 +256,9 @@ function acpDriver(agent: AcpAgent): AgentDriver {
             run.emit({ type: "text", delta: text })
             break
           }
+          case "agent_thought_chunk":
+            if (update.content?.type === "text" && update.content.text) run.emit({ type: "thinking", delta: update.content.text as string })
+            break
           case "tool_call": {
             paragraph = true
             const call = update as ToolCall
