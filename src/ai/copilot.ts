@@ -10,9 +10,9 @@ import { compactHistory, shouldCompact } from "./compact"
 import { executeTool, TOOL_DEFINITIONS, type FunctionTool, type ToolContext, type ToolOutcome } from "./tools"
 import { commitOutcome, editorToolContext, PAUSE_WAIT_MS } from "./toolCall"
 import type { LookImage } from "./vision/encode"
-import { KEEP_IMAGES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "./vision/limits"
+import { KEEP_IMAGES, newLookBudget, PROXY_MAX_IMAGES } from "./vision/limits"
 import { LOOK_LIMIT_SUMMARY } from "./lookTool"
-import { pictureMessage, pruneImages } from "./vision/messages"
+import { overImageBudget, pictureMessage, pruneImages } from "./vision/messages"
 import { DESIGN_GUIDE, designNotes, EDITOR_GUIDE, LOOKING_GUIDE, WEB_GUIDE } from "./designGuide"
 import { attachedOnlyPrompt, attachmentMessage, type Attachment } from "./attachments"
 import { chooseModel, thinkingFor } from "./modelChoice"
@@ -29,6 +29,7 @@ const SYSTEM_PROMPT = `You are Sakura, the design copilot inside Cherry Blossom,
 ${DESIGN_GUIDE}
 
 ${LOOKING_GUIDE}
+- You hold about the last ${KEEP_IMAGES} to ${PROXY_MAX_IMAGES} pictures at a time (fewer with pictures the user attached): ask for at most ${KEEP_IMAGES} in one turn, and look again at one that was left out.
 
 ${WEB_GUIDE}
 
@@ -180,13 +181,14 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
   if (!tools && shouldCompact(history, lastEnded.get(key))) {
     const compacted = compactHistory(history).messages
     if (compacted !== history) history.splice(0, history.length, ...compacted)
+    // The history is written again anyway, so older requests' pictures go now, at no further cost.
+    pruneImages(history, KEEP_IMAGES)
   }
   const startLength = history.length
   history.push({ role: "user", content: prompt.trim() ? prompt : attachedOnlyPrompt(attachments.length) })
   const attached = attachments.length ? attachmentMessage(attachments) : undefined
   if (attached) history.push(attached)
   const added = history.length - startLength
-  // The pictures this request may take; a new request starts with a full allowance.
   const looks = newLookBudget()
 
   // One undo step: the changes pile up here and are committed together at the end.
@@ -222,7 +224,7 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
       }
       // The conversation keeps its pictures between requests. Whatever the history holds, a
       // request the proxy would refuse for its pictures is never sent: the oldest are left out.
-      pruneImages(history, MAX_LOOKS_PER_REQUEST, undefined, attached)
+      pruneImages(history, PROXY_MAX_IMAGES, undefined, attached)
       const turn = await streamChat(
         {
           model: choice.model,
@@ -334,8 +336,8 @@ export async function runCopilot(prompt: string, { signal, onEvent, tools, chat,
       // A tool result is text, so what a look drew comes as a user message after all the results.
       if (pictures.length) {
         history.push(pictureMessage(pictures))
-        // The newest two stay, or all of this turn's if it made more: the model just asked for them.
-        pruneImages(history, Math.max(KEEP_IMAGES, pictures.length), undefined, attached)
+        // Past what a request may carry, the newest few stay, or all of this turn's if it made more: the model just asked for them.
+        if (overImageBudget(history)) pruneImages(history, Math.max(KEEP_IMAGES, pictures.length), undefined, attached)
       }
 
       if (useProjectStore.getState().project?.id !== projectId) {

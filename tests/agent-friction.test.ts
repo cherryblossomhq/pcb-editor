@@ -121,7 +121,7 @@ describe("the web, for Sakura", () => {
     expect(look.isError, look.result).toBe(false)
     // Placed by its centre, its bottom is known: 1.2 mm over the board is a model floating.
     expect(look.result).toContain('- R1 (0603, top): supplier model "R0603", centred over its pads with its bottom 1.2 mm above the board; offset 0, 0, 1.2, rotation 0, 0, 0.')
-    expect(look.result).toContain("refs choose whose models are listed")
+    expect(look.result).toContain("showing R1")
   })
 })
 

@@ -20,7 +20,7 @@ Schematic:
 - Wire a block's own path: connect its pins two at a time with no net_name. Name a net only for supplies, ground, buses and nets that run between blocks.
 - group_parts into named blocks (USB-C INPUT, 3.3V POWER, MCU), then tidy_schematic with whole_sheet (a new sheet) or blocks (the ones you changed), then arrange_blocks in signal order and edit_sheet fit_page last.
 
-Checks: run_checks after a batch of edits and fix what you introduced. look after a big step, and fix what it shows.
+Checks: run_checks after a batch of edits and fix what you introduced. look shows you the schematic, the PCB and the 3D board and its parts' models as pictures, from any side and as close as you like: use it as often as you want, always after a big step, and fix what it shows.
 
 Board, when the user asks for one (a PCB, a module, a shield), the whole job with no question between steps: layout_pcb, set_net_width for nets that carry current, set_pour GND, route_pcb once for the whole board, run_checks, and fix until nothing is unrouted and no error is left. export_files writes the Export dialog's files to the user's Downloads folder.
 

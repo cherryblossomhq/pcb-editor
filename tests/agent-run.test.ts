@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { agentTools, runAgent } from "../src/ai/agentRun"
 import { agentChoice, agentModelKey, connectAgents, type AgentHandlers, type AgentInfo, type AgentPicks, type AgentRequest, type AgentSource } from "../src/ai/agents"
 import { clearHistory, type CopilotEvent } from "../src/ai/copilot"
+import { setLookRenderer } from "../src/ai/vision/encode"
 import { addComponent, createProject } from "../src/model/ops"
 import { activeEntries, useCopilot, type Entry } from "../src/store/copilotStore"
 import { connectProjectStorage, settleSaves, useProjectStore } from "../src/store/projectStore"
@@ -109,6 +110,24 @@ describe("a request to an agent", () => {
       await runAgent("look", { agent: "claude-code", signal: new AbortController().signal, onEvent: (e) => void (e.type === "tool_start" && ids.push(e.id)), chat: "chat-ids" })
     expect(ids).toHaveLength(4)
     expect(new Set(ids).size).toBe(4)
+  })
+
+  it("lets the agent look as often as it wants, each picture in the call's own answer", async () => {
+    await setup()
+    setLookRenderer({
+      svg: async (_svg, size) => ({ mediaType: "image/png", base64: "cGljdHVyZQ==", ...size, bytes: 7 }),
+      board3d: async (_project, _shot, size) => ({ mediaType: "image/png", base64: "cGljdHVyZQ==", ...size, bytes: 7 }),
+    })
+    try {
+      const pictures: number[] = []
+      scripted(async (_request, h) => {
+        for (let i = 0; i < 20; i++) pictures.push((await h.callTool("look", { target: i % 2 ? "pcb" : "schematic" }, h.signal)).content.filter((c) => c.type === "image").length)
+      })
+      await runAgent("check it", { agent: "codex", signal: new AbortController().signal, onEvent: () => {}, chat: "chat-looks" })
+      expect(pictures).toEqual(Array(20).fill(1))
+    } finally {
+      setLookRenderer(undefined)
+    }
   })
 
   it("runs nothing once stopped", async () => {

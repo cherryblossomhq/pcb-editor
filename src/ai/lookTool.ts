@@ -1,8 +1,8 @@
 import { hasUse, isHierarchical, sheetUses, sheetView, useAt, useOf } from "../model/sheets"
 import { resolvedComponents } from "../model/ruleAreas"
 import { pictureFiles, preloadImages } from "../store/imageFiles"
-import type { Project } from "../model/types"
-import { lookRenderer, type Board3dView, type LookImage, type LookRenderer } from "./vision/encode"
+import type { CopperLayer, Project } from "../model/types"
+import { lookRenderer, type Board3dShot, type LookImage, type LookRenderer } from "./vision/encode"
 import { frame, matchAspect, type FrameRequest } from "./vision/framing"
 import { fitSize, imageTokens, MAX_IMAGE_BYTES } from "./vision/limits"
 import { describePcb, describeSchematic, measurePcb, measureSchematic, pcbProblems, schematicProblems } from "./vision/measure"
@@ -14,6 +14,8 @@ import { onBoard } from "../model/partFlags"
 import { isPhysical } from "../model/instances"
 import { findPart } from "../model/library"
 import { modelPlacement } from "../model/models3d"
+import { copperLayers } from "../model/stack"
+import { copperColor } from "../editor/theme"
 
 // `look`: a picture of the schematic, the PCB or the 3D board for the model, drawn off screen
 // (nothing the user is looking at moves), with the numbers beside it. Models act on a number far
@@ -55,6 +57,17 @@ function frameRequest(input: ToolInput): FrameRequest {
   }
 }
 
+/** Settles as `work` does, or rejects on Stop: a 3D picture can wait seconds for model files, and Stop isn't kept waiting on it. */
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work
+  let onAbort = () => {}
+  const stopped = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error("Stopped before the picture was made."))
+    signal.addEventListener("abort", onAbort, { once: true })
+  })
+  return Promise.race([work, stopped]).finally(() => signal.removeEventListener("abort", onAbort))
+}
+
 /** Make the picture, or say why not: a failed picture still leaves the model the numbers. */
 async function makeImage(make: (r: LookRenderer) => Promise<LookImage>, ctx: ToolContext): Promise<{ image: LookImage | null; note: string }> {
   const { signal } = ctx
@@ -62,7 +75,8 @@ async function makeImage(make: (r: LookRenderer) => Promise<LookImage>, ctx: Too
   if (!renderer) return { image: null, note: "No picture could be made here (this editor has nowhere to draw one). The numbers are all there is." }
   if (signal?.aborted) throw new Error("Stopped before the picture was made.")
   try {
-    return { image: await make(renderer), note: "" }
+    const image = await untilStopped(make(renderer), signal)
+    return { image, note: image.note ?? "" }
   } catch (e) {
     if (signal?.aborted) throw e
     return { image: null, note: `No picture could be made: ${e instanceof Error ? e.message : String(e)} The numbers are all there is.` }
@@ -78,28 +92,86 @@ const header = (what: string, noun: string, image: LookImage | null, ctx: ToolCo
 const SCHEMATIC_KEY =
   "Drawn on a light sheet: red symbols, blue wires and net labels, blue block frames with their titles, sheet symbols (a box for each sheet below, with its entries), and the sheet's drawings (texts, lines and shapes) in their own colours; red dashed boxes outline overlaps (block frames included), wires through symbols, texts over symbols or block titles, and wires or labels through block titles; hollow red circles are unconnected pins."
 
-function pcbKey(side: PcbSide, extras: ReadonlySet<PcbExtra>) {
-  const layers = side === "both" ? "both copper layers (top in front)" : `the ${side} copper layer only`
+function pcbKey(project: Project, side: PcbSide, copper: CopperLayer[] | undefined, extras: ReadonlySet<PcbExtra>) {
+  const all = copperLayers(project.board)
+  const layers = copper
+    ? `the ${copper.join(", ")} copper layer${copper.length === 1 ? "" : "s"} only`
+    : side !== "both"
+      ? `the ${side} copper layer only`
+      : all.length > 2
+        ? `all ${all.length} copper layers (top in front; copper shows one alone)`
+        : "both copper layers (top in front)"
+  const inner = (copper ?? (side === "both" ? all : [])).filter((l) => l !== "top" && l !== "bottom")
   return (
     `Drawn: ${layers}, ${extras.size ? [...extras].join(", ") : "copper only"}, from above (not mirrored). ` +
-    "Red is top copper, blue bottom copper, cyan and pink the top and bottom silkscreen, white dashes unrouted connections, orange dashes overlapping parts, red dashes parts off the board, red circles check errors."
+    `Red is top copper, blue bottom copper, ${inner.map((l) => `${copperColor(l)} ${l}, `).join("")}cyan and pink the top and bottom silkscreen, white dashes unrouted connections, orange dashes overlapping parts, red dashes parts off the board, red circles check errors.`
   )
+}
+
+/** The copper layers asked for by name (`copper`), in the stack's order; undefined when none are, and thrown when the board hasn't one of them. */
+function askedCopper(project: Project, input: ToolInput): CopperLayer[] | undefined {
+  const asked = refList(input.copper)?.map((l) => l.trim().toLowerCase())
+  if (!asked?.length) return undefined
+  const all = copperLayers(project.board)
+  const unknown = asked.filter((l) => !(all as readonly string[]).includes(l))
+  if (unknown.length) throw new Error(`This board has no copper layer ${unknown.join(", ")}. Its copper layers are ${all.join(", ")}.`)
+  return all.filter((l) => asked.includes(l))
+}
+
+const SIDES_ROUND = ["front", "front right", "right", "back right", "back", "back left", "left", "front left"]
+
+/** Where the camera stands: the angles given, one of them alone with the other's default, else the preset `side` names. */
+function shotView(input: ToolInput): { view: Board3dShot["view"]; from: string } {
+  const { azimuth, elevation } = input
+  if (typeof azimuth !== "number" && typeof elevation !== "number") {
+    if (input.side === "top") return { view: "top", from: "from above" }
+    if (input.side === "bottom") return { view: "bottom", from: "from below" }
+    return { view: "home", from: "from the front right, three-quarter" }
+  }
+  const up = Math.max(-90, Math.min(90, typeof elevation === "number" ? elevation : input.side === "bottom" ? -35 : 35))
+  // Straight down or up with no azimuth is the preset, the board's north up.
+  if (typeof azimuth !== "number" && Math.abs(up) === 90) return up > 0 ? { view: "top", from: "from above" } : { view: "bottom", from: "from below" }
+  const round = (((typeof azimuth === "number" ? azimuth : 0) % 360) + 360) % 360
+  const height = up === 0 ? "level with the board" : `${Math.abs(up)} degrees ${up > 0 ? "above" : "below"} it`
+  return { view: { azimuth: round, elevation: up }, from: `from its ${SIDES_ROUND[Math.round(round / 45) % 8]} (azimuth ${round}), ${height}` }
+}
+
+/** The ids of the parts named, else of those selected; undefined for neither. */
+function modelsAsked(project: Project, refs: string[] | undefined, selected: string[]): string[] | undefined {
+  const names = new Set(refs?.map((r) => r.trim().toLowerCase()))
+  const ids = names.size ? project.components.filter((c) => names.has(c.ref.toLowerCase())).map((c) => c.id) : selected.flatMap((id) => (id.startsWith("c:") ? [id.slice(2)] : []))
+  return ids.length ? ids : undefined
 }
 
 async function look3d(project: Project, input: ToolInput, ctx: ToolContext): Promise<Looked> {
   if (!resolvedComponents(project).some((c) => c.pcb.placed && onBoard(c))) {
     throw new Error("Nothing is placed on the PCB yet, so the 3D board is empty. Run layout_pcb first.")
   }
-  const side = (input.side as PcbSide | undefined) ?? "both"
-  const view: Board3dView = side === "top" ? "top" : side === "bottom" ? "bottom" : "home"
+  const { view, from } = shotView(input)
+  const only = input.show === "board" || input.show === "parts" ? input.show : undefined
+  const refs = refList(input.refs)
+  const selected = ctx.selection?.() ?? []
+  const framed = frame(project, "pcb", frameRequest(input), selected, "3d")
+  // Models alone: those of the parts named (or picked) and no others.
+  const parts = only === "parts" && !framed.whole ? modelsAsked(project, refs, input.selection === true ? selected : []) : undefined
+  if (only === "parts" && !resolvedComponents(project).some((c) => c.pcb.placed && onBoard(c) && (!parts || parts.includes(c.id)) && modelPlacement(project, c))) {
+    throw new Error(`${parts ? "None of these parts has" : "No part on the board has"} a 3D model, so there is nothing to show without the board. set_3d_model gives a part one.`)
+  }
   const m = measurePcb(project)
   const size = fitSize(4 / 3, input.detail === "high" ? "high" : "normal")
-  const { image, note } = await makeImage((r) => r.board3d(project, view, size, MAX_IMAGE_BYTES), ctx)
-  const from = { home: "from the front right, three-quarter", top: "from above", bottom: "from below" }[view]
-  const lines = [header(`the whole board ${from}`, "A 3D render", image, ctx), ...describePcb(m), ...modelLines(project, refList(input.refs), !image)]
-  if (input.refs || input.selection || input.region) lines.push(`The 3D view always shows the whole board; ${input.refs ? "refs choose whose models are listed, and " : ""}selection and region apply to the schematic and PCB.`)
+  const shot: Board3dShot = {
+    view,
+    // Models alone are framed by themselves, however small; a region is framed as given.
+    ...(!framed.whole && (input.region || !parts) && { area: framed.box }),
+    ...(only && { only }),
+    ...(parts && { parts }),
+  }
+  const { image, note } = await makeImage((r) => r.board3d(project, shot, size, MAX_IMAGE_BYTES), ctx)
+  const what = only === "parts" ? (framed.whole ? "every part's 3D model, without the board," : `the 3D models of ${framed.what}, without the board,`) : only === "board" ? `${framed.what}, bare of parts,` : framed.what
+  const lines = [header(`${what} ${from}`, "A 3D render", image, ctx), ...describePcb(m), ...modelLines(project, refs, !image)]
+  if (framed.problem) lines.push(framed.problem)
   if (note) lines.push(note)
-  return { text: lines.join("\n"), image, problems: pcbProblems(m), target: "3d", what: "the whole board" }
+  return { text: lines.join("\n"), image, problems: pcbProblems(m), target: "3d", what: framed.what }
 }
 
 /** Whose models a 3D look lists without being named: a board this small is listed whole. */
@@ -111,9 +183,11 @@ const MODELS_LISTED = 12
  */
 function modelLines(project: Project, refs: string[] | undefined, numbersOnly: boolean): string[] {
   const placed = resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c) && isPhysical(findPart(c.partId)))
-  const named = refs?.length ? placed.filter((c) => refs.includes(c.ref)) : placed.length <= MODELS_LISTED ? placed : null
+  // Refs in any case, as the picture frames them.
+  const same = (c: { ref: string }, r: string) => c.ref.toLowerCase() === r.trim().toLowerCase()
+  const named = refs?.length ? placed.filter((c) => refs.some((r) => same(c, r))) : placed.length <= MODELS_LISTED ? placed : null
   if (!named) return [`3D models: name refs to list those parts' models and where each is placed (${placed.length} parts are on the board).`]
-  const missing = refs?.filter((r) => !placed.some((c) => c.ref === r)) ?? []
+  const missing = refs?.filter((r) => !placed.some((c) => same(c, r))) ?? []
   const v = (p: { x: number; y: number; z: number }) => `${p.x}, ${p.y}, ${p.z}`
   const lines = [
     "3D models (offset in mm in the footprint's frame, z up from the board on the part's side; rotation in degrees about x, y, z):",
@@ -181,11 +255,12 @@ async function lookFlat(whole: Project, target: "schematic" | "pcb", input: Tool
     // A board's reference images are read from the file store first, so the picture has them (a board with none waits for nothing).
     if (project.images?.length) await preloadImages(project)
     const side = (input.side as PcbSide | undefined) ?? "both"
+    const copper = askedCopper(project, input)
     const wanted = refList(input.layers)
     const extras = new Set<PcbExtra>(wanted ? wanted.filter((l): l is PcbExtra => (PCB_EXTRAS as string[]).includes(l)) : DEFAULT_PCB_EXTRAS)
-    svg = pcbSvg(project, box, size, { side, extras }, m)
+    svg = pcbSvg(project, box, size, { side, copper, extras }, m)
     numbers = describePcb(m)
-    key = pcbKey(side, extras)
+    key = pcbKey(project, side, copper, extras)
     problems = pcbProblems(m)
   }
   const { image, note } = await makeImage((r) => r.svg(svg, size, MAX_IMAGE_BYTES), ctx)
@@ -198,9 +273,9 @@ async function lookFlat(whole: Project, target: "schematic" | "pcb", input: Tool
 export const lookTool: ToolSpec<Prepared> = {
   name: "look",
   description:
-    "See the design: a picture of the schematic, the PCB (top, bottom or both) or the 3D board, drawn for you off screen, plus the numbers behind it (overlaps, parts off the board, unrouted connections, unconnected pins, bounds). " +
-    "Look only after a big step (building or extending a circuit, tidying, layout_pcb, route_pcb), not after every edit, and at most a few times per request. Read the numbers first; the picture shows what they cannot: parts floating apart, labels on symbols, wires through bodies, empty board areas. " +
-    'To read small text or check one area, zoom with refs (e.g. ["U1","C3"]), selection or region instead of looking at the whole thing again.',
+    "See the design: a picture of the schematic, the PCB (any of its copper layers) or the 3D board (from any angle, whole or close up, with its parts' 3D models, bare, or the models alone), drawn for you off screen, plus the numbers behind it (overlaps, parts off the board, unrouted connections, unconnected pins, bounds). " +
+    "Look whenever seeing it helps, as often as you want: before you change a design, while you work and after each big step. Nothing the user sees moves. Read the numbers first; the picture shows what they cannot: parts floating apart, labels on symbols, wires through bodies, empty board areas, a 3D model turned, sunk or off its pads. " +
+    'To read small text or check one area, zoom with refs (e.g. ["U1","C3"]), selection or region: every target takes them.',
   input_schema: {
     type: "object",
     properties: {
@@ -208,21 +283,25 @@ export const lookTool: ToolSpec<Prepared> = {
       side: {
         type: "string",
         enum: ["top", "bottom", "both"],
-        description: "PCB: which copper layer to draw (both: top over bottom). 3D: the camera, from above, from below, or three-quarter (both). Default both. Not used for the schematic.",
+        description: "PCB: which copper layer to draw (both: every layer, top in front). 3D: the camera, from above, from below, or three-quarter (both), when no azimuth or elevation is given. Default both. Not used for the schematic.",
       },
+      copper: { type: "array", items: { type: "string" }, description: 'PCB only: draw just these copper layers instead of side\'s, e.g. ["in1"] (top, in1, in2, ..., bottom)' },
       layers: {
         type: "array",
         items: { type: "string", enum: [...PCB_EXTRAS] },
         description: "PCB only: what to draw besides copper and the board outline. Default silkscreen, ratsnest, labels, pours.",
       },
-      refs: { type: "array", items: { type: "string" }, description: 'Zoom to these parts, e.g. ["U1", "C3"] (schematic and PCB)' },
+      refs: { type: "array", items: { type: "string" }, description: 'Zoom to these parts, e.g. ["U1", "C3"]' },
       selection: { type: "boolean", description: "Zoom to what the user has selected" },
       region: {
         type: "object",
         properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } },
         required: ["x", "y", "width", "height"],
-        description: "Zoom to a rectangle by its lower-left corner and size: schematic units (y up) or PCB millimetres",
+        description: "Zoom to a rectangle by its lower-left corner and size: schematic units (y up) or board millimetres (PCB and 3D)",
       },
+      azimuth: { type: "number", description: "3D only: where the camera stands round the board, in degrees: 0 in front (the board's bottom edge), 90 at its right, 180 behind, 270 at its left. Default 0 when only elevation is given" },
+      elevation: { type: "number", description: "3D only: how high the camera stands, in degrees: 90 straight above, 0 level with the board (to see a model's height or a gap under it), negative from below. Default 35 when only azimuth is given" },
+      show: { type: "string", enum: ["all", "board", "parts"], description: "3D only: all (default), board (bare, to see what parts cover) or parts (the 3D models alone, only those in refs when given)" },
       detail: { type: "string", enum: ["normal", "high"], description: "high is a larger picture (about 1.6 times the tokens) for a crowded view; default normal" },
       sheet: { type: "string", description: "Schematic of a design with sheets: which sheet, e.g. Power or /Power/ (default: the one refs are on, else the sheet shown)" },
     },
@@ -232,9 +311,16 @@ export const lookTool: ToolSpec<Prepared> = {
     const budget = ctx.looks
     if (!budget) return { error: "Pictures are not available here." }
     if (budget.used >= budget.max) return { error: limitMessage(budget.max) }
-    // A sheet that isn't there costs no picture.
+    // A sheet or a copper layer that isn't there costs no picture.
     const sheet = input.target === "schematic" ? lookedSheet(project, input, ctx) : ""
     if (typeof sheet !== "string") return sheet
+    if (input.target === "pcb") {
+      try {
+        askedCopper(project, input)
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) }
+      }
+    }
     budget.used++
     try {
       const target = input.target as Target

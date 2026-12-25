@@ -38,7 +38,21 @@ export const DEFAULT_PCB_EXTRAS: PcbExtra[] = ["silkscreen", "ratsnest", "labels
 
 export interface PcbViewOptions {
   side: PcbSide
+  /** These copper layers and no others, instead of `side`'s: an inner layer alone, say. */
+  copper?: readonly CopperLayer[]
   extras: ReadonlySet<PcbExtra>
+}
+
+/** The copper layers a picture draws, back to front, and the one it is seen from. */
+function shownLayers(project: Project, { side, copper }: PcbViewOptions): { shown: CopperLayer[]; front: CopperLayer } {
+  const all = copperLayers(project.board)
+  if (copper?.length) {
+    const shown = all.filter((l) => copper.includes(l))
+    // Bottom copper without the top is seen in front of the inner layers above it.
+    if (shown.includes("bottom") && !shown.includes("top")) return { shown, front: "bottom" }
+    return { shown: shown.reverse(), front: shown[shown.length - 1] ?? "top" }
+  }
+  return { shown: side === "both" ? [...all].reverse() : [side], front: side === "bottom" ? "bottom" : "top" }
 }
 
 const CHAR_W = 0.62
@@ -152,9 +166,8 @@ export function pcbSvg(project: Project, box: Box, size: PixelSize, opts: PcbVie
   const bd = project.board
   const board: Box = { minX: bd.x - bd.width / 2, maxX: bd.x + bd.width / 2, minY: bd.y - bd.height / 2, maxY: bd.y + bd.height / 2 }
   const r = Math.min(bd.cornerRadius, bd.width / 2, bd.height / 2)
-  const shown: CopperLayer[] = opts.side === "both" ? [...copperLayers(project.board)].reverse() : [opts.side]
+  const { shown, front } = shownLayers(project, opts)
   const shownSet = new Set(shown)
-  const front: CopperLayer = opts.side === "bottom" ? "bottom" : "top"
   const placed = resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c))
   const has = (x: PcbExtra) => opts.extras.has(x)
   // The drawings on the board and in its placed parts, by what their layer is for; none on a board that has none.

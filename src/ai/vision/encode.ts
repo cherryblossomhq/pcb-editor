@@ -1,3 +1,4 @@
+import type { Box } from "../../lib/geometry"
 import type { Project } from "../../model/types"
 import type { PixelSize } from "./limits"
 
@@ -12,6 +13,8 @@ export interface LookImage {
   height: number
   /** Encoded size, before base64. */
   bytes: number
+  /** What the picture leaves out that the model would expect in it (a 3D model whose file couldn't be read), in a sentence. */
+  note?: string
 }
 
 /** What a canvas offers the encoder, so a fake can stand in for one. */
@@ -23,11 +26,28 @@ export interface DrawnCanvas {
 
 export type Board3dView = "home" | "top" | "bottom"
 
+/** Where a 3D look stands, in degrees: `azimuth` round the board (0 in front of its bottom edge, 90 at its right, 180 behind it), `elevation` above its plane (90 straight above, negative from below). */
+export interface Board3dAngle {
+  azimuth: number
+  elevation: number
+}
+
+/** One picture of the 3D board: from where, of what. */
+export interface Board3dShot {
+  view: Board3dView | Board3dAngle
+  /** The area of the board it frames, in board mm; all of what is shown when absent. */
+  area?: Box
+  /** `board`: the bare board, no parts. `parts`: the parts' models alone, no board. Everything when absent. */
+  only?: "board" | "parts"
+  /** With `only: "parts"`: the parts drawn, by component id; all of them when absent. */
+  parts?: string[]
+}
+
 export interface LookRenderer {
   /** Draw an SVG at `size` pixels and encode it under `maxBytes`. */
   svg(svg: string, size: PixelSize, maxBytes: number): Promise<LookImage>
-  /** Draw the 3D board off screen from a preset view and encode it under `maxBytes`. */
-  board3d(project: Project, view: Board3dView, size: PixelSize, maxBytes: number): Promise<LookImage>
+  /** Draw the 3D board off screen and encode it under `maxBytes`. */
+  board3d(project: Project, shot: Board3dShot, size: PixelSize, maxBytes: number): Promise<LookImage>
 }
 
 let installed: LookRenderer | null | undefined

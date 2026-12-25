@@ -914,10 +914,10 @@ export class BoardScene {
     this.key.shadow.needsUpdate = true
   }
 
-  /** How far back the camera must sit to frame `box`, at its own field of view. */
-  private fitDistanceOf(box: THREE.Box3): number {
+  /** How far back the camera must sit to frame `box`, or a ball of radius `least` when the box is smaller, at its own field of view. */
+  private fitDistanceOf(box: THREE.Box3, least = FIT_MIN_RADIUS): number {
     const size = box.getSize(new THREE.Vector3())
-    const radius = Math.max(0.5 * Math.hypot(size.x, size.y, size.z), FIT_MIN_RADIUS)
+    const radius = Math.max(0.5 * Math.hypot(size.x, size.y, size.z), least)
     const vFov = THREE.MathUtils.degToRad(FOV)
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect)
     return (radius / Math.sin(Math.min(vFov, hFov) / 2)) * FIT_MARGIN
@@ -981,6 +981,71 @@ export class BoardScene {
     this.camera.position.set(...position)
     this.controls.update()
     this.requestRender()
+  }
+
+  /**
+   * Frame part of the board for a picture nobody steers (`look`), from `dir` (pointing from the board towards the camera): an area of it in
+   * mm, with the parts standing in it, or all that is shown. Closer than the controls let a user zoom, so one small part can fill the picture.
+   */
+  aim(dir: THREE.Vector3, area: { minX: number; minY: number; maxX: number; maxY: number } | null) {
+    const box = area ? this.areaBox(area) : this.shownBox()
+    const dist = this.fitDistanceOf(box, 1)
+    const target = box.getCenter(new THREE.Vector3())
+    this.camera.near = Math.max(0.02, dist / 300)
+    this.camera.far = Math.max(dist, this.fitDistance()) * 40
+    this.camera.updateProjectionMatrix()
+    this.controls.minDistance = 0
+    this.controls.maxDistance = Infinity
+    const pos = target.clone().addScaledVector(dir.clone().normalize(), dist)
+    this.lookFrom([pos.x, pos.y, pos.z], [target.x, target.y, target.z])
+  }
+
+  /** What `aim` frames of an area: the board under it, up (or down) to the tallest part whose middle is in it. */
+  private areaBox(area: { minX: number; minY: number; maxX: number; maxY: number }): THREE.Box3 {
+    const half = (this.last?.project.board.thickness ?? 1.6) / 2
+    const box = new THREE.Box3(new THREE.Vector3(area.minX, area.minY, -half), new THREE.Vector3(area.maxX, area.maxY, half))
+    for (const holder of this.partHolders()) {
+      if (!holder.visible || !this.parts?.visible) continue
+      const b = partBox(holder)
+      const c = b.getCenter(new THREE.Vector3())
+      if (b.isEmpty() || c.x < area.minX || c.x > area.maxX || c.y < area.minY || c.y > area.maxY) continue
+      box.min.z = Math.min(box.min.z, b.min.z)
+      box.max.z = Math.max(box.max.z, b.max.z)
+    }
+    return box
+  }
+
+  /** The box of all that is drawn: the board and the parts near it, or with the board hidden (`showOnly`) the parts alone. */
+  private shownBox(): THREE.Box3 {
+    if (this.board?.group.visible !== false) return this.bounds
+    const box = this.partsBox()
+    return box.isEmpty() ? this.bounds : box
+  }
+
+  /** The box of the parts' models drawn, empty when there are none. */
+  private partsBox(): THREE.Box3 {
+    const box = new THREE.Box3()
+    for (const holder of this.partHolders()) if (holder.visible) box.union(partBox(holder))
+    return box
+  }
+
+  /** Draw the bare board, or the parts' models alone (these ones, by component id, or all), for a picture; the next `setProject` that rebuilds them shows them again. False when that leaves nothing to see. */
+  showOnly(what: "board" | "parts", ids?: readonly string[]): boolean {
+    if (what === "board") {
+      this.setPartsVisible(false)
+      return true
+    }
+    if (this.board) this.board.group.visible = false
+    if (this.floor) this.floor.group.visible = false
+    for (const holder of this.partHolders()) {
+      holder.visible = !ids || ids.includes(holder.userData.componentId as string)
+      // The shadow a part casts on the board, which isn't there.
+      holder.traverse((o) => {
+        if (o.userData.contactShadow) o.visible = false
+      })
+    }
+    this.requestRender()
+    return !this.partsBox().isEmpty()
   }
 
   /** Orbit from a drag on the view cube (pixels). */
