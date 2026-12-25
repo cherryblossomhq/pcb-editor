@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { executeTool, runTool, TOOL_DEFINITIONS, toolActivityLabel } from "../src/ai/tools"
-import { setLookRenderer, type Board3dView, type LookImage, type LookRenderer } from "../src/ai/vision/encode"
-import { LOOK_SIZES, MAX_IMAGE_BYTES, MAX_LOOKS_PER_REQUEST, newLookBudget } from "../src/ai/vision/limits"
+import { setLookRenderer, type Board3dShot, type LookImage, type LookRenderer } from "../src/ai/vision/encode"
+import { LOOK_SIZES, MAX_IMAGE_BYTES, newLookBudget } from "../src/ai/vision/limits"
 import { addComponent, createProject } from "../src/model/ops"
 import type { Project } from "../src/model/types"
+import { copperColor } from "../src/editor/theme"
 import { connectModelFiles } from "../src/store/modelFiles"
 
 interface Drawn {
@@ -12,11 +13,12 @@ interface Drawn {
   height: number
   maxBytes: number
   svg?: string
-  view?: Board3dView
+  shot?: Board3dShot
 }
 
 let drawn: Drawn[] = []
 let fail: string | null = null
+let note: string | null = null
 
 const picture = (width: number, height: number): LookImage => ({ mediaType: "image/png", base64: Buffer.from(`picture-${drawn.length}`).toString("base64"), width, height, bytes: 12 })
 
@@ -26,10 +28,10 @@ const fake: LookRenderer = {
     drawn.push({ kind: "svg", ...size, maxBytes, svg })
     return picture(size.width, size.height)
   },
-  async board3d(_project, view, size, maxBytes) {
+  async board3d(_project, shot, size, maxBytes) {
     if (fail) throw new Error(fail)
-    drawn.push({ kind: "3d", ...size, maxBytes, view })
-    return picture(size.width, size.height)
+    drawn.push({ kind: "3d", ...size, maxBytes, shot })
+    return { ...picture(size.width, size.height), ...(note && { note }) }
   },
 }
 
@@ -53,6 +55,7 @@ const look = (p: Project, input: Record<string, unknown>, ctx: Parameters<typeof
 beforeEach(() => {
   drawn = []
   fail = null
+  note = null
   setLookRenderer(fake)
 })
 afterEach(() => setLookRenderer(undefined))
@@ -137,13 +140,83 @@ describe("the look tool", () => {
     expect(drawn).toHaveLength(0)
 
     const p = step(circuit(), "layout_pcb", {})
-    const out = await look(p, { target: "3d", side: "bottom", refs: ["R1"] })
+    const out = await look(p, { target: "3d", side: "bottom" })
     expect(out.isError).toBe(false)
-    expect(drawn[0]).toMatchObject({ kind: "3d", view: "bottom", maxBytes: MAX_IMAGE_BYTES })
-    expect(out.result).toContain("from below")
-    expect(out.result).toContain("always shows the whole board")
+    expect(drawn[0]).toMatchObject({ kind: "3d", shot: { view: "bottom" }, maxBytes: MAX_IMAGE_BYTES })
+    expect(out.result).toContain("the whole board from below")
     expect((await look(p, { target: "3d" })).result).toContain("three-quarter")
-    expect(drawn[1].view).toBe("home")
+    expect(drawn[1].shot).toEqual({ view: "home" })
+  })
+
+  it("takes the 3D camera anywhere round the board", async () => {
+    const p = step(circuit(), "layout_pcb", {})
+    const angle = async (input: Record<string, unknown>) => {
+      const out = await look(p, { target: "3d", ...input })
+      expect(out.isError, out.result).toBe(false)
+      return { view: drawn.at(-1)!.shot!.view, text: out.result }
+    }
+    const level = await angle({ azimuth: 90, elevation: 0 })
+    expect(level.view).toEqual({ azimuth: 90, elevation: 0 })
+    expect(level.text).toContain("from its right (azimuth 90), level with the board")
+    const under = await angle({ azimuth: -135, elevation: -20 })
+    expect(under.view).toEqual({ azimuth: 225, elevation: -20 })
+    expect(under.text).toContain("from its back left (azimuth 225), 20 degrees below it")
+    // One angle alone takes the other's default, and straight down or up is the preset, north up.
+    expect((await angle({ azimuth: 180 })).view).toEqual({ azimuth: 180, elevation: 35 })
+    expect((await angle({ elevation: 10 })).view).toEqual({ azimuth: 0, elevation: 10 })
+    expect((await angle({ elevation: 90 })).view).toBe("top")
+    expect((await angle({ elevation: -400 })).view).toBe("bottom")
+  })
+
+  it("zooms the 3D view to parts, a selection or a region, and shows the board or the models alone", async () => {
+    const p = step(circuit(), "layout_pcb", {})
+    const r1 = p.components.find((c) => c.ref === "R1")!
+    const near = await look(p, { target: "3d", refs: ["R1"] })
+    expect(near.result).toContain("showing R1 from the front right")
+    const { area } = drawn[0].shot!
+    expect((area!.minX + area!.maxX) / 2).toBeCloseTo(r1.pcb.x, 0)
+    expect(area!.maxX - area!.minX).toBeLessThan(p.board.width)
+
+    await look(p, { target: "3d", region: { x: 0, y: 0, width: 4, height: 3 } })
+    expect(drawn[1].shot!.area).toEqual({ minX: 0, minY: 0, maxX: 4, maxY: 3 })
+
+    const bare = await look(p, { target: "3d", show: "board" })
+    expect(bare.result).toContain("the whole board, bare of parts,")
+    expect(drawn[2].shot).toEqual({ view: "home", only: "board" })
+
+    // The models named and no others, framed by themselves.
+    const model = await look(p, { target: "3d", show: "parts", refs: ["r1"], elevation: 0 })
+    expect(model.result).toContain("the 3D models of R1, without the board, from its front")
+    expect(drawn[3].shot).toEqual({ view: { azimuth: 0, elevation: 0 }, only: "parts", parts: [r1.id] })
+    await look(p, { target: "3d", show: "parts", selection: true }, { looks: newLookBudget(), selection: () => [`c:${r1.id}`] })
+    expect(drawn[4].shot).toMatchObject({ only: "parts", parts: [r1.id] })
+    // What the user has selected is not taken for what was asked.
+    await look(p, { target: "3d", show: "parts" }, { looks: newLookBudget(), selection: () => [`c:${r1.id}`] })
+    expect(drawn[5].shot).toEqual({ view: "home", only: "parts" })
+  })
+
+  it("passes on what a 3D picture had to leave out", async () => {
+    note = "1 3D model file(s) were still being read."
+    const out = await look(step(circuit(), "layout_pcb", {}), { target: "3d" })
+    expect(out.images).toHaveLength(1)
+    expect(out.result).toContain(note)
+  })
+
+  it("draws the copper layers named, an inner one alone too, and names the ones a board has", async () => {
+    let p = step(circuit(), "set_board", { copper_layers: 4 })
+    p = step(p, "layout_pcb", {})
+    p = { ...p, traces: [{ id: "t1", layer: "in1", width: 0.3, points: [{ x: 0, y: 0 }, { x: 5, y: 0 }], netId: "" }] as unknown as Project["traces"] }
+    const inner = await look(p, { target: "pcb", copper: ["in1"] })
+    expect(inner.isError, inner.result).toBe(false)
+    expect(inner.result).toContain("the in1 copper layer only")
+    expect(inner.result).toContain(`${copperColor("in1")} in1`)
+    expect(drawn[0].svg).toContain(`stroke="${copperColor("in1")}"`)
+    await look(p, { target: "pcb", copper: ["top", "in2"] })
+    expect(drawn[1].svg).not.toContain(`stroke="${copperColor("in1")}"`)
+    expect((await look(p, { target: "pcb" })).result).toContain("all 4 copper layers")
+    const none = await look(p, { target: "pcb", copper: ["in7"] })
+    expect(none.isError).toBe(true)
+    expect(none.result).toContain("no copper layer in7. Its copper layers are top, in1, in2, bottom")
   })
 
   it("makes a bigger picture only when asked, and still inside the cap", async () => {
@@ -154,20 +227,25 @@ describe("the look tool", () => {
     expect(drawn[1].width * drawn[1].height).toBeLessThanOrEqual(LOOK_SIZES.high.maxPixels)
   })
 
-  it("stops at the cap: the fourth look is refused in code and draws nothing", async () => {
+  it("looks as often as it is asked to", async () => {
     const p = circuit()
     const ctx = { looks: newLookBudget() }
-    for (let i = 0; i < MAX_LOOKS_PER_REQUEST; i++) expect((await look(p, { target: "schematic" }, ctx)).isError).toBe(false)
-    expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST)
+    for (let i = 0; i < 40; i++) expect((await look(p, { target: "schematic" }, ctx)).isError).toBe(false)
+    expect(drawn).toHaveLength(40)
+  })
+
+  it("stops at a cap a host gives: the next look is refused in code and draws nothing", async () => {
+    const p = circuit()
+    const ctx = { looks: newLookBudget(3) }
+    for (let i = 0; i < 3; i++) expect((await look(p, { target: "schematic" }, ctx)).isError).toBe(false)
+    expect(drawn).toHaveLength(3)
     const refused = await look(p, { target: "schematic" }, ctx)
     expect(refused.isError).toBe(true)
     expect(refused.images).toBeUndefined()
     expect(refused.summary).toBe("Look limit reached for this request")
-    expect(refused.result).toContain(`all ${MAX_LOOKS_PER_REQUEST} pictures`)
+    expect(refused.result).toContain("all 3 pictures")
     expect(refused.result).toContain("tell the user plainly what you saw and what you changed")
-    expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST)
-    // A new request starts with a full allowance.
-    expect((await look(p, { target: "schematic" }, { looks: newLookBudget() })).isError).toBe(false)
+    expect(drawn).toHaveLength(3)
   })
 
   it("counts a look that failed against the cap, so a broken view cannot be retried forever", async () => {

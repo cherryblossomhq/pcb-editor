@@ -58,6 +58,22 @@ export const PROXY_IMAGE_BUDGET: ImageBudget = {
 export const countImages = (history: ChatMessage[]) =>
   history.reduce((n, m) => n + (m.role === "user" && Array.isArray(m.content) ? m.content.filter(isImage).length : 0), 0)
 
+/** Whether the conversation holds more pictures than one request may carry. */
+export function overImageBudget(history: ChatMessage[], budget: ImageBudget = PROXY_IMAGE_BUDGET): boolean {
+  let count = 0
+  let chars = 0
+  for (const m of history) {
+    if (m.role !== "user" || !Array.isArray(m.content)) continue
+    for (const part of m.content) {
+      if (part.type !== "image_url") continue
+      count++
+      chars += part.image_url.url.length
+      if (part.image_url.url.length > budget.maxEach) return true
+    }
+  }
+  return count > budget.maxCount || chars > budget.maxTotal
+}
+
 /**
  * Keep the `keep` newest pictures in the conversation and swap the rest for a line of text.
  * Pictures are counted one by one, newest first, across the whole history, so a message with

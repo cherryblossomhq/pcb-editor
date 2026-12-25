@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearHistory, runCopilot, type CopilotEvent } from "../src/ai/copilot"
 import { connectManagedAi } from "../src/ai/managedAi"
 import { setLookRenderer, type LookRenderer } from "../src/ai/vision/encode"
-import { KEEP_IMAGES, MAX_IMAGE_BYTES, MAX_LOOKS_PER_REQUEST } from "../src/ai/vision/limits"
+import { KEEP_IMAGES, MAX_IMAGE_BYTES, PROXY_MAX_IMAGES } from "../src/ai/vision/limits"
 import { OMITTED } from "../src/ai/vision/messages"
 // The proxy's own rules: what the editor sends is checked against the real thing.
 import { imagePolicyError } from "./fixtures/imagePolicy"
@@ -15,7 +15,7 @@ import { DEFAULT_SETTINGS } from "../src/store/settings"
 import { useUi } from "../src/store/uiStore"
 
 // The whole loop with a scripted model (no model is called): build a circuit, look, fix what the
-// numbers name, look again, and be stopped by the cap on the pictures. What the proxy would be
+// numbers name, look again, as often as it wants. What the proxy would be
 // sent is checked on the way out.
 
 const account: MeResponse = {
@@ -152,62 +152,25 @@ describe("a request that looks at its own work", () => {
     }
   })
 
-  // As many looks in one turn as a request allows.
-  const fullBatch = () => Array.from({ length: MAX_LOOKS_PER_REQUEST }, () => ["look", { target: "schematic" }] as [name: string, input: object])
-
-  it("refuses a look past the cap with a plain message, draws nothing, and the model still reports", async () => {
+  it("looks as often as it wants: no look in a long request is refused", async () => {
+    const LOOKS = 20
     replies = [
       calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]),
-      calls(...fullBatch()),
-      calls(["look", { target: "schematic" }]),
-      says("I looked as often as I could and then stopped; here is what I saw."),
+      ...Array.from({ length: LOOKS }, () => calls(["look", { target: "schematic" }])),
+      says("Nothing left to fix."),
     ]
     const events = await run("check it over and over")
-
-    const looks = lookEnds(events)
-    expect(looks.map((e) => e.isError)).toEqual([...Array(MAX_LOOKS_PER_REQUEST).fill(false), true])
-    expect(looks[MAX_LOOKS_PER_REQUEST].summary).toBe("Look limit reached for this request")
-    expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST)
-
-    const last = sent.at(-1)!.messages
-    expect(lastToolResult(last)).toContain(`all ${MAX_LOOKS_PER_REQUEST} pictures`)
-    expect(lastToolResult(last)).toContain("tell the user plainly")
-    // The refused look added no picture: the ones of the turn before are all there is.
-    expect(imagesIn(last)).toHaveLength(MAX_LOOKS_PER_REQUEST)
-    expect(events.at(-1)).toMatchObject({ type: "done" })
-
-    // The next message the user sends gets a full allowance again.
-    replies = [calls(["look", { target: "schematic" }]), says("Looked again.")]
-    const again = await run("once more")
-    expect(lookEnds(again).map((e) => e.isError)).toEqual([false])
-    expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST + 1)
+    expect(lookEnds(events).map((e) => e.isError)).toEqual(Array(LOOKS).fill(false))
+    expect(drawn).toHaveLength(LOOKS)
+    for (const body of sent) expect(imagePolicyError({ model: "vendor/large", ...body })).toBeNull()
+    // The picture just taken is always in what is sent next.
+    sent.slice(2).forEach((body, i) => {
+      expect(imagesIn(body.messages).at(-1)!.image_url!.url).toContain(Buffer.from(`picture ${i + 1}`).toString("base64"))
+    })
   })
 
-  it("keeps answering a look past the cap with the cap's own message: the repeat guard never takes over", async () => {
-    replies = [
-      calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]),
-      calls(...fullBatch()),
-      calls(["look", { target: "schematic" }]),
-      calls(["look", { target: "schematic" }]),
-      calls(["look", { target: "schematic" }]),
-      says("Done looking."),
-    ]
-    const events = await run("keep looking")
-
-    // Three refusals in a row for the same input, each the cap's message, none the guard's.
-    const refused = lookEnds(events).slice(MAX_LOOKS_PER_REQUEST)
-    expect(refused).toHaveLength(3)
-    expect(refused.every((e) => e.isError && e.summary === "Look limit reached for this request")).toBe(true)
-    const results = sent.at(-1)!.messages.filter((m) => m.role === "tool").slice(-3).map((m) => String(m.content))
-    for (const text of results) {
-      expect(text).toContain(`all ${MAX_LOOKS_PER_REQUEST} pictures`)
-      expect(text).not.toContain("already failed")
-    }
-    expect(drawn).toHaveLength(MAX_LOOKS_PER_REQUEST)
-  })
-
-  it("lets the guard stop an identical look that keeps failing, without spending a picture on the refused one", async () => {
-    // An empty PCB has nothing to show in 3D, so this look fails each time and uses up a look.
+  it("lets the guard stop an identical look that keeps failing, and not a different one", async () => {
+    // An empty PCB has nothing to show in 3D, so this look fails each time.
     const failing: [string, object] = ["look", { target: "3d" }]
     replies = [
       calls(failing),
@@ -222,24 +185,20 @@ describe("a request that looks at its own work", () => {
     expect(looks.map((e) => e.isError)).toEqual([true, true, true, false])
     const guarded = sent[3].messages.filter((m) => m.role === "tool").at(-1)!
     expect(String(guarded.content)).toContain("already failed 2 times")
-    // Two failures used two looks; the guard's refusal used none, so a different look still had one.
     expect(drawn).toHaveLength(1)
   })
 
-  it("keeps only the newest pictures in what is sent, and says an old one was left out", async () => {
-    replies = [
-      calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]),
-      calls(["look", { target: "schematic" }]),
-      calls(["look", { target: "schematic" }]),
-      calls(["look", { target: "schematic" }]),
-      says("Done."),
-    ]
-    await run("look three times")
+  it("keeps every picture a request may carry, then the newest few at once, and says an old one was left out", async () => {
+    const one = calls(["look", { target: "schematic" }])
+    replies = [calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]), ...Array(PROXY_MAX_IMAGES + 2).fill(one), says("Done.")]
+    await run("look and look")
+    // Up to what the proxy takes nothing sent before changes, so its cache holds; past it, several go together.
+    expect(sent.map((b) => imagesIn(b.messages).length)).toEqual([0, 0, 1, 2, 3, 4, 5, 6, 7, 8, KEEP_IMAGES, KEEP_IMAGES + 1])
+    expect(JSON.stringify(sent[9].messages)).not.toContain(OMITTED)
     const last = sent.at(-1)!.messages
-    expect(imagesIn(last)).toHaveLength(KEEP_IMAGES)
     expect(JSON.stringify(last)).toContain(OMITTED)
     // Every look still has its own tool result, so no call is left without an answer.
-    expect(last.filter((m) => m.role === "tool")).toHaveLength(4)
+    expect(last.filter((m) => m.role === "tool")).toHaveLength(PROXY_MAX_IMAGES + 3)
   })
 
   it("still answers when the editor has nowhere to draw: the model gets the numbers", async () => {
@@ -291,28 +250,25 @@ describe("pictures over many requests", () => {
 
     expect(made).toHaveLength(9)
     expect(sent).toHaveLength(7)
-    // Every request sent is one the proxy accepts, and none holds more than one batch of pictures.
-    for (const body of sent) {
-      expect(proxyAccepts(body)).toBeNull()
-      expect(imagesIn(body.messages).length).toBeLessThanOrEqual(MAX_LOOKS_PER_REQUEST)
-    }
-    // The request after each batch holds all three of its pictures, in order, and nothing older.
+    for (const body of sent) expect(proxyAccepts(body)).toBeNull()
+    // The request after each batch holds all three of its pictures, in order, and the newest of the older ones.
     expect(wirePictures(sent[2].messages)).toEqual(made.slice(0, 3))
-    expect(wirePictures(sent[4].messages)).toEqual(made.slice(3, 6))
-    expect(wirePictures(sent[6].messages)).toEqual(made.slice(6, 9))
+    expect(wirePictures(sent[4].messages)).toEqual(made.slice(6 - KEEP_IMAGES, 6))
+    expect(wirePictures(sent[6].messages)).toEqual(made.slice(9 - KEEP_IMAGES, 9))
     // What the older ones were is still said, where each stood.
     expect(JSON.stringify(sent[6].messages)).toContain(OMITTED)
   })
 
-  it("keeps the newest two pictures across batches of one look, and the whole of a batch of three", async () => {
-    const made = bigPictures()
+  it("keeps the whole of a batch bigger than it usually keeps, and no older picture", async () => {
+    const made = bigPictures(100_000)
     const one = calls(["look", { target: "schematic" }])
-    replies = [calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]), one, one, one, says("Done."), threeLooks, says("Done.")]
+    const batch = PROXY_MAX_IMAGES - 1
+    const many = calls(...Array.from({ length: batch }, () => ["look", { target: "schematic" }] as [name: string, input: object]))
+    replies = [calls(["add_component", { part_id: "resistor", x: 0, y: 0 }]), one, one, says("Done."), many, says("Done.")]
     await run("one at a time")
-    expect(wirePictures(sent.at(-1)!.messages)).toEqual(made.slice(1, 3))
-    await run("three at once")
-    // Three arrived together: all three stay, which is one more than the usual two, and no older one.
-    expect(wirePictures(sent.at(-1)!.messages)).toEqual(made.slice(3, 6))
+    expect(wirePictures(sent.at(-1)!.messages)).toEqual(made.slice(0, 2))
+    await run("many at once")
+    expect(wirePictures(sent.at(-1)!.messages)).toEqual(made.slice(2, 2 + batch))
     for (const body of sent) expect(proxyAccepts(body)).toBeNull()
   })
 

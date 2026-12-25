@@ -13,6 +13,8 @@ import { onBoard } from "../../model/partFlags"
 // a rectangle. Pure, and the same boxes the renderers and the numbers use.
 
 export type ViewKind = "schematic" | "pcb"
+/** How a view's parts are framed: the 3D board is the PCB's plan, seen closer. */
+type Closeness = ViewKind | "3d"
 
 export interface FrameRequest {
   refs?: string[]
@@ -26,16 +28,18 @@ export interface Framed {
   what: string
   /** A sentence of trouble, or empty: unknown refs, nothing selected. */
   problem: string
+  /** It shows all there is, asked for or for want of anything else to show. */
+  whole?: true
 }
 
 /** Margin around the thing shown, as a share of its size, and the least it gets (world units). */
-const MARGIN = { schematic: { share: 0.12, least: 0.5 }, pcb: { share: 0.08, least: 2 } }
+const MARGIN = { schematic: { share: 0.12, least: 0.5 }, pcb: { share: 0.08, least: 2 }, "3d": { share: 0.08, least: 0.5 } }
 /** The smallest box a picture may show, so one part is not blown up to fill a screen. */
-const LEAST_SIZE = { schematic: 3, pcb: 12 }
+const LEAST_SIZE = { schematic: 3, pcb: 12, "3d": 3 }
 
 const sizeOf = (b: Box) => ({ w: b.maxX - b.minX, h: b.maxY - b.minY })
 
-function grow(box: Box, kind: ViewKind): Box {
+function grow(box: Box, kind: Closeness): Box {
   const m = MARGIN[kind]
   const { w, h } = sizeOf(box)
   const pad = Math.max(m.least, Math.max(w, h) * m.share)
@@ -108,12 +112,15 @@ function refsText(refs: string[]) {
   return refs.length > SHOWN ? `${list(refs.slice(0, SHOWN))} and ${refs.length - SHOWN} more` : list(refs)
 }
 
-/** `selection` holds the editor's selection ids: `c:` parts, `w:` wires, `l:` labels, `b:` blocks, `d:` drawings, `t:` traces, `v:` vias. */
-export function frame(project: Project, kind: ViewKind, req: FrameRequest, selection: string[] = []): Framed {
+/**
+ * `selection` holds the editor's selection ids: `c:` parts, `w:` wires, `l:` labels, `b:` blocks, `d:` drawings, `t:` traces, `v:` vias.
+ * `closeness`: how close parts are seen, the view's own unless said (`3d`).
+ */
+export function frame(project: Project, kind: ViewKind, req: FrameRequest, selection: string[] = [], closeness: Closeness = kind): Framed {
   const whole = (): Framed => {
-    if (kind === "pcb") return { box: grow(pcbContent(project), kind), what: "the whole board", problem: "" }
+    if (kind === "pcb") return { box: grow(pcbContent(project), kind), what: "the whole board", problem: "", whole: true }
     const content = schematicContent(project)
-    return content ? { box: grow(content, kind), what: "the whole sheet", problem: "" } : { box: { minX: -2, maxX: 2, minY: -1.5, maxY: 1.5 }, what: "an empty sheet", problem: "" }
+    return content ? { box: grow(content, kind), what: "the whole sheet", problem: "", whole: true } : { box: { minX: -2, maxX: 2, minY: -1.5, maxY: 1.5 }, what: "an empty sheet", problem: "", whole: true }
   }
 
   if (req.region) {
@@ -185,5 +192,5 @@ export function frame(project: Project, kind: ViewKind, req: FrameRequest, selec
   if (!Number.isFinite(b.minX)) return { ...whole(), problem: `${problem} Showing the whole view.`.trim() }
   const bySelection = !req.refs?.length
   const what = bySelection ? (names.length ? `the selection (${refsText(names)})` : "the selection") : refsText(names)
-  return { box: grow(b, kind), what, problem }
+  return { box: grow(b, closeness), what, problem }
 }

@@ -23,7 +23,7 @@ export interface Attachment extends AttachmentInfo {
 }
 
 export const MAX_ATTACHMENTS = 6
-/** Pinned for the whole request (`pruneImages`), so with a request's five of `look`'s they stay within the proxy's eight. */
+/** Pinned for the whole request (`pruneImages`): they leave five of the proxy's eight for `look`'s. */
 export const MAX_ATTACHED_PICTURES = 3
 /** Before base64: three (1.2 MB as base64) leave the proxy's 3.2 MB a request room for three of `look`'s (more are dropped oldest first). */
 export const MAX_ATTACHED_IMAGE_BYTES = 300_000

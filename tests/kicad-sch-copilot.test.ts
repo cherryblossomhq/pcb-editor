@@ -10,7 +10,7 @@ import { importSheet, place } from "./kicad-sch-parts"
 // units and KiCad symbols is given only to a design that has such parts.
 
 /** The system prompt as it is on main, as sha1 of its text: a design with no KiCad symbols is given exactly this. */
-const BASE_SHA = "4ac675d5dd6205a20b5ddf1fb7de702699d48a64"
+const BASE_SHA = "e8ba3ce578980d2a9d11de19d299bc919d1bbfa4"
 /**
  * The prompt grew by one bullet (340 characters) that tells Sakura when to split a design into sheets and which tools do it; every design is given it, since a design with one sheet is where the first sheet is made.
  * Then 10 characters shorter: an empty sheet is tidied with whole_sheet rather than no blocks, which is the same to Sakura and the only way that works over MCP.
@@ -100,8 +100,9 @@ const BASE_SHA = "4ac675d5dd6205a20b5ddf1fb7de702699d48a64"
  * Then 310 longer: the board's ⌘C, ⌘V and ⌘D, and the right-click menu's Array… and Copy layout to other channels.
  * Then 242 longer: Export lists the assembly drawing (in the fabrication files and on its own) and the schematic PDF.
  * Then 1223 longer: simulate checks the values of each analog or power block it built, and Simulation is in the editor's tour.
+ * Then 757 longer: Sakura looks as often as it wants, on the PCB by copper layer and in 3D from any side, close up, bare or the models alone.
  */
-const BASE_CHARS = 38846
+const BASE_CHARS = 39603
 /** The tool definitions on main, as JSON bytes: what the KiCad import adds (the board's and the schematic's together) is small. */
 const TOOLS_ON_MAIN = 35524
 /** What the board lanes added on top of the join, in bytes: X2 (`set_board` takes an outline and cutouts, `place_parts` takes degrees: 617 bytes) and X3 (`set_pour` takes a polygon, a priority, a keepout and an id: 511 bytes); X1, X4 and X5 add the layers to `set_board` and the tracks (245 bytes); X10, X11, X12 and X14 add none. */
@@ -259,6 +260,9 @@ const SIMULATE_GROWTH = 81104 - 78031 // round 2: the chips it simulates named i
 
 const text = (blocks: ReturnType<typeof systemMessageFor>["content"]) => (typeof blocks === "string" ? [blocks] : blocks.map((b) => b.text))
 
+/** look: any copper layer, and the 3D board from any angle, close up, bare or its models alone (copper, azimuth, elevation, show). */
+const LOOK_FREELY_GROWTH = 82158 - 81163
+
 describe("Sakura's system prompt", () => {
   it("is byte for byte the old prompt for a design with no KiCad symbols, with no note about units", () => {
     for (const ex of EXAMPLES) {
@@ -298,6 +302,6 @@ describe("Sakura's system prompt", () => {
 
   it("keeps the growth of the tool descriptions and schemas small", () => {
     const size = Buffer.byteLength(JSON.stringify(TOOL_DEFINITIONS))
-    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH - EDIT_NET_LIST_GROWTH - HAND_COPPER_GROWTH - TOPIC_GUIDES_GROWTH - MCP_GAPS_GROWTH - TEARDROPS_GROWTH - PINOUT_TRUST_GROWTH - OUTLINE_SCALE_GROWTH - CUTOUTS_FENCE_GROWTH - NET_LOOKS_GROWTH - DIFF_PAIRS_GROWTH - LENGTH_TUNING_GROWTH - SIMULATE_GROWTH).toBeLessThan(2100)
+    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH - EDIT_NET_LIST_GROWTH - HAND_COPPER_GROWTH - TOPIC_GUIDES_GROWTH - MCP_GAPS_GROWTH - TEARDROPS_GROWTH - PINOUT_TRUST_GROWTH - OUTLINE_SCALE_GROWTH - CUTOUTS_FENCE_GROWTH - NET_LOOKS_GROWTH - DIFF_PAIRS_GROWTH - LENGTH_TUNING_GROWTH - SIMULATE_GROWTH - LOOK_FREELY_GROWTH).toBeLessThan(2100)
   })
 })

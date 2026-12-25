@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { fakePicture } from "./fixtures/pictures"
 import type { ChatMessage } from "../src/ai/managedAi"
-import { KEEP_IMAGES, MAX_IMAGE_BYTES, MAX_LOOKS_PER_REQUEST, PROXY_MAX_IMAGE_CHARS_EACH, PROXY_MAX_IMAGE_CHARS_TOTAL, PROXY_MAX_IMAGES } from "../src/ai/vision/limits"
-import { ATTACHMENTS_HEADER, countImages, dataUrl, OMITTED, OMITTED_ATTACHED, pictureMessage, pruneImages } from "../src/ai/vision/messages"
+import { KEEP_IMAGES, MAX_IMAGE_BYTES, PROXY_MAX_IMAGE_CHARS_EACH, PROXY_MAX_IMAGE_CHARS_TOTAL, PROXY_MAX_IMAGES } from "../src/ai/vision/limits"
+import { ATTACHMENTS_HEADER, countImages, dataUrl, OMITTED, OMITTED_ATTACHED, overImageBudget, pictureMessage, pruneImages } from "../src/ai/vision/messages"
 // The proxy's rules for pictures, so what the editor sends is checked against its limits.
 import { imagePolicyError } from "./fixtures/imagePolicy"
 
@@ -75,32 +75,40 @@ describe("pruning pictures part by part", () => {
 })
 
 describe("what the proxy would be sent", () => {
-  it("is under every limit with three looks at the picture cap, history after history", () => {
+  it("is under every limit with batch after batch of looks at the picture cap", () => {
     const history: ChatMessage[] = [{ role: "user", content: "hi" }]
     for (let batch = 0; batch < 5; batch++) {
       history.push(pictureMessage(["a", "b", "c"].map((t) => fakePicture(`${t}${batch}`, MAX_IMAGE_BYTES))))
-      pruneImages(history, Math.max(KEEP_IMAGES, 3))
-      // The batch just made is whole, the older ones are gone.
-      expect(countImages(history)).toBe(3)
+      pruneImages(history, KEEP_IMAGES)
+      // The batch just made is whole.
+      expect(imageUrls(history).slice(-3)).toEqual(["a", "b", "c"].map((t) => dataUrl(fakePicture(`${t}${batch}`, MAX_IMAGE_BYTES))))
+      expect(countImages(history)).toBeLessThanOrEqual(KEEP_IMAGES)
       expect(policy(history)).toBeNull()
     }
+  })
+
+  it("knows a history the proxy would refuse, by count, by size and by one picture", () => {
+    const small = (n: number) => Array.from({ length: n }, (_, i) => pictureMessage([fakePicture(String(i), 20_000)]))
+    expect(overImageBudget(small(PROXY_MAX_IMAGES))).toBe(false)
+    expect(overImageBudget(small(PROXY_MAX_IMAGES + 1))).toBe(true)
+    expect(overImageBudget(Array.from({ length: 6 }, (_, i) => pictureMessage([fakePicture(String(i), MAX_IMAGE_BYTES)])))).toBe(true)
+    expect(overImageBudget([pictureMessage([fakePicture("a", 700_000)])])).toBe(true)
   })
 
   it("holds at the picture cap for the most the editor can keep, by arithmetic and not by luck", () => {
     const base64Chars = Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + "data:image/jpeg;base64,".length
     expect(base64Chars).toBeLessThanOrEqual(PROXY_MAX_IMAGE_CHARS_EACH)
-    const most = Math.max(KEEP_IMAGES, MAX_LOOKS_PER_REQUEST)
-    expect(most).toBeLessThanOrEqual(PROXY_MAX_IMAGES)
-    expect(most * PROXY_MAX_IMAGE_CHARS_EACH).toBeLessThanOrEqual(PROXY_MAX_IMAGE_CHARS_TOTAL)
+    expect(KEEP_IMAGES).toBeLessThanOrEqual(PROXY_MAX_IMAGES)
+    expect(KEEP_IMAGES * PROXY_MAX_IMAGE_CHARS_EACH).toBeLessThanOrEqual(PROXY_MAX_IMAGE_CHARS_TOTAL)
   })
 
   it("repairs a history the proxy would refuse: six pictures at the cap become what fits", () => {
     const history: ChatMessage[] = [{ role: "user", content: "hi" }]
     for (let i = 0; i < 6; i++) history.push(pictureMessage([fakePicture(String(i), MAX_IMAGE_BYTES)]))
     expect(policy(history)).toMatch(/more images/)
-    pruneImages(history, MAX_LOOKS_PER_REQUEST)
-    // A request's five looks at the byte cap are 3.0 MB as base64, inside the proxy's 3.2 MB.
-    expect(countImages(history)).toBe(MAX_LOOKS_PER_REQUEST)
+    pruneImages(history, PROXY_MAX_IMAGES)
+    // Five pictures at the byte cap are 3.0 MB as base64, inside the proxy's 3.2 MB.
+    expect(countImages(history)).toBe(5)
     expect(policy(history)).toBeNull()
   })
 

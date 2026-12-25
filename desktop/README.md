@@ -161,8 +161,10 @@ window.
 ### What the assistant can and can't do here
 
 - **Can:** everything Sakura does on a project (parts from the built-in
-  library, wiring, sheets, blocks, Tidy, checks, `look` with pictures,
-  layout, routing, pours, design rules), plus `list_projects`,
+  library, wiring, sheets, blocks, Tidy, checks, layout, routing, pours,
+  design rules), and see it with `look`, as often as it wants: the schematic,
+  the PCB by copper layer, and the 3D board from any side, close up, bare, or
+  its parts' 3D models alone. Plus `list_projects`,
   `create_project` (empty or a copy), `update_project`, `read_guide` (the
   design guide, and topic guides for power, batteries, microcontrollers, RF,
   mains and relays, motors, USB and carrier boards), and

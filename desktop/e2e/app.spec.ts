@@ -109,6 +109,25 @@ test("tools that need a page run in the hidden window: look draws a picture, the
   expect(textOf(simulated)).toMatch(/D1 [\d.]+ [mµn]?A/)
 })
 
+test("an assistant sees the board in 3D from any side, close up, bare, and as often as it asks", async () => {
+  test.slow()
+  const [{ project_id: id }] = JSON.parse(textOf(await mcp.callTool({ name: "list_projects", arguments: {} }))).projects as { project_id: string }[]
+  const look = async (input: Record<string, unknown>) => {
+    const result = await mcp.callTool({ name: "look", arguments: { project_id: id, target: "3d", ...input } })
+    expect(result.isError, textOf(result)).toBeFalsy()
+    const picture = (result.content as { type: string; data?: string }[]).find((c) => c.type === "image")?.data
+    expect(picture, textOf(result)).toBeTruthy()
+    return { picture: picture!, text: textOf(result) }
+  }
+  const seen = [await look({}), await look({ azimuth: 200, elevation: 20 }), await look({ refs: ["R1"] }), await look({ refs: ["R1"], elevation: 0 }), await look({ show: "board" }), await look({ side: "bottom" })]
+  // Six looks, six different pictures.
+  expect(new Set(seen.map((s) => s.picture)).size).toBe(seen.length)
+  expect(seen[1].text).toContain("from its back (azimuth 200), 20 degrees above it")
+  // No network here, so KiCad's models can't be fetched: the look says so, rather than pass bare pads off as the parts.
+  expect(seen[0].text).toContain("3D model files that couldn't be read")
+  expect(seen[4].text).not.toContain("couldn't be read")
+})
+
 test("the stdio bridge passes an assistant's calls on to the app", async () => {
   const bridge = new Client({ name: "e2e-stdio", version: "1" })
   await bridge.connect(

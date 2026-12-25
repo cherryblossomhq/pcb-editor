@@ -17,15 +17,13 @@ export const MIN_EDGE = 96
 /** The most an encoded picture may weigh, before base64. */
 export const MAX_IMAGE_BYTES = 450_000
 
-/** Pictures the copilot may ask for in one request, enforced in code and not left to the prompt: 3 for a schematic and 2 for its board, when a request builds both. */
-export const MAX_LOOKS_PER_REQUEST = 5
-
 /**
- * Pictures kept in the conversation sent to the model, counted one by one and not by message;
- * earlier ones become a line of text. A batch of looks made in one turn is kept whole (up to
- * `MAX_LOOKS_PER_REQUEST`), so the model never has a picture it just asked for taken away.
+ * Pictures kept in the conversation sent to the model once it holds more than one request may carry
+ * (`overImageBudget`), counted one by one and not by message; earlier ones become a line of text.
+ * Several go at once, down to this many, rather than one with every new look: each time an old
+ * picture goes, what follows it is read again at full price.
  */
-export const KEEP_IMAGES = 2
+export const KEEP_IMAGES = 4
 
 /**
  * What the managed AI proxy accepts of the pictures in one request. A conversation
@@ -69,10 +67,11 @@ export function fitSize(aspect: number, detail: LookDetail = "normal"): PixelSiz
 /** What an image costs on Claude: width x height / 750 tokens, rounded up. */
 export const imageTokens = ({ width, height }: PixelSize) => Math.ceil((width * height) / 750)
 
-/** How many pictures one request has left. Made fresh for each request the user sends. */
+/** The pictures one request has taken, and the most it may. Made fresh for each request the user sends. */
 export interface LookBudget {
   used: number
   max: number
 }
 
-export const newLookBudget = (max = MAX_LOOKS_PER_REQUEST): LookBudget => ({ used: 0, max })
+/** As many as it wants, unless a host gives a most: Sakura and the user's agents look as often as it helps them. */
+export const newLookBudget = (max = Infinity): LookBudget => ({ used: 0, max })

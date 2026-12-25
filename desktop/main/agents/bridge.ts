@@ -27,7 +27,7 @@ const refuse = (res: http.ServerResponse, status: number, message: string) => {
 }
 
 const INSTRUCTIONS =
-  "These tools read and change the project the user has open in Cherry Blossom, a schematic and PCB editor: every call is applied there at once and shows live. They are the only way to the project."
+  "These tools read and change the project the user has open in Cherry Blossom, a schematic and PCB editor: every call is applied there at once and shows live. They are the only way to the project. look shows you its schematic, PCB and 3D models as pictures: use it as often as you want."
 
 export class AgentBridge {
   private server: http.Server | null = null
