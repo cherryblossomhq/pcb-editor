@@ -54,12 +54,21 @@ function direction(view: Board3dShot["view"]): THREE.Vector3 {
   return new THREE.Vector3(Math.sin(round) * Math.cos(up), -Math.cos(round) * Math.cos(up), Math.sin(up))
 }
 
-/** Which models the picture is without, so a part drawn as bare pads isn't taken for one with no model. */
+/** Files named per reason before the rest are counted. */
+const FILES_NAMED = 8
+
+/** Which models the picture is without, so a part drawn as bare pads isn't taken for one with no model. Files are named by reason: a board's often share one. */
 function undrawn(status: ModelStatus | null): string | undefined {
   if (!status) return undefined
+  const files = new Map<string, string[]>()
+  for (const { name, error } of status.failed) {
+    const why = error.replace(/\.$/, "") || "unknown error"
+    files.set(why, [...(files.get(why) ?? []), name])
+  }
+  const failed = [...files].map(([why, names]) => `${names.slice(0, FILES_NAMED).join(", ")}${names.length > FILES_NAMED ? ` and ${names.length - FILES_NAMED} more` : ""} (${why})`)
   const said = [
     ...(status.loading ? [`${status.loading} 3D model file(s) were still being read, so their parts show only pads: look again in a moment.`] : []),
-    ...(status.failed.length ? [`3D model files that couldn't be read, so their parts show only pads: ${status.failed.map((f) => `${f.name} (${f.error || "unknown error"})`).join("; ")}.`] : []),
+    ...(failed.length ? [`3D model files that couldn't be read, so their parts show only pads: ${failed.join("; ")}.`] : []),
   ]
   return said.length ? said.join(" ") : undefined
 }
@@ -83,7 +92,8 @@ async function board3d(project: Parameters<LookRenderer["board3d"]>[0], shot: Bo
     await scene.boardReady()
     // Model files already read are drawn at once; others are waited for. The bare board needs none.
     if (shot.only !== "board") await scene.modelsReady(MODELS_WAIT_MS)
-    if (shot.only) scene.showOnly(shot.only, shot.parts)
+    // Models alone, and none could be read: an empty picture would say nothing.
+    if (shot.only && !scene.showOnly(shot.only, shot.parts)) throw new Error(undrawn(status) ?? "None of these parts has a 3D model to show without the board.")
     scene.aim(direction(shot.view), shot.area ?? null)
     // The scene is drawn once per scale: it is gone before the encoder asks for another.
     const live = scene

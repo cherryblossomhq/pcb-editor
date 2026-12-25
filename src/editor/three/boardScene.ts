@@ -1018,14 +1018,23 @@ export class BoardScene {
   /** The box of all that is drawn: the board and the parts near it, or with the board hidden (`showOnly`) the parts alone. */
   private shownBox(): THREE.Box3 {
     if (this.board?.group.visible !== false) return this.bounds
-    const box = new THREE.Box3()
-    for (const holder of this.partHolders()) if (holder.visible) box.union(partBox(holder))
+    const box = this.partsBox()
     return box.isEmpty() ? this.bounds : box
   }
 
-  /** Draw the bare board, or the parts' models alone (these ones, by component id, or all), for a picture; the next `setProject` that rebuilds them shows them again. */
-  showOnly(what: "board" | "parts", ids?: readonly string[]) {
-    if (what === "board") return this.setPartsVisible(false)
+  /** The box of the parts' models drawn, empty when there are none. */
+  private partsBox(): THREE.Box3 {
+    const box = new THREE.Box3()
+    for (const holder of this.partHolders()) if (holder.visible) box.union(partBox(holder))
+    return box
+  }
+
+  /** Draw the bare board, or the parts' models alone (these ones, by component id, or all), for a picture; the next `setProject` that rebuilds them shows them again. False when that leaves nothing to see. */
+  showOnly(what: "board" | "parts", ids?: readonly string[]): boolean {
+    if (what === "board") {
+      this.setPartsVisible(false)
+      return true
+    }
     if (this.board) this.board.group.visible = false
     if (this.floor) this.floor.group.visible = false
     for (const holder of this.partHolders()) {
@@ -1036,6 +1045,7 @@ export class BoardScene {
       })
     }
     this.requestRender()
+    return !this.partsBox().isEmpty()
   }
 
   /** Orbit from a drag on the view cube (pixels). */
