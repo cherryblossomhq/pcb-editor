@@ -127,6 +127,12 @@ export function expandTextVars(text: string, resolve: (token: string) => string 
 /** The layer a part's text is on in the board (its land layer, the other side on the bottom). */
 const partLayer = (c: ComponentInstance, layer: string | undefined, count: number) => (layer === undefined ? undefined : c.pcb.side === "bottom" ? flipShapeLayer(layer, count) : layer)
 
+/**
+ * Whether a part has its designator among its own texts (or was brought in with none), rather than placed by the editor (`model/silk.ts`):
+ * pin labels alone leave it to the editor.
+ */
+export const hasOwnTexts = (c: ComponentInstance) => c.texts !== undefined && (!c.texts.length || c.texts.some((t) => t.pin === undefined))
+
 /** The text a part's reference text shows. */
 export function referenceShown(project: Project, c: ComponentInstance, depth = 0): string {
   const t = c.texts?.find((x) => x.kind === "reference")

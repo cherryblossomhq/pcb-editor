@@ -1,3 +1,4 @@
+import { settlePinLabels } from "../model/pinLabels"
 import { copperLayers } from "../model/stack"
 import { setCopperLayerCount } from "../model/layerOps"
 import { applyFab, boardFab, fabIssues, FABS, forgetFab, refitFab } from "../model/fabs"
@@ -20,7 +21,7 @@ import { followNetNames, tidySchematic } from "../model/tidy"
 import { decouplingSummary } from "../model/decoupling"
 import { supportGaps } from "../model/supportParts"
 import { TOPIC_NAMES, TOPICS, topicByName, topicHint, topicList, topicsOf } from "./topicGuides"
-import { clearanceRuleRows, copperRows, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
+import { clearanceRuleRows, copperRows, crowdedLabelNote, pcbToolLabel, pcbToolSpecs } from "./pcbTools"
 import { batchCall, batchOutcome, MAX_BATCH, withBatch, type Batch } from "./batch"
 import { dimensionsReport, drawingsReport, groupsReport, imagesReport, textsReport } from "./shapeReport"
 import { padMachining, protectionWords, viaProtection } from "../model/machining"
@@ -76,7 +77,7 @@ import { withPartZones } from "../model/partZones"
 import { settleTeardrops, teardropCount, teardropSettings } from "../model/teardrops"
 import { hasPartZones, isWholeBoardPour, keepoutFlags, zoneLayers } from "../model/zones"
 import { areaReport, partSheet, placementAreas, placementProblems, placementWords } from "../model/placementAreas"
-import type { ComponentInstance, CopperLayer, DesignRules, FieldPlace, Mirror, PartDef, PinDef, PinRef, Project, Rotation, SchematicBlock, SurfaceFinish, ZonePlacement } from "../model/types"
+import type { ComponentInstance, PcbSide, CopperLayer, DesignRules, FieldPlace, Mirror, PartDef, PinDef, PinRef, Project, Rotation, SchematicBlock, SurfaceFinish, ZonePlacement } from "../model/types"
 import { getConnectivity, getErc, getPcbAnalysis } from "../store/analysis"
 import { paperOf } from "../model/paper"
 import { SHEET_ARG, SHEET_PROPERTY, onSheet, pageReport, resolveSheet, sheetEditTools, sheetWiringTools, shownUse } from "./sheetTools"
@@ -1167,6 +1168,7 @@ const updateComponentTool: ToolSpec = {
       if (copper) changes.push(`left the board: ${copper}`)
     }
     if (!changes.length) return ok(project, `No changes for ${c.ref}`, `No changes for ${c.ref}`)
+    const labelNote = patch.footprint !== undefined ? crowdedLabelNote(next) : ""
 
     // A move, a turn or a new rail can land the part's pins on other nets. Every edit that changes
     // what sits where is checked before and after, like connect, and refused if it joins nets.
@@ -1193,10 +1195,10 @@ const updateComponentTool: ToolSpec = {
       const lost = connectionsLost(project, next, before, after)
       if (lost.length) {
         const note = ` Note: ${lost.slice(0, 3).join("; ")}. Reconnect them with connect.`
-        return ok(next, `Updated ${c.ref}: ${changes.join("; ")}.${note}`, `Updated ${c.ref}: ${changes.join("; ")}`)
+        return ok(next, `Updated ${c.ref}: ${changes.join("; ")}.${note}${labelNote}`, `Updated ${c.ref}: ${changes.join("; ")}`)
       }
     }
-    return ok(next, `Updated ${c.ref}: ${changes.join("; ")}`, `Updated ${c.ref}: ${changes.join("; ")}`)
+    return ok(next, `Updated ${c.ref}: ${changes.join("; ")}${labelNote ? `.${labelNote}` : ""}`, `Updated ${c.ref}: ${changes.join("; ")}`)
   },
 }
 
@@ -1771,16 +1773,64 @@ function relayoutKept(project: Project, next: Project, standalone: boolean): str
   return ` Kept where they were: ${kept.join("; ")}.${apart}`
 }
 
-/** The share of the board's area (its bounding box) the courtyards of its parts take; null for a board with no area or no parts. */
-function courtyardShare(project: Project): number | null {
+/** The parts of one side of the board, and the share of its area (its bounding box) their courtyards take. */
+interface SideUse {
+  side: PcbSide
+  share: number
+  parts: { ref: string; w: number; h: number }[]
+}
+
+/** The sides that have parts, the fuller first; none for a board with no area or no parts. Parts on the other side take no room on this one. */
+function boardUse(project: Project): SideUse[] {
   const area = project.board.width * project.board.height
-  let parts = 0
+  if (!(area > 0)) return []
+  const sides: Record<PcbSide, SideUse> = { top: { side: "top", share: 0, parts: [] }, bottom: { side: "bottom", share: 0, parts: [] } }
   for (const c of resolvedComponents(project)) {
-    if (!onBoard(c)) continue
-    const box = componentFootprint(c)?.courtyard
-    if (box) parts += (box.maxX - box.minX) * (box.maxY - box.minY)
+    const box = onBoard(c) ? componentFootprint(c)?.courtyard : null
+    if (!box) continue
+    const part = { ref: c.ref, w: box.maxX - box.minX, h: box.maxY - box.minY }
+    sides[c.pcb.side].parts.push(part)
+    sides[c.pcb.side].share += (part.w * part.h) / area
   }
-  return area > 0 && parts > 0 ? parts / area : null
+  return [sides.top, sides.bottom].filter((s) => s.share > 0).sort((a, b) => b.share - a.share)
+}
+
+const percent = (n: number) => `${Math.round(n * 100)}%`
+
+/** Above this share of a side in courtyards, parts often don't all fit or a route is left out: said with what would free the most. */
+const TIGHT_SHARE = 0.4
+
+/** A courtyard stands off its part: a part this much longer than the board with it still fits (mm). */
+const COURTYARD_SLACK = 0.5
+
+/**
+ * What takes the room on a board too small for its parts: the largest of them on the fuller side, and the share left there without each. A
+ * chat tried four sizes over a quarter of an hour before it was plain that one display could not share the board with the rest (December 2026).
+ */
+function fitAdvice(project: Project, off = false): string {
+  const use = boardUse(project)
+  if (!use.length) return ""
+  const { width, height } = project.board
+  const [full, other] = use
+  const tight = full.share >= TIGHT_SHARE
+  const bySize = (a: SideUse["parts"][number], b: SideUse["parts"][number]) => b.w * b.h - a.w * a.h
+  const size = (p: SideUse["parts"][number]) => `${round(p.w, 1)}x${round(p.h, 1)} mm`
+  // Longer than the board whichever way it is turned by a quarter, on any board however empty.
+  const never = use
+    .flatMap((s) => s.parts)
+    .filter((p) => Math.max(p.w, p.h) - COURTYARD_SLACK > Math.max(width, height) || Math.min(p.w, p.h) - COURTYARD_SLACK > Math.min(width, height))
+    .sort(bySize)
+  const without = (p: SideUse["parts"][number]) => (p.w * p.h) / (width * height)
+  const large = tight || off ? [...full.parts].sort(bySize).slice(0, 3).filter((p) => without(p) >= 0.03) : []
+  const said = [
+    never.length ? `${never.slice(0, 4).map((p) => `${p.ref} (${size(p)})`).join(", ")} can't fit this board either way round.` : "",
+    tight ? `At ${percent(full.share)} ${other ? `the board's ${full.side} side` : "the board"} is tight: from about ${percent(TIGHT_SHARE)}, parts or routes are often left out.` : "",
+    large.length ? `What takes the most room${other ? ` on the ${full.side}` : ""}: ${large.map((p) => `${p.ref} ${size(p)} (without it ${percent(full.share - without(p))})`).join(", ")}.` : "",
+  ].filter(Boolean)
+  if (!said.length) return ""
+  // The other side is a way out only while it has room itself, and by hand: the layout packs the parts of both sides as if on one.
+  const ways = other && other.share >= TIGHT_SHARE ? "what could go or get smaller" : "what could go, get smaller or move to the other side (place_parts side: layout_pcb puts no part under another)"
+  return ` ${said.join(" ")} If the size is the user's, tell them this now, with ${ways}, rather than trying more sizes.`
 }
 
 const layoutPcbTool: ToolSpec = {
@@ -1806,8 +1856,8 @@ const layoutPcbTool: ToolSpec = {
       ? ` ${off.length} part(s) did not fit on the ${b.width}x${b.height} mm board, and were left past its edge: ${offText}${off.length > 8 ? " and more" : ""}. If its size is yours (a new board whose size the user didn't give), make it bigger with set_board and lay out again; else tell the user, and enlarge it only if they say its size may change.`
       : ""
     // How full the board is, so a board whose size is the agent's to choose is sized to its parts rather than left at the 50 x 40 mm a project starts with.
-    const share = courtyardShare(next)
-    const shareNote = share !== null ? ` The parts' courtyards take ${Math.round(share * 100)}% of the board's area.` : ""
+    const [full, other] = boardUse(next)
+    const shareNote = full ? ` The parts' courtyards take ${percent(full.share)} of the board's area${other ? ` on the ${full.side} and ${percent(other.share)} on the ${other.side}` : ""}.` : ""
     // X20: parts that do not sit in the placement area that holds them (an area too small for them, or a part locked outside it).
     const out = placementProblems(next).map((p) => p.component.ref)
     const areaHint = out.length ? ` ${out.length} part(s) are outside their placement area (${out.slice(0, 8).join(", ")}${out.length > 8 ? " and more" : ""}): make it bigger with set_pour and its id, or unlock them (place_parts lock: false).` : ""
@@ -1826,7 +1876,7 @@ const layoutPcbTool: ToolSpec = {
     const clearNote = copper.traces || copper.vias ? " Unlocked traces and vias were cleared; route again with route_pcb." : ""
     const stitchNote = copper.stitchedBefore || copper.stitchedAfter ? ` Pour stitching vias were placed again on the new layout (${copper.stitchedBefore} before, ${copper.stitchedAfter} now).` : ""
     const keptNote = all ? relayoutKept(project, next, ctx?.standalone === true) : ""
-    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${shareNote}${keptNote}${capNote}${stageNote}${farNote}${hint}${areaHint}${clearNote}${stitchNote}${topicHint(topicsOf(next), "for their placement before routing")}`, `Placed ${moved.size} part(s) on the PCB`)
+    return ok(next, `Placed ${moved.size} part(s) on the ${b.width}x${b.height} mm board.${shareNote}${fitAdvice(next, off.length > 0)}${crowdedLabelNote(next)}${keptNote}${capNote}${stageNote}${farNote}${hint}${areaHint}${clearNote}${stitchNote}${topicHint(topicsOf(next), "for their placement before routing")}`, `Placed ${moved.size} part(s) on the PCB`)
   },
 }
 
@@ -2110,7 +2160,11 @@ const setBoardTool: ToolSpec = {
     // What the board made for a fab no longer matches of it, said where it was changed; a fab's rules can leave copper drawn under the old ones too narrow or too close.
     const issues = fabIssues(next)
     const fabNote = (issues.length ? ` It no longer matches its fab: ${issues.join("; ")}.` : "") + (next.rules !== project.rules ? " The design rules changed: run_checks to see what the board's copper breaks." : "")
-    return ok(next, `Board: ${changed.join(", ")}.${lostNote}${edgeNote}${stitchNote}${fabNote}`, `Board set: ${changed.join(", ")}`)
+    next = settlePinLabels(next)
+    // A smaller board says at once whether its parts still fit, before a layout and a route are spent finding out.
+    const smaller = next.board.width * next.board.height < project.board.width * project.board.height
+    const fitNote = smaller ? fitAdvice(next) : ""
+    return ok(next, `Board: ${changed.join(", ")}.${fitNote}${crowdedLabelNote(next)}${lostNote}${edgeNote}${stitchNote}${fabNote}`, `Board set: ${changed.join(", ")}`)
   },
 }
 

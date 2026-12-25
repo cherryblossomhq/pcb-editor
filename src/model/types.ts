@@ -1652,6 +1652,8 @@ export interface BoardText extends TextAttrs {
 export interface PartText extends TextAttrs {
   kind: "reference" | "value" | "user"
   text?: string
+  /** A pin label (`model/pinLabels.ts`): the number of the pin a text of its own names. It leaves the part's designator to the editor. */
+  pin?: string
   x: number
   y: number
   size: number

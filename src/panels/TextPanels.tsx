@@ -2,7 +2,7 @@ import { Plus, RotateCcw, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { copperCount } from "../model/stack"
 import { addPartText, patchTexts, removeBoardTexts, removePartText, resetPartTexts, withDesignatorText, type TextPatch } from "../model/textOps"
-import { componentTexts, shownOf, type WorldText } from "../model/texts"
+import { componentTexts, hasOwnTexts, shownOf, type WorldText } from "../model/texts"
 import type { ComponentInstance, Project } from "../model/types"
 import { projectApi } from "../store/projectStore"
 import { uiApi } from "../store/uiStore"
@@ -169,11 +169,14 @@ export function TextInspector({ texts, project }: { texts: WorldText[]; project:
 /** A part's texts: its reference, its value and its own, listed and picked, with a way to add one and to hand the designator back to the editor. */
 export function PartTextsSection({ c, project }: { c: ComponentInstance; project: Project }) {
   const list = componentTexts(c, copperCount(project.board))
-  const own = !!c.texts
+  const own = hasOwnTexts(c)
+  // Pin labels are listed whoever places the designator, and stay when it is handed back.
+  const dropped = list.filter((t) => !("pin" in t.source && t.source.pin !== undefined))
+  const listed = own || list.length > 0
   const [confirming, setConfirming] = useState(false)
   return (
     <Section title="Text" id="part-text">
-      {own ? (
+      {listed && (
         <ul className="max-h-40 overflow-auto rounded border border-line" aria-label="Part text">
           {list.map((t) => (
             <li key={t.id}>
@@ -185,7 +188,8 @@ export function PartTextsSection({ c, project }: { c: ComponentInstance; project
           ))}
           {list.length === 0 && <li className="px-2 py-1 text-[12.5px] text-ink-3">This part has no text.</li>}
         </ul>
-      ) : (
+      )}
+      {!own && (
         <p className="text-[12px] text-ink-2">The designator is placed for you. Place it by hand to move it, or add text.</p>
       )}
       <div className="flex flex-wrap gap-1.5">
@@ -211,7 +215,7 @@ export function PartTextsSection({ c, project }: { c: ComponentInstance; project
         {own && !confirming && (
           <Button
             // a part that holds only its own reference text (one placed by hand here) gives it back at once; one that holds more says what it removes first
-            onClick={() => (list.length > 1 ? setConfirming(true) : projectApi().commit((p) => resetPartTexts(p, c.id)))}
+            onClick={() => (dropped.length > 1 ? setConfirming(true) : projectApi().commit((p) => resetPartTexts(p, c.id)))}
             title="Removes this part's texts; its designator is placed for you again"
           >
             <RotateCcw size={14} /> Automatic designator
@@ -221,7 +225,7 @@ export function PartTextsSection({ c, project }: { c: ComponentInstance; project
       {own && confirming && (
         <div className="flex flex-col gap-1.5 rounded border border-line p-2" role="alert">
           <p className="text-[12.5px] text-ink-2">
-            This removes all {list.length} texts of {c.ref} ({[list.some((t) => t.kind === "reference") && "its reference", list.some((t) => t.kind === "value") && "its value", list.filter((t) => t.kind === "user").length > 0 && `${list.filter((t) => t.kind === "user").length} of its own`].filter(Boolean).join(", ")}) and places the designator for you again.
+            This removes {dropped.length < list.length ? "" : "all "}{dropped.length} texts of {c.ref} ({[dropped.some((t) => t.kind === "reference") && "its reference", dropped.some((t) => t.kind === "value") && "its value", dropped.filter((t) => t.kind === "user").length > 0 && `${dropped.filter((t) => t.kind === "user").length} of its own`].filter(Boolean).join(", ")}) and places the designator for you again.
           </p>
           <div className="flex gap-1.5">
             <Button
@@ -231,7 +235,7 @@ export function PartTextsSection({ c, project }: { c: ComponentInstance; project
                 projectApi().commit((p) => resetPartTexts(p, c.id))
               }}
             >
-              Remove the {list.length} texts
+              Remove the {dropped.length} texts
             </Button>
             <Button onClick={() => setConfirming(false)}>Keep them</Button>
           </div>

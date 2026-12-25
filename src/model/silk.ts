@@ -10,8 +10,8 @@ import { onBoard } from "./partFlags"
 import { shapeKind, worldShapes } from "./shapeItems"
 import { shapeLayerInfo } from "./shapeLayers"
 import { shapeBox, shapePolylines } from "./shapes"
-import { textsOnLayer } from "./texts"
-import type { ComponentInstance, PcbSide, Project, Vec2 } from "./types"
+import { hasOwnTexts, textsOnLayer } from "./texts"
+import type { ComponentInstance, CopperLayer, PcbSide, Project, Vec2 } from "./types"
 
 /** Cap height of part designators on the silkscreen (mm). */
 export const REF_SIZE = 1
@@ -146,13 +146,24 @@ function candidates(c: ComponentInstance, cy: Box, w: number, h: number): Candid
   return out
 }
 
-/**
- * Place every part's designator next to the part, clear of pads, board text, the board edge
- * and the other designators, and preferably off other parts' bodies and outlines. The editor,
- * the Gerber silkscreen and the 3D board all draw them from here.
- */
-export function placeDesignators(project: Project): Map<string, Designator> {
-  const placed = resolvedComponents(project).filter((c) => c.pcb.placed && !c.ref.startsWith("#") && onBoard(c))
+/** What silkscreen text has to be placed around: see `silkScene`. */
+export interface SilkScene {
+  /** Pads and mounting holes with the room ink keeps from them, by the copper layers they are on. */
+  pads: { side: CopperLayer[]; box: Box }[]
+  holes: Box[]
+  /** Ink a text would vanish into: other text and filled drawings. */
+  texts: { side: PcbSide; box: Box }[]
+  /** Parts' courtyards, and the lines of their outlines and of the board's drawings. */
+  bodies: { id: string; side: PcbSide; box: Box }[]
+  outlines: { id: string; side: PcbSide; box: Box }[]
+  onBoard: (box: Box) => boolean
+}
+
+const placedParts = (project: Project) => resolvedComponents(project).filter((c) => c.pcb.placed && !c.ref.startsWith("#") && onBoard(c))
+
+/** The pads, holes, texts, parts and edges a designator or a pin label is placed around. The designators the editor places are not in it. */
+export function silkScene(project: Project): SilkScene {
+  const placed = placedParts(project)
   const b = project.board
   const shape = outlineGeometry(b)
   const board = inflate({ minX: b.x - b.width / 2, maxX: b.x + b.width / 2, minY: b.y - b.height / 2, maxY: b.y + b.height / 2 }, -EDGE_CLEAR)
@@ -183,7 +194,28 @@ export function placeDesignators(project: Project): Map<string, Designator> {
   for (const f of drawings.filled) texts.push({ side: f.side, box: inflate(f.box, TEXT_CLEAR) })
   // So is a text on the silkscreen (board text and a part's own text).
   for (const side of ["top", "bottom"] as const) for (const t of textsOnLayer(project, side === "top" ? "F.SilkS" : "B.SilkS")) texts.push({ side, box: inflate(t.box, TEXT_CLEAR) })
+  const fits = (box: Box) => box.minX >= board.minX && box.maxX <= board.maxX && box.minY >= board.minY && box.maxY <= board.maxY && (!shape || boxOnBoard(shape, inflate(box, EDGE_CLEAR)))
+  return { pads, holes, texts, bodies, outlines, onBoard: fits }
+}
 
+/** A part's courtyard, and its outline where that pokes out of it; null for a part with no courtyard. */
+export function silkOutline(c: ComponentInstance): Box | null {
+  const court = pcbCourtyard(c)
+  if (!court) return null
+  const own = strokesBox(pcbSilk(c), SILK_WIDTH / 2)
+  return own
+    ? { minX: Math.min(court.minX, own.minX), minY: Math.min(court.minY, own.minY), maxX: Math.max(court.maxX, own.maxX), maxY: Math.max(court.maxY, own.maxY) }
+    : court
+}
+
+/**
+ * Place every part's designator next to the part, clear of pads, board text, the board edge
+ * and the other designators, and preferably off other parts' bodies and outlines. The editor,
+ * the Gerber silkscreen and the 3D board all draw them from here.
+ */
+export function placeDesignators(project: Project): Map<string, Designator> {
+  const placed = placedParts(project)
+  const { pads, holes, texts, bodies, outlines, onBoard: fits } = silkScene(project)
   const out = new Map<string, Designator>()
   const taken: { side: PcbSide; box: Box }[] = []
   // Small parts have the fewest good spots, so they choose first.
@@ -194,17 +226,13 @@ export function placeDesignators(project: Project): Map<string, Designator> {
   const order = [...placed].sort((p, q) => area(p) - area(q) || p.ref.localeCompare(q.ref, undefined, { numeric: true }))
 
   for (const c of order) {
-    const court = pcbCourtyard(c)
-    if (!court) continue
+    // Clear of the part's own outline too, where it pokes out of the courtyard.
+    const cy = silkOutline(c)
+    if (!cy) continue
     // A part with no pins (a logo, a mounting hole's drawing) has no designator to read.
     if (!findPart(c.partId)?.pins.length) continue
     // A part brought in from KiCad has the texts the file gives it (its reference among them, drawn or hidden); no designator is placed for it.
-    if (c.texts) continue
-    // Keep clear of the part's own outline too, where it pokes out of the courtyard.
-    const own = strokesBox(pcbSilk(c), SILK_WIDTH / 2)
-    const cy = own
-      ? { minX: Math.min(court.minX, own.minX), minY: Math.min(court.minY, own.minY), maxX: Math.max(court.maxX, own.maxX), maxY: Math.max(court.maxY, own.maxY) }
-      : court
+    if (hasOwnTexts(c)) continue
     const side = c.pcb.side
     const size = REF_SIZE
     const w = strokeTextWidth(c.ref, size)
@@ -214,8 +242,7 @@ export function placeDesignators(project: Project): Map<string, Designator> {
       fallback ??= cand
       if (best && cand.cost >= best.cost) continue
       const box = cand.box
-      if (box.minX < board.minX || box.maxX > board.maxX || box.minY < board.minY || box.maxY > board.maxY) continue
-      if (shape && !boxOnBoard(shape, inflate(box, EDGE_CLEAR))) continue
+      if (!fits(box)) continue
       if (pads.some((p) => p.side.includes(side) && boxesOverlap(p.box, box))) continue
       if (holes.some((h) => boxesOverlap(h, box))) continue
       if (texts.some((t) => t.side === side && boxesOverlap(t.box, box))) continue
