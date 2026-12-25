@@ -187,6 +187,9 @@ describe("the look tool", () => {
     // The models named and no others, framed by themselves.
     const model = await look(p, { target: "3d", show: "parts", refs: ["r1"], elevation: 0 })
     expect(model.result).toContain("the 3D models of R1, without the board, from its front")
+    // Its model is listed too, the ref matched in any case as the picture's is.
+    expect(model.result).toContain("- R1 (")
+    expect(model.result).not.toContain("Not on the board")
     expect(drawn[3].shot).toEqual({ view: { azimuth: 0, elevation: 0 }, only: "parts", parts: [r1.id] })
     await look(p, { target: "3d", show: "parts", selection: true }, { looks: newLookBudget(), selection: () => [`c:${r1.id}`] })
     expect(drawn[4].shot).toMatchObject({ only: "parts", parts: [r1.id] })
@@ -214,9 +217,23 @@ describe("the look tool", () => {
     await look(p, { target: "pcb", copper: ["top", "in2"] })
     expect(drawn[1].svg).not.toContain(`stroke="${copperColor("in1")}"`)
     expect((await look(p, { target: "pcb" })).result).toContain("all 4 copper layers")
-    const none = await look(p, { target: "pcb", copper: ["in7"] })
+    const looks = newLookBudget()
+    const none = await look(p, { target: "pcb", copper: ["in7"] }, { looks })
     expect(none.isError).toBe(true)
     expect(none.result).toContain("no copper layer in7. Its copper layers are top, in1, in2, bottom")
+    // A layer the board hasn't costs no picture.
+    expect(looks.used).toBe(0)
+  })
+
+  it("stops at once while a 3D picture is still waiting for its model files", async () => {
+    const controller = new AbortController()
+    const slow: LookRenderer = { ...fake, board3d: () => new Promise<LookImage>(() => {}) }
+    const out = look(step(circuit(), "layout_pcb", {}), { target: "3d" }, { looks: newLookBudget(), signal: controller.signal, renderer: slow })
+    await new Promise((r) => setTimeout(r, 10))
+    controller.abort()
+    const done = await out
+    expect(done.isError).toBe(true)
+    expect(done.result).toContain("Stopped")
   })
 
   it("makes a bigger picture only when asked, and still inside the cap", async () => {

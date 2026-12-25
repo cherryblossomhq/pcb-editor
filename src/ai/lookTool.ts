@@ -57,6 +57,17 @@ function frameRequest(input: ToolInput): FrameRequest {
   }
 }
 
+/** Settles as `work` does, or rejects on Stop: a 3D picture can wait seconds for model files, and Stop isn't kept waiting on it. */
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work
+  let onAbort = () => {}
+  const stopped = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error("Stopped before the picture was made."))
+    signal.addEventListener("abort", onAbort, { once: true })
+  })
+  return Promise.race([work, stopped]).finally(() => signal.removeEventListener("abort", onAbort))
+}
+
 /** Make the picture, or say why not: a failed picture still leaves the model the numbers. */
 async function makeImage(make: (r: LookRenderer) => Promise<LookImage>, ctx: ToolContext): Promise<{ image: LookImage | null; note: string }> {
   const { signal } = ctx
@@ -64,7 +75,7 @@ async function makeImage(make: (r: LookRenderer) => Promise<LookImage>, ctx: Too
   if (!renderer) return { image: null, note: "No picture could be made here (this editor has nowhere to draw one). The numbers are all there is." }
   if (signal?.aborted) throw new Error("Stopped before the picture was made.")
   try {
-    const image = await make(renderer)
+    const image = await untilStopped(make(renderer), signal)
     return { image, note: image.note ?? "" }
   } catch (e) {
     if (signal?.aborted) throw e
@@ -172,9 +183,11 @@ const MODELS_LISTED = 12
  */
 function modelLines(project: Project, refs: string[] | undefined, numbersOnly: boolean): string[] {
   const placed = resolvedComponents(project).filter((c) => c.pcb.placed && onBoard(c) && isPhysical(findPart(c.partId)))
-  const named = refs?.length ? placed.filter((c) => refs.includes(c.ref)) : placed.length <= MODELS_LISTED ? placed : null
+  // Refs in any case, as the picture frames them.
+  const same = (c: { ref: string }, r: string) => c.ref.toLowerCase() === r.trim().toLowerCase()
+  const named = refs?.length ? placed.filter((c) => refs.some((r) => same(c, r))) : placed.length <= MODELS_LISTED ? placed : null
   if (!named) return [`3D models: name refs to list those parts' models and where each is placed (${placed.length} parts are on the board).`]
-  const missing = refs?.filter((r) => !placed.some((c) => c.ref === r)) ?? []
+  const missing = refs?.filter((r) => !placed.some((c) => same(c, r))) ?? []
   const v = (p: { x: number; y: number; z: number }) => `${p.x}, ${p.y}, ${p.z}`
   const lines = [
     "3D models (offset in mm in the footprint's frame, z up from the board on the part's side; rotation in degrees about x, y, z):",
@@ -298,9 +311,16 @@ export const lookTool: ToolSpec<Prepared> = {
     const budget = ctx.looks
     if (!budget) return { error: "Pictures are not available here." }
     if (budget.used >= budget.max) return { error: limitMessage(budget.max) }
-    // A sheet that isn't there costs no picture.
+    // A sheet or a copper layer that isn't there costs no picture.
     const sheet = input.target === "schematic" ? lookedSheet(project, input, ctx) : ""
     if (typeof sheet !== "string") return sheet
+    if (input.target === "pcb") {
+      try {
+        askedCopper(project, input)
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) }
+      }
+    }
     budget.used++
     try {
       const target = input.target as Target
