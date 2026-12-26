@@ -262,6 +262,12 @@ const text = (blocks: ReturnType<typeof systemMessageFor>["content"]) => (typeof
 
 /** look: any copper layer, and the 3D board from any angle, close up, bare or its models alone (copper, azimuth, elevation, show). */
 const LOOK_FREELY_GROWTH = 82158 - 81163
+/**
+ * Pin labels, in bytes (437): `pcb_text` takes `pins`, labels that belong to their part and follow it through layouts, in one call for every
+ * connector, and `ids`, to take the loose ones an older layout left behind off in one. As loose text they were typed out again after each
+ * layout (65 label edits in one chat, December 2026). The budget below was raised by exactly this.
+ */
+const PIN_LABELS_GROWTH = 82595 - 82158
 
 describe("Sakura's system prompt", () => {
   it("is byte for byte the old prompt for a design with no KiCad symbols, with no note about units", () => {
@@ -302,6 +308,6 @@ describe("Sakura's system prompt", () => {
 
   it("keeps the growth of the tool descriptions and schemas small", () => {
     const size = Buffer.byteLength(JSON.stringify(TOOL_DEFINITIONS))
-    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH - EDIT_NET_LIST_GROWTH - HAND_COPPER_GROWTH - TOPIC_GUIDES_GROWTH - MCP_GAPS_GROWTH - TEARDROPS_GROWTH - PINOUT_TRUST_GROWTH - OUTLINE_SCALE_GROWTH - CUTOUTS_FENCE_GROWTH - NET_LOOKS_GROWTH - DIFF_PAIRS_GROWTH - LENGTH_TUNING_GROWTH - SIMULATE_GROWTH - LOOK_FREELY_GROWTH).toBeLessThan(2100)
+    expect(size - TOOLS_ON_MAIN - BOARD_LANES_GROWTH - SHEET_TOOLS_GROWTH - PLACEMENT_GROWTH - DRAWN_LAND_GROWTH - HAND_TOOLS_GROWTH - SCHEMATIC_DRAWING_GROWTH - DESIGN_PARTS_GROWTH - CLEARANCE_RULES_GROWTH - VERSION_TOOLS_GROWTH - POWER_ROUTING_GROWTH - PAGE_GROWTH - ROUTING_SEARCH_GROWTH - AGENT_FRICTION_GROWTH - DESIGNATOR_GROWTH - MCP_FEEDBACK_GROWTH - LOCK_GROWTH - USAGE_DATA_GROWTH - FAB_PROFILE_GROWTH - AGENT_LISTS_GROWTH - FIT_PAGE_GROWTH - EDIT_NET_LIST_GROWTH - HAND_COPPER_GROWTH - TOPIC_GUIDES_GROWTH - MCP_GAPS_GROWTH - TEARDROPS_GROWTH - PINOUT_TRUST_GROWTH - OUTLINE_SCALE_GROWTH - CUTOUTS_FENCE_GROWTH - NET_LOOKS_GROWTH - DIFF_PAIRS_GROWTH - LENGTH_TUNING_GROWTH - SIMULATE_GROWTH - LOOK_FREELY_GROWTH - PIN_LABELS_GROWTH).toBeLessThan(2100)
   })
 })

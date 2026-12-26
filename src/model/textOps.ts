@@ -8,7 +8,7 @@ import { getDesignators, REF_SIZE, SILK_WIDTH } from "./silk"
 import { flipShapeLayer } from "./shapeLayers"
 import { copperCount } from "./stack"
 import { defaultTextId } from "./textCodec"
-import { isTextLayer, partTextWorld, type WorldText } from "./texts"
+import { hasOwnTexts, isTextLayer, partTextWorld, type WorldText } from "./texts"
 import type { BoardText, ComponentInstance, PartText, Project, Rotation, TextAttrs, Vec2 } from "./types"
 
 // Editing texts: those on the board (`Project.texts`, the ones with a layer) and those of a part (`ComponentInstance.texts`).
@@ -213,7 +213,7 @@ export function movePartTexts(project: Project, items: { component: string; inde
 export function addPartText(project: Project, componentId: string, text: { text: string; at: Vec2; layer?: string; size?: number }): { project: Project; index: number } {
   const c = project.components.find((x) => x.id === componentId)
   if (!c) return { project, index: -1 }
-  const seeded = c.texts ? project : withDesignatorText(project, componentId)
+  const seeded = hasOwnTexts(c) ? project : withDesignatorText(project, componentId)
   const part = seeded.components.find((x) => x.id === componentId)!
   const p = landPoint(part, text.at)
   const layer = text.layer && isTextLayer(text.layer) ? (part.pcb.side === "bottom" ? flipShapeLayer(text.layer, copperCount(project.board)) : text.layer) : "F.SilkS"
@@ -224,6 +224,9 @@ export function addPartText(project: Project, componentId: string, text: { text:
 
 /** Removes a part's own text (a reference or a value stays: hide it instead). */
 export function removePartText(project: Project, componentId: string, index: number): Project {
+  const part = project.components.find((c) => c.id === componentId)
+  // The last pin label of a part with no other text: the designator stays the editor's.
+  if (part && !hasOwnTexts(part) && part.texts?.length === 1 && index === 0) return withoutPinLabels(project, componentId)
   const next = withTexts(project, componentId, (texts) => (texts[index]?.kind === "user" ? texts.filter((_, i) => i !== index) : null))
   if (next === project || !next.components.some((c) => c.id === componentId && c.groups)) return next
   // A group of the part's texts names them by place: the later places shift down.
@@ -236,7 +239,7 @@ export function removePartText(project: Project, componentId: string, index: num
  */
 export function withDesignatorText(project: Project, componentId: string): Project {
   const c = project.components.find((x) => x.id === componentId)
-  if (!c || c.texts || !isPhysical(findPart(c.partId))) return project
+  if (!c || hasOwnTexts(c) || !isPhysical(findPart(c.partId))) return project
   const d = getDesignators(project).get(c.id)
   const at = d ? landPoint(c, { x: d.x, y: d.y }) : { x: 0, y: 0 }
   // The designator is laid out centred; a vertical one reads bottom to top.
@@ -250,15 +253,37 @@ export function withDesignatorText(project: Project, componentId: string): Proje
     rot: landAngle(c, world),
     thickness: SILK_WIDTH,
   }
-  return touch({ ...project, components: project.components.map((x) => (x.id === componentId ? { ...x, texts: [text] } : x)) })
+  return touch({ ...project, components: project.components.map((x) => (x.id === componentId ? { ...x, texts: [...(x.texts ?? []), text] } : x)) })
 }
 
-/** Gives the part back to the editor's designator: its texts are dropped. */
+/** Gives the part back to the editor's designator: its texts are dropped, but for its pin labels, which leave the designator alone. */
 export function resetPartTexts(project: Project, componentId: string): Project {
   const c = project.components.find((x) => x.id === componentId)
-  if (!c?.texts) return project
-  return touch({ ...project, components: project.components.map((x) => (x.id === componentId ? (({ texts: _texts, ...rest }) => rest)(x) : x)) })
+  if (!c || !hasOwnTexts(c)) return project
+  const labels = c.texts!.filter((t) => t.pin !== undefined)
+  return touch({ ...project, components: project.components.map((x) => (x.id === componentId ? withTextList(x, labels) : x)) })
 }
+
+/** The part with these texts; with none left, one the editor places the designator of again. */
+function withTextList(c: ComponentInstance, texts: PartText[]): ComponentInstance {
+  if (texts.length) return { ...c, texts }
+  const { texts: _texts, ...rest } = c
+  return rest
+}
+
+/** The part without its pin labels, its other texts kept. */
+export function withoutPinLabels(project: Project, componentId: string): Project {
+  const c = project.components.find((x) => x.id === componentId)
+  if (!c?.texts?.some((t) => t.pin !== undefined)) return project
+  const gone = new Set(c.texts.flatMap((t, i) => (t.pin !== undefined ? [i] : [])))
+  const rest = withTextList(c, c.texts.filter((_, i) => !gone.has(i)))
+  // A group of the part's texts names them by place.
+  const next = rest.groups ? remapPartGroups(rest, "t", gone) : rest
+  return touch({ ...project, components: project.components.map((x) => (x.id === componentId ? next : x)) })
+}
+
+/** The pen a silkscreen text of this height is drawn with (mm): the designators' at 1 mm, thinner below it, as fabs print it. */
+export const defaultPen = (size: number) => r6(Math.max(0.1, (SILK_WIDTH * size) / REF_SIZE))
 
 /** Applies a patch to world texts of the board and of parts, each edited where it is held. A place (`x`, `y`) is for one text. */
 export function patchTexts(project: Project, texts: WorldText[], patch: TextPatch): Project {

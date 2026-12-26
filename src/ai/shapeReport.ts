@@ -3,7 +3,7 @@ import { findPart } from "../model/library"
 import { BOARD_SHAPE_OWNER, shapeKind, worldShapes } from "../model/shapeItems"
 import { SHAPE_NAMES, shapeBox } from "../model/shapes"
 import { dimensionDrawing } from "../model/dimensions"
-import { isDimensionText, shownOf, worldTexts } from "../model/texts"
+import { hasOwnTexts, isDimensionText, shownOf, worldTexts } from "../model/texts"
 import type { Project } from "../model/types"
 
 // What get_design says about drawings: counts per layer, the copper ones in full, and how many parts
@@ -63,6 +63,9 @@ export function drawingsReport(project: Project): DrawingsReport | null {
 /** How many board texts are listed before the rest are only counted. */
 export const TEXT_LIST_CAP = 20
 
+/** How many pin labels are listed. */
+const PIN_LABEL_CAP = 60
+
 export interface TextsReport {
   count: number
   by_layer: Record<string, number>
@@ -70,6 +73,9 @@ export interface TextsReport {
   /** Text on the board itself, as shown. */
   board: { id: string; layer: string; text: string; x: number; y: number; size: number; angle?: number; knockout?: true }[]
   board_more?: string
+  /** Pin labels (pcb_text pins), by pin: they follow their part. */
+  pin_labels?: Record<string, string>
+  pin_labels_more?: string
   /** Parts whose designator is the file's own text, and how many of them show it. */
   parts_with_text: number
   designators_hidden: number
@@ -93,13 +99,16 @@ export function textsReport(project: Project): TextsReport | null {
     ...(t.drawRot ? { angle: round(t.drawRot, 2) } : {}),
     ...(t.knockout ? { knockout: true as const } : {}),
   }))
-  const parts = project.components.filter((c) => c.texts)
+  const parts = project.components.filter(hasOwnTexts)
+  const labels = project.components.flatMap((c) => (c.texts ?? []).flatMap((t) => (t.pin !== undefined && c.pcb.placed ? [[`${c.ref}.${t.pin}`, t.text ?? ""] as const] : [])))
   return {
     count: all.length,
     by_layer: by,
     hidden: all.filter((t) => t.hidden).length,
     board: listed,
     ...(board.length > TEXT_LIST_CAP && { board_more: `and ${board.length - TEXT_LIST_CAP} more board texts` }),
+    ...(labels.length > 0 && { pin_labels: Object.fromEntries(labels.slice(0, PIN_LABEL_CAP)) }),
+    ...(labels.length > PIN_LABEL_CAP && { pin_labels_more: `and ${labels.length - PIN_LABEL_CAP} more pin labels` }),
     parts_with_text: parts.length,
     designators_hidden: parts.filter((c) => !c.texts!.some((t) => t.kind === "reference" && !t.hide)).length,
   }

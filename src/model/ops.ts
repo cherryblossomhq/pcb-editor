@@ -28,6 +28,7 @@ import { startFlags } from "./partFlags"
 import { dirVector, pinStubPoint, schematicBounds, schematicPins, type WorldPin } from "./instances"
 import { SCH_GRID } from "./symbols"
 import { symbolOf } from "./symbolDrawing"
+import { settlePinLabels } from "./pinLabels"
 import { repairUnits } from "./units"
 import type {
   ComponentInstance,
@@ -132,7 +133,8 @@ export function updateComponent(
     pcb?: Partial<ComponentInstance["pcb"]>
   },
 ): Project {
-  return touch({
+  const was = project.components.find((c) => c.id === id)
+  const made = touch({
     ...project,
     components: project.components.map((c) => {
       if (c.id !== id) return c
@@ -154,6 +156,8 @@ export function updateComponent(
       return next
     }),
   })
+  // Pin labels stand beside the pads of the footprint they were placed for: another one has them placed again.
+  return patch.footprint !== undefined && patch.footprint !== was?.footprint ? settlePinLabels(made, new Set([id])) : made
 }
 
 /** A placement with a mirror that is not one has none: the key is gone, not undefined. */

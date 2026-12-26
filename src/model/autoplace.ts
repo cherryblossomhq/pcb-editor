@@ -10,6 +10,7 @@ import { pcbCourtyard, pcbPads, type WorldPad } from "./instances"
 import { classIndex } from "./netClasses"
 import { pointPadDistance, segmentPadDistance } from "./pcb"
 import { placeStage, powerStages, STAGE_GAP, type PowerStage } from "./powerStage"
+import { settlePinLabels } from "./pinLabels"
 import { restitch, restitchableNets } from "./stitch"
 import type { ComponentInstance, PcbSide, Project, Rotation, Vec2, Zone } from "./types"
 import { onBoard } from "./partFlags"
@@ -978,14 +979,14 @@ export function autoPlacePcb(project: Project, all = false, options: { powerStag
     overflowY -= h + MIN_GAP
   }
 
-  return {
+  return settlePinLabels({
     ...base,
     updatedAt: Date.now(),
     components: base.components.map((c) => {
       const p = positions.get(c.id)
       return p ? { ...c, pcb: { ...c.pcb, x: round(p.x, 2), y: round(p.y, 2), rot: p.rot, side: p.side, placed: true } } : c
     }),
-  }
+  })
 }
 
 /**

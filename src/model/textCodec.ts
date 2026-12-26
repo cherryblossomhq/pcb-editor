@@ -216,7 +216,7 @@ export function normalizePartTexts(raw: unknown): PartText[] | undefined {
     const box = b ? readBox(["", "", b.w as number, b.h as number, num(b.border) ? b.border : -1, ...((Array.isArray(b.margins) ? b.margins : []) as number[])].slice(2) as Entry, 0) : undefined
     if (b && !box) continue
     const outline = style.face !== undefined ? readOutlineObject(t.outline) : null
-    out.push({ ...style, ...(outline ? { outline } : {}), kind: t.kind as PartText["kind"], ...(t.text !== undefined ? { text: t.text as string } : {}), x: t.x, y: t.y, rot: t.rot, ...(box ? { box } : {}) })
+    out.push({ ...style, ...(outline ? { outline } : {}), kind: t.kind as PartText["kind"], ...(t.text !== undefined ? { text: t.text as string } : {}), ...(t.kind === "user" && typeof t.pin === "string" && t.pin ? { pin: t.pin } : {}), x: t.x, y: t.y, rot: t.rot, ...(box ? { box } : {}) })
   }
   return out
 }
@@ -274,7 +274,7 @@ export function normalizeBoardTextObjects(raw: unknown[], taken: Set<string>): B
     if (typeof t.id !== "string" || !t.id || taken.has(t.id) || typeof t.text !== "string" || !num(t.x) || !num(t.y) || !num(t.rot)) continue
     const [part] = normalizePartTexts([{ ...t, kind: "user" }]) ?? []
     if (!part) continue
-    const { kind: _kind, text: _text, x: _x, y: _y, rot: _rot, ...attrs } = part
+    const { kind: _kind, text: _text, pin: _pin, x: _x, y: _y, rot: _rot, ...attrs } = part
     // Board text cannot be hidden.
     const { hide: _hide, upright: _upright, ...rest } = attrs
     taken.add(t.id)

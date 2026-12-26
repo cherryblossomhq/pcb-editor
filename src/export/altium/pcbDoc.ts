@@ -12,7 +12,7 @@ import { worldShapes } from "../../model/shapeItems"
 import { arcCircle, flattenPath, shapePaths, type PathSeg, type ShapePath } from "../../model/shapes"
 import { placeDesignators, SILK_WIDTH } from "../../model/silk"
 import { copperLayers, viaLayers } from "../../model/stack"
-import { DIMENSION_TEXT_OWNER, shownOf, worldTexts, type WorldText } from "../../model/texts"
+import { DIMENSION_TEXT_OWNER, hasOwnTexts, shownOf, worldTexts, type WorldText } from "../../model/texts"
 import type { ComponentInstance, CopperLayer, PcbSide, Project, Vec2, Zone } from "../../model/types"
 import { viaTentedOn } from "../../model/viaRules"
 import { isRuleArea, zoneLayers, zoneRings, zoneSettings } from "../../model/zones"
@@ -194,7 +194,7 @@ export function writePcbDoc(ctx: PcbContext): PcbDocResult {
     const overlay = bottom ? L.bottomOverlay : L.topOverlay
     const hidden = (content: string): PartLabel => ({ layer: overlay, at: { x: c.pcb.x, y: c.pcb.y }, height: 1, rot: 0, mirror: bottom, stroke: SILK_WIDTH, content, shown: false })
     const value = valueText(c) || (findPart(c.partId)?.name ?? "")
-    if (c.texts) {
+    if (hasOwnTexts(c)) {
       const own = (wt: WorldText | undefined, content: string): PartLabel => {
         if (!wt) return hidden(content)
         const layer = shapeLayerNumber(wt.layer, copper)

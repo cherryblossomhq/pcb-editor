@@ -74,7 +74,9 @@ function silkOn(project: Project, side: PcbSide): SilkInk[] {
     const part = wt.component ? refOf.get(wt.component.id) : undefined
     const shown = shownOf(project, wt).trim()
     const what = !part ? `Silkscreen text "${shown}"` : wt.kind === "reference" ? `${part}'s designator` : wt.kind === "value" ? `${part}'s value text` : `${part}'s text "${shown}"`
-    out.push({ ...inked, owner: wt.component?.id ?? null, what })
+    // A pin label is placed here, not drawn with the land: on its own part's pad it is a mistake like any other text.
+    const isLabel = "pin" in wt.source && wt.source.pin !== undefined
+    out.push({ ...inked, owner: isLabel ? null : (wt.component?.id ?? null), what })
   }
   for (const d of getDesignators(project).values()) {
     if (d.side !== side) continue

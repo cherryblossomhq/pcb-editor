@@ -11,7 +11,7 @@ import type { ZoneFill } from "../model/pour"
 import { flipShapeLayer } from "../model/shapeLayers"
 import { BOARD_SHAPE_OWNER } from "../model/shapeItems"
 import { flattenPath, mapShape, type PathSeg, type ShapePath } from "../model/shapes"
-import { componentTexts, shownOf, textBoxCorners, worldTexts, isDimensionText, type WorldText } from "../model/texts"
+import { componentTexts, hasOwnTexts, shownOf, textBoxCorners, worldTexts, isDimensionText, type WorldText } from "../model/texts"
 import type { BoardDimension, BoardShape, ComponentInstance, FootprintDef, PadDef, PartText, PcbGroup, PinDef, Project, Vec2 } from "../model/types"
 import type { Model3D } from "../model/types"
 import { carriedModelLines, type CarriedModels } from "./kicadModels"
@@ -269,16 +269,9 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
     // Texts: where the part has put them; a part with none (drawn in the editor) gets its reference and value as KiCad's own two.
     const textLines: string[] = []
     const textIds: string[][] = []
-    const own = c.texts !== undefined
-    const wts = own ? componentTexts(c, copperLayers(project.board).length) : []
-    if (own) {
-      c.texts!.forEach((t, i) => {
-        const wt = wts[i]
-        const block = partTextBlock(c, t, wt, bottom, i)
-        textLines.push(...indent(block.lines, "  "))
-        textIds.push(block.ids)
-      })
-    } else {
+    const own = hasOwnTexts(c)
+    const wts = c.texts ? componentTexts(c, copperLayers(project.board).length) : []
+    if (!own) {
       // The reference sits above the part's courtyard, as the converter places a designator, and its value is hidden on the fabrication layer.
       const side = bottom ? "B" : "F"
       const above = land.courtyard.maxY + 1
@@ -288,6 +281,12 @@ export function writeKicadBoard(project: Project, options: KicadBoardOptions = {
       useLayer(`${side}.SilkS`)
       useLayer(`${side}.Fab`)
     }
+    // Its own texts: all of a part's that has its reference among them, and the pin labels of one that does not.
+    c.texts?.forEach((t, i) => {
+      const block = partTextBlock(c, t, wts[i], bottom, i)
+      textLines.push(...indent(block.lines, "  "))
+      textIds.push(block.ids)
+    })
     pushAll(lines, textLines)
     // X20: the part's component classes, and the sheet its footprint is from (a part of a hierarchical schematic is on the sheet its symbol is on).
     if (c.classes?.length) lines.push(`  (component_classes${c.classes.map((n) => ` (class ${quote(n)})`).join("")})`)

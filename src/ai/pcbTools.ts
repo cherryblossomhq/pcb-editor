@@ -34,7 +34,8 @@ import { addTrace, addVia, netTraceWidth, resolvePinSpec, updateComponent } from
 import { pourMissNote } from "../model/pourReach"
 import { copperCount, copperLayers, viaBetween, viaLayers } from "../model/stack"
 import { addBoardText, removeBoardTexts, resetPartTexts, updateBoardTexts, updatePartText, withDesignatorText } from "../model/textOps"
-import { isTextLayer, partTextWorld, textLayerKind } from "../model/texts"
+import { hasOwnTexts, isTextLayer, partTextWorld, textLayerKind } from "../model/texts"
+import { crowdedPinLabels, looseLabels, pinLabelsOf, setPinLabels, settlePinLabels } from "../model/pinLabels"
 import { getDesignators } from "../model/silk"
 import { defaultTextStyle } from "../editor/pcb/textEditing"
 import { copperOn, removeCopper } from "../model/boardCopper"
@@ -437,6 +438,8 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     if (stale.lockedTraces || stale.lockedVias) {
       tail.push(`${stale.lockedTraces} locked trace(s) and ${stale.lockedVias} locked via(s) touched the old pads and stay; they no longer reach the moved parts.`)
     }
+    // Pin labels went with their parts; the ones that landed on a pad or under another part are placed again.
+    next = settlePinLabels(next)
     // Whatever the move leaves wrong is reported with its numbers; a short is refused, since nothing may leave one silently.
     const fresh = newErrors(errorCounts(project, CHECKED), errorCounts(next, CHECKED))
     // A short that copper makes goes away with the copper; one that stays is two pads on each other, which the
@@ -454,6 +457,8 @@ lock: true keeps a part where it is when layout_pcb relayout_all or the user's R
     )
     const reported = [...new Set([...fresh, ...after.map((v) => v.message)])]
     if (reported.length) tail.push(`Checks now report: ${reported.slice(0, 6).join("; ")}.`)
+    const crowded = crowdedLabelNote(next)
+    if (crowded) tail.push(crowded.trim())
     // Half of the moves by coordinates in Sakura's chats left a part over another or off the board (759 of 1,506, November 2026), and the
     // model then guessed again: where the nearest clear spot is, as update_component says on the schematic.
     const spots = next.components
@@ -1946,7 +1951,7 @@ function textLayerName(raw: string): string {
 const pcbTextTool: PcbToolSpec = {
   name: "pcb_text",
   description:
-    "Put text on the board, as the PCB editor's text tool does (a connector's A, B, C, a board name, a version): x, y its middle, size its height, 1 mm by default. layer F.SilkS by default, B.SilkS (mirrored), F.Fab or copper (F.Cu, B.Cu), which may not touch another net. With id (get_design lists board texts), change, move or remove it. With refs, the parts' designators on the silkscreen instead (field value: their value text, where they have one): alone, where each is; x, y (one part), size, rotation, layer (silkscreen or fab), hidden true or false, remove hides it, reset places it for you again (and drops the part's other texts, its value and fab texts too). A designator is the part's reference: rename with update_component new_ref.",
+    "Put text on the board, as the PCB editor's text tool does (a board name, a version, a warning): x, y its middle, size its height, 1 mm by default. layer F.SilkS by default, B.SilkS (mirrored), F.Fab or copper (F.Cu, B.Cu), which may not touch another net. With id (get_design lists board texts), change, move or remove it; ids with remove takes several off. With refs, the parts' designators on the silkscreen instead (field value: their value text, where they have one): alone, where each is; x, y (one part), size, rotation, layer (silkscreen or fab), hidden true or false, remove hides it, reset places it for you again (and drops the part's other texts, its value and fab texts too). A designator is the part's reference: rename with update_component new_ref. To label connector pins, give pins, never a text a pin: every connector in one call. Each label gets a clear spot beside its pin and follows the part through layouts, so give them once; \"\" removes one, size sets the height.",
   input_schema: {
     type: "object",
     properties: {
@@ -1957,8 +1962,10 @@ const pcbTextTool: PcbToolSpec = {
       layer: { type: "string" },
       rotation: { type: "number", description: "Degrees counter-clockwise" },
       id: { type: "string" },
+      ids: { type: "array", items: { type: "string" } },
       remove: { type: "boolean" },
       refs: { type: "array", items: { type: "string" }, description: "Designators of parts, e.g. [\"R1\", \"C3\"]" },
+      pins: { type: "object", additionalProperties: { type: "string" }, description: "Pin labels, e.g. {\"J1.1\": \"+12V\", \"J1.2\": \"GND\"}" },
       field: { type: "string", enum: ["designator", "value"] },
       hidden: { type: "boolean" },
       reset: { type: "boolean" },
@@ -1971,9 +1978,27 @@ const pcbTextTool: PcbToolSpec = {
     const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
     const size = num(input.size)
     if (size !== undefined && !(size >= 0.3 && size <= 20)) return fail(project, "size must be between 0.3 and 20 mm")
+    if (input.pins !== undefined) {
+      const other = ["id", "ids", "refs", "text", "x", "y", "layer", "rotation"].filter((k) => input[k] !== undefined)
+      if (other.length) return fail(project, `pins places its labels itself, on the part's side: give only size with it, not ${other.join(", ")}`)
+      return pinLabelTool(project, input.pins as Record<string, unknown>, size, input.remove === true)
+    }
     if (input.refs !== undefined) {
       if (id) return fail(project, "Give id for a board text or refs for parts' designators, not both")
       return partTextTool(project, input, layer, size)
+    }
+    if (input.ids !== undefined) {
+      if (input.remove !== true) return fail(project, "ids is for taking several board texts off together, with remove true; change one with id")
+      const asked = [...new Set((input.ids as string[]).map((x) => x.trim().replace(/^x:/, "")).filter(Boolean))]
+      const gone = project.texts.filter((t) => asked.includes(t.id))
+      const unknown = asked.filter((x) => !gone.some((t) => t.id === x))
+      if (!gone.length) return fail(project, `There is no board text ${asked.join(", ") || "without an id"}; get_design lists them`)
+      const words = gone.slice(0, 12).map((t) => `"${t.text}"`).join(", ")
+      return ok(
+        removeBoardTexts(project, gone.map((t) => t.id)),
+        `Removed ${gone.length} board text${gone.length === 1 ? "" : "s"}: ${words}${gone.length > 12 ? ` and ${gone.length - 12} more` : ""}.${unknown.length ? ` There is no board text ${unknown.join(", ")}.` : ""}`,
+        `Removed ${gone.length} board text${gone.length === 1 ? "" : "s"}`,
+      )
     }
     let next: Project
     let what: string
@@ -2012,6 +2037,74 @@ const pcbTextTool: PcbToolSpec = {
 }
 
 /**
+ * What a tool that moved parts or changed the board says of the pin labels it could not give a clear spot: "" when all read. pcb_text
+ * promises they are placed again, so nobody looks, and on a board 40% full half of them stood on pads without a word.
+ */
+export function crowdedLabelNote(project: Project): string {
+  const crowded = crowdedPinLabels(project)
+  if (!crowded.length) return ""
+  const pins = crowded.flatMap((c) => c.pins.map((pin) => `${c.ref}.${pin}`))
+  const refs = crowded.map((c) => c.ref)
+  const some = (list: string[], n: number) => (list.length > n ? `${list.slice(0, n).join(", ")} and ${list.length - n} more` : list.join(", "))
+  return ` ${pins.length} pin label${pins.length === 1 ? " has" : "s have"} no clear spot and can't be read where ${pins.length === 1 ? "it is" : "they are"} (on a pad, other text or a part, or past the board's edge): ${some(pins, 12)}. Make room beside ${some(refs, 6)} (place_parts), or give shorter text (pcb_text pins).`
+}
+
+/** pcb_text with pins: labels beside the pins of one or more parts, which go where the parts go (`model/pinLabels.ts`). */
+function pinLabelTool(project: Project, pins: Record<string, unknown>, size: number | undefined, remove: boolean): ToolOutcome {
+  const entries = Object.entries(pins)
+  if (!entries.length) return fail(project, "Give pins, e.g. {\"J1.1\": \"+12V\"}")
+  const byPart = new Map<string, Map<string, string>>()
+  const refused: string[] = []
+  for (const [spec, text] of entries) {
+    const pin = resolvePinSpec(project, spec)
+    const c = pin && project.components.find((x) => x.id === pin.componentId)
+    if (!pin || !c) refused.push(`${spec}: no such pin`)
+    else if (!isPhysical(findPart(c.partId)) || !c.pcb.placed) refused.push(`${spec}: ${c.ref} is not placed on the board yet`)
+    else byPart.set(c.id, (byPart.get(c.id) ?? new Map<string, string>()).set(pin.pin, remove ? "" : String(text).trim()))
+  }
+  let next = project
+  const done: string[] = []
+  let placed = 0
+  // Loose texts with the same words: the ones beside their pins give way to the labels, the others are named.
+  let replaced = 0
+  const elsewhere = new Map<string, string>()
+  for (const [id, given] of byPart) {
+    const c = next.components.find((x) => x.id === id)!
+    const had = pinLabelsOf(c)
+    const all = new Map([...had].map(([pin, t]) => [pin, t.text ?? ""]))
+    for (const [pin, text] of given) {
+      if (text) all.set(pin, text)
+      else if (!all.delete(pin)) refused.push(`${c.ref}.${pin} has no label`)
+    }
+    const loose = looseLabels(next, c, new Map([...given].filter(([, text]) => text)))
+    const beside = new Set([...loose.beside.values()].flat())
+    // Labels a part has already keep their height when more are added to it.
+    const made = setPinLabels(removeBoardTexts(next, [...beside]), id, all, size ?? (had.size && all.size ? Math.min(...[...had.values()].map((t) => t.size)) : undefined))
+    // One that was there and finds no room any more would be lost without a word: the part is left as it was.
+    if (made.crowded.some((pin) => had.has(pin))) {
+      refused.push(`${c.ref}: its labels have no clear room together${size === undefined ? "; give a smaller size" : ` at ${len(size)} mm`}`)
+      continue
+    }
+    // The loose text of a pin that got no label is all that names it: it stays.
+    const kept = new Set([...made.crowded, ...made.padless].flatMap((pin) => loose.beside.get(pin) ?? []))
+    next = kept.size ? { ...made.project, texts: next.texts.filter((t) => !beside.has(t.id) || kept.has(t.id)) } : made.project
+    replaced += beside.size - kept.size
+    for (const t of loose.elsewhere) elsewhere.set(t.id, `"${t.text}" ${t.id}`)
+    placed += made.placed.length
+    if (made.placed.length) done.push(`${c.ref}: ${made.placed.map((l) => `${l.pin} ${l.text}`).join(", ")} (${len(made.placed[0].size)} mm)`)
+    else if (next !== project && had.size) done.push(`${c.ref}: no pin labels now`)
+    if (made.crowded.length) refused.push(`${made.crowded.map((pin) => `${c.ref}.${pin}`).join(", ")}: no clear spot beside the pin; make room round ${c.ref} (place_parts), or give a shorter text or a smaller size`)
+    if (made.padless.length) refused.push(`${made.padless.map((pin) => `${c.ref}.${pin}`).join(", ")}: no pad to put a label beside`)
+  }
+  if (!done.length) return fail(project, `${refused.join(". ")}.`)
+  const follow = placed ? " They follow their parts, and are placed again when a layout leaves one on a pad or under a part; the layout says which found no room." : ""
+  const tookOver = replaced ? ` They took the place of ${replaced} loose board text${replaced === 1 ? "" : "s"} with the same words beside those pins.` : ""
+  const left = [...elsewhere].filter(([id]) => next.texts.some((t) => t.id === id)).map(([, shown]) => shown)
+  const leftNote = left.length ? ` Loose board texts with the same words stay elsewhere: ${left.slice(0, 30).join(", ")}${left.length > 30 ? ` and ${left.length - 30} more` : ""}. If they are labels an older layout left behind, take them off in one call (ids, remove).` : ""
+  return ok(next, `Pin labels: ${done.join("; ")}.${follow}${tookOver}${leftNote}${refused.length ? ` Not done: ${refused.join(". ")}.` : ""}`, placed ? `Labelled ${placed} pin${placed > 1 ? "s" : ""}` : "Removed pin labels")
+}
+
+/**
  * pcb_text with refs: a part's designator (or its value text) on the board. The editor places a designator beside its part (`model/silk.ts`) until
  * the part is given texts of its own; a change here gives it one where the editor had it (`withDesignatorText`, the Inspector's "Place designator
  * by hand"), and reset hands it back. An assistant asked to clean up a board's silkscreen could reach board text only, and said it could not.
@@ -2046,7 +2139,7 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
     const now = next.components.find((p) => p.id === c.id)!
     const index = now.texts?.findIndex((t) => t.kind === field) ?? -1
     if (index < 0) {
-      if (field === "value" || now.texts) return `${c.ref} has no ${what} on the board`
+      if (field === "value" || hasOwnTexts(now)) return `${c.ref} has no ${what} on the board`
       const d = getDesignators(next).get(c.id)
       return d ? `${c.ref}: designator placed for you on ${d.side === "bottom" ? "B" : "F"}.SilkS at (${len(d.x)}, ${len(d.y)}), ${len(d.size)} mm${d.rot ? `, angle ${d.rot}` : ""}` : `${c.ref} has no designator on the board`
     }
@@ -2066,9 +2159,9 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
       continue
     }
     if (reset) {
-      if (!c.texts) refused.push(`${c.ref}'s designator is already placed for you`)
+      if (!c.texts || !hasOwnTexts(c)) refused.push(`${c.ref}'s designator is already placed for you`)
       else {
-        const dropped = c.texts.filter((t) => t.kind !== "reference").length
+        const dropped = c.texts.filter((t) => t.kind !== "reference" && t.pin === undefined).length
         next = resetPartTexts(next, c.id)
         done.push(`${describe(c)}${dropped ? ` (its ${dropped} other text${dropped > 1 ? "s" : ""} went with it)` : ""}`)
       }
@@ -2078,7 +2171,7 @@ function partTextTool(project: Project, input: Record<string, unknown>, layer: s
       done.push(describe(c))
       continue
     }
-    if (field === "reference" && !c.texts) {
+    if (field === "reference" && !hasOwnTexts(c)) {
       if (!getDesignators(next).get(c.id)) {
         refused.push(`${c.ref} has no designator on the board`)
         continue
@@ -2146,6 +2239,10 @@ export function pcbToolLabel(name: string, input: Record<string, unknown>): stri
     case "move_via":
       return `Moving via ${String(input.id ?? "")}`.trim()
     case "pcb_text": {
+      if (input.pins && typeof input.pins === "object") {
+        const refs = [...new Set(Object.keys(input.pins).map((p) => p.split(".")[0]))]
+        return `Labelling the pins of ${refs.slice(0, 4).join(", ")}${refs.length > 4 ? "..." : ""}`
+      }
       if (input.refs !== undefined) {
         const refs = (Array.isArray(input.refs) ? input.refs : [input.refs]).map(String)
         const who = refs.slice(0, 4).join(", ") + (refs.length > 4 ? "..." : "")

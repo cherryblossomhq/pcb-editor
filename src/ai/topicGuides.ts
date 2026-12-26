@@ -133,7 +133,7 @@ export const TOPICS: Record<TopicName, TopicGuide> = {
 - One socket part per row, as long as the row (Socket 1x15), each socket pin's net named for the dev board's pin (3V3, GND, GPIO23), never by position.
 - On the board the sockets sit where the rows land with the dev board face up: as far apart as its rows, each socket's pin 1 under its row's first pin, the row on its left on the left.
 - Nothing tall (an electrolytic, a connector) or meant to be seen or pressed (an LED, a button) between the sockets, under the plugged-in board. A Wi-Fi dev board's antenna end hangs over the edge or over a pour-free area (read_guide rf).
-- Break the pins out where they're useful: headers with GND and supply rows for peripherals, the pin names beside them on the silkscreen (pcb_text), and mounting holes.
+- Break the pins out where they're useful: headers with GND and supply rows for peripherals, the pin names beside them on the silkscreen (pcb_text pins), and mounting holes.
 - Power: say whether the dev board is powered from its own USB or from the carrier through its VIN or 5V pin, and never from both without a diode.`,
   },
 }
